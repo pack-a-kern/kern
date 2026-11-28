@@ -9,7 +9,9 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
 use Kern\Platform\Http\StackService;
+use Kern\TaxRomania\StatementImport\Gateways\HttpPayeeGateway;
 use Kern\TaxRomania\StatementImport\Gateways\HttpStatementParseGateway;
+use Kern\TaxRomania\StatementImport\Gateways\PayeeGateway;
 use Kern\TaxRomania\StatementImport\Gateways\StatementParseGateway;
 
 /**
@@ -30,6 +32,16 @@ final class StatementImportServiceProvider extends ServiceProvider
                 $app->make(HttpFactory::class),
                 StackService::processing($config),
                 $config->integer('statement_import.parser.timeout_seconds'),
+            );
+        });
+
+        $this->app->bind(PayeeGateway::class, static function (Application $app): PayeeGateway {
+            $config = $app->make(ConfigRepository::class);
+
+            return new HttpPayeeGateway(
+                $app->make(HttpFactory::class),
+                StackService::processing($config),
+                $config->integer('statement_import.payees.timeout_seconds'),
             );
         });
     }

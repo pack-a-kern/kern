@@ -42,6 +42,16 @@ return [
     ],
 
     /*
+     * The optional payee-cleaning pre-step. Before the suggestions model is asked anything, a person
+     * may run the statement's counterparty names through the processing plane's rule engine, which
+     * canonicalises merchants and unifies person spellings so the model — and the ledger — see tidy
+     * names. The address and token are `services.processing`; only names are sent.
+     */
+    'payees' => [
+        'timeout_seconds' => (int) env('STATEMENT_PAYEE_CLEAN_TIMEOUT_SECONDS', 60),
+    ],
+
+    /*
      * How long a freshly uploaded statement is waited on while the antivirus scans it.
      *
      * The job checks, and if the file is still in quarantine puts itself back for
