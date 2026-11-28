@@ -31,7 +31,7 @@ import {
     X,
     type LucideIcon,
 } from 'lucide-react';
-import { type JSX, useCallback, useEffect, useMemo, useState } from 'react';
+import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { listAccounts, listBanks, listTags } from '../../api/walletApi';
@@ -348,6 +348,47 @@ export default function WalletImport(): JSX.Element {
         payeeGate !== null &&
         (payeeGate.state === 'pending' || payeeGate.state === 'cleaning' || payeeGate.state === 'failed');
 
+    /*
+     * Telling the person what the cleaning did once it is over.
+     *
+     * A statement of a few hundred names is tidied in about a second, too fast for the bar to say
+     * anything, and then the screen hands straight on to the suggestions — so without this the person
+     * clicks Clean and simply finds themselves a step further on, with no word of what changed. The
+     * flag is raised only by their own click this session, so a reload that merely loads an
+     * already-cleaned import stays quiet. A clean that could not be reached needs no toast: the step
+     * itself stays on screen with the reason and the choice again, so the flag is just lowered.
+     */
+    const awaitingCleanResultRef = useRef(false);
+
+    useEffect(() => {
+        if (!awaitingCleanResultRef.current) {
+            return;
+        }
+
+        const state = payeeGate?.state;
+
+        if (state === 'done') {
+            awaitingCleanResultRef.current = false;
+
+            const changed = payeeGate?.changed ?? 0;
+            const total = payeeGate?.total ?? 0;
+
+            toast.success(
+                t((d) => d.pages.walletImports.payees.tidiedTitle),
+                {
+                    description:
+                        changed > 0
+                            ? t((d) => d.pages.walletImports.payees.tidiedSome)
+                                  .replace('{changed}', String(changed))
+                                  .replace('{total}', String(total))
+                            : t((d) => d.pages.walletImports.payees.tidiedNone),
+                },
+            );
+        } else if (state === 'failed') {
+            awaitingCleanResultRef.current = false;
+        }
+    }, [payeeGate, t]);
+
     const suggesting =
         detail?.import.status === 'REVIEW' &&
         !remapping &&
@@ -564,8 +605,10 @@ export default function WalletImport(): JSX.Element {
 
         try {
             await cleanImportPayees(subjectId, importId);
+            // The outcome is worth a word once it lands, since the pass is often too quick to watch.
+            awaitingCleanResultRef.current = true;
             // The bar and the hand-off to the model come over the import's channel; ask once now so
-            // the card turns to "cleaning" without waiting on the first broadcast.
+            // the step turns to "cleaning" without waiting on the first broadcast.
             setReloadKey((current) => current + 1);
         } catch (cause: unknown) {
             toast.error(
@@ -1983,102 +2026,109 @@ function PayeeCleanStep({
             icon={<Sparkles className="size-4" />}
             aside={<Steps status={detail.import.status} />}
         >
-            {cleaning ? (
-                <>
-                    {/* The same mark-and-bar idiom as the suggestions screen, so the two steps read as
-                        kin: a sparkle that breathes while the names are tidied, the share done beside it. */}
-                    <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
-                        <div className="relative grid size-14 shrink-0 place-items-center">
+            {/* One task, one screen: a centred column so the mark, the word and the choice sit
+                together in the eye — the same mark-and-bar idiom as the suggestions step, so the two
+                read as kin. */}
+            <div className="mx-auto flex max-w-md flex-col items-center py-6 text-center sm:py-10">
+                {cleaning ? (
+                    <>
+                        <div className="relative grid size-16 place-items-center">
                             <span
                                 className="bg-accent/20 absolute inset-0 rounded-full motion-safe:animate-ping"
                                 aria-hidden="true"
                             />
-                            <span className="bg-accent text-accent-foreground shadow-float relative grid size-14 place-items-center rounded-full">
-                                <Sparkles className="size-6 motion-safe:animate-pulse" aria-hidden="true" />
+                            <span className="bg-accent text-accent-foreground shadow-float relative grid size-16 place-items-center rounded-full">
+                                <Sparkles className="size-7 motion-safe:animate-pulse" aria-hidden="true" />
                             </span>
                         </div>
-                        <div className="min-w-0">
-                            <div className="text-sm font-semibold">
-                                {t((d) => d.pages.walletImports.payees.cleaning)}
-                            </div>
-                            <p className="note mt-0.5">{t((d) => d.pages.walletImports.payees.cleaningHint)}</p>
+
+                        <div className="mt-5 text-lg font-semibold text-balance">
+                            {t((d) => d.pages.walletImports.payees.cleaning)}
                         </div>
+                        <p className="note mt-1 max-w-sm">{t((d) => d.pages.walletImports.payees.cleaningHint)}</p>
+
                         {percent === null ? null : (
-                            <div className="text-3xl font-bold tabular-nums sm:ml-auto">{percent}%</div>
+                            <div className="mt-5 text-4xl font-bold tabular-nums">{percent}%</div>
                         )}
-                    </div>
 
-                    <div
-                        role="progressbar"
-                        aria-label={t((d) => d.pages.walletImports.payees.progressLabel)}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        {...(percent === null ? {} : { 'aria-valuenow': percent })}
-                        className="bg-secondary mt-5 h-2.5 w-full overflow-hidden rounded-full"
-                    >
                         <div
-                            className={
-                                percent === null
-                                    ? 'bg-accent h-full w-1/3 rounded-full motion-safe:animate-pulse'
-                                    : 'bg-accent h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500'
-                            }
-                            style={percent === null ? undefined : { width: `${String(Math.max(percent, 4))}%` }}
-                        />
-                    </div>
-
-                    {percent === null ? null : (
-                        <p className="note mt-2">
-                            {t((d) => d.pages.walletImports.payees.cleaningProgress)
-                                .replace('{done}', String(done))
-                                .replace('{total}', String(total))}
-                        </p>
-                    )}
-                </>
-            ) : (
-                <>
-                    <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
-                        <div className="relative grid size-14 shrink-0 place-items-center">
-                            <span
-                                className={cn(
-                                    'relative grid size-14 place-items-center rounded-full shadow-float',
-                                    failed
-                                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                                        : 'bg-accent text-accent-foreground',
-                                )}
-                            >
-                                {failed ? (
-                                    <TriangleAlert className="size-6" aria-hidden="true" />
-                                ) : (
-                                    <Sparkles className="size-6" aria-hidden="true" />
-                                )}
-                            </span>
+                            role="progressbar"
+                            aria-label={t((d) => d.pages.walletImports.payees.progressLabel)}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            {...(percent === null ? {} : { 'aria-valuenow': percent })}
+                            className="bg-secondary mt-5 h-2.5 w-full overflow-hidden rounded-full"
+                        >
+                            <div
+                                className={
+                                    percent === null
+                                        ? 'bg-accent h-full w-1/3 rounded-full motion-safe:animate-pulse'
+                                        : 'bg-accent h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500'
+                                }
+                                style={percent === null ? undefined : { width: `${String(Math.max(percent, 4))}%` }}
+                            />
                         </div>
-                        <div className="min-w-0">
-                            <div className="text-sm font-semibold">
-                                {t((d) => d.pages.walletImports.payees.question)}
-                            </div>
-                            <p className="note mt-0.5">
-                                {failed
-                                    ? t((d) => d.pages.walletImports.payees.failed)
-                                    : t((d) => d.pages.walletImports.payees.lead)}
+
+                        {percent === null ? null : (
+                            <p className="note mt-2">
+                                {t((d) => d.pages.walletImports.payees.cleaningProgress)
+                                    .replace('{done}', String(done))
+                                    .replace('{total}', String(total))}
                             </p>
-                        </div>
-                    </div>
+                        )}
+                    </>
+                ) : (
+                    <>
+                        <span
+                            className={cn(
+                                'shadow-float grid size-16 place-items-center rounded-full',
+                                failed
+                                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                                    : 'bg-accent text-accent-foreground',
+                            )}
+                        >
+                            {failed ? (
+                                <TriangleAlert className="size-7" aria-hidden="true" />
+                            ) : (
+                                <Sparkles className="size-7" aria-hidden="true" />
+                            )}
+                        </span>
 
-                    <div className="mt-5 flex flex-wrap gap-2">
-                        <PanelButton primary disabled={busy} onClick={onClean}>
-                            <Sparkles className="size-3.5" aria-hidden="true" />
+                        <div className="mt-5 text-lg font-semibold text-balance">
+                            {t((d) => d.pages.walletImports.payees.question)}
+                        </div>
+                        <p className="note mt-1 max-w-sm text-pretty">
                             {failed
-                                ? t((d) => d.pages.walletImports.payees.retry)
-                                : t((d) => d.pages.walletImports.payees.clean)}
-                        </PanelButton>
-                        <PanelButton disabled={busy} onClick={onContinue}>
-                            {t((d) => d.pages.walletImports.payees.continue)}
-                            <ArrowRight className="size-3.5" aria-hidden="true" />
-                        </PanelButton>
-                    </div>
-                </>
-            )}
+                                ? t((d) => d.pages.walletImports.payees.failed)
+                                : t((d) => d.pages.walletImports.payees.lead)}
+                        </p>
+
+                        {/* Full-width and stacked on a phone where thumbs reach, inline on a wider
+                            screen where they would otherwise float alone. */}
+                        <div className="mt-6 flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-center">
+                            <PanelButton
+                                primary
+                                disabled={busy}
+                                onClick={onClean}
+                                className="w-full justify-center sm:w-auto"
+                            >
+                                <Sparkles className="size-3.5" aria-hidden="true" />
+                                {failed
+                                    ? t((d) => d.pages.walletImports.payees.retry)
+                                    : t((d) => d.pages.walletImports.payees.clean)}
+                            </PanelButton>
+                            <PanelButton
+                                disabled={busy}
+                                onClick={onContinue}
+                                className="w-full justify-center sm:w-auto"
+                            >
+                                {t((d) => d.pages.walletImports.payees.continue)}
+                                <ArrowRight className="size-3.5" aria-hidden="true" />
+                            </PanelButton>
+                        </div>
+                    </>
+                )}
+            </div>
         </Panel>
     );
 }

@@ -1469,6 +1469,9 @@ export const ro = {
                 progressLabel: 'Progresul curățării numelor',
                 failed: 'Serviciul de curățare nu a putut fi contactat, așa că numele rămân neschimbate. Încearcă din nou sau continuă fără curățare.',
                 retry: 'Încearcă din nou',
+                tidiedTitle: 'Nume curățate',
+                tidiedSome: '{changed} din {total} nume curățate — se propun categoriile.',
+                tidiedNone: 'Toate numele erau deja curate — se propun categoriile.',
             },
             done: {
                 title: 'Importat',
