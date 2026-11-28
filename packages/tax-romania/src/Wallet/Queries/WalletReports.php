@@ -107,6 +107,373 @@ final readonly class WalletReports
     }
 
     /**
+     * One month, read the way a person reads it: what came in and what went out, who it was with, and
+     * what it was spent on — every party and every category, not a top ten, because a month is small
+     * enough to show whole. Each figure is per currency, for the reason this class opens with.
+     *
+     * Every number is worked out here and the screen adds up nothing of its own, so a figure the
+     * report shows is a figure the report stands behind. The comparison is against the month before
+     * of the same length, so "versus last month" is a like-for-like even in February.
+     *
+     * @return array{
+     *     month: string, in_progress: bool, days_in_month: int, days_elapsed: int,
+     *     summary: list<array{currency_code: string, in_minor: int, out_minor: int, count: int, net_minor: int, in_change: ?string, out_change: ?string, kept_share: ?string, activity_share: ?string}>,
+     *     breakdowns: list<array{currency_code: string, category: array{total_minor: int, rows: list<array<string, mixed>>}, tag: array{total_minor: int, rows: list<array<string, mixed>>}, merchant: array{total_minor: int, rows: list<array<string, mixed>>}}>,
+     *     income: list<array{currency_code: string, total_minor: int, rows: list<array<string, mixed>>}>,
+     *     pace: list<array{currency_code: string, out_minor: int, avg_out_minor: int, projected_out_minor: int, biggest_day: ?string, biggest_out_minor: int}>,
+     *     daily: list<array{currency_code: string, days: list<array{day: string, in_minor: int, out_minor: int}>}>
+     * }
+     */
+    public function month(string $month): array
+    {
+        [$from, $to] = $this->monthRange($month);
+        [$inProgress, $daysInMonth, $daysElapsed] = $this->monthProgress($month);
+
+        // The previous calendar month, not the preceding N days: a month view says "versus February",
+        // so February is Feb 1–28, not the 31 days before March 1 that would reach back into January.
+        $previousMonth = CarbonImmutable::parse($month . '-01', 'UTC')->subMonth()->format('Y-m');
+        [$prevFrom, $prevTo] = $this->monthRange($previousMonth);
+
+        $totals = $this->totals($from, $to);
+        // The denominator for each currency's share of the month's movements — the same count the year
+        // report takes from `attention`, summed here from the totals so the month needs no second scan.
+        $movements = (int) array_sum(array_column($totals, 'count'));
+        $daily = $this->daily($from, $to);
+
+        return [
+            'month' => $month,
+            'in_progress' => $inProgress,
+            'days_in_month' => $daysInMonth,
+            'days_elapsed' => $daysElapsed,
+            'summary' => $this->measured($totals, $this->totals($prevFrom, $prevTo), $movements),
+            // "Where it went", exactly as the year report breaks spending down — by category, tag and
+            // party — so the month reuses that panel rather than a second way of saying the same thing.
+            'breakdowns' => $this->breakdowns(
+                $this->byCategory($from, $to),
+                $this->byTag($from, $to),
+                $this->byCounterparty($from, $to),
+                $this->counterpartyTotals($from, $to),
+            ),
+            // "Where it came from": every payer ranked. Income is a handful of sources a month, so this
+            // stays uncapped and the screen shows the largest few with the rest a click away.
+            'income' => self::rankedByCurrency($this->parties($from, $to, 'in', null)),
+            'pace' => $this->pace($daily, $daysInMonth, $daysElapsed, $inProgress),
+            'daily' => $daily,
+        ];
+    }
+
+    /**
+     * The same rows split by currency and ranked within each — the shape the month panels read: one
+     * entry per currency, a whole and its rows largest first with share and bar. The whole is the sum
+     * of every row, because the month lists them all; there is no capped tail to measure against.
+     *
+     * @param  list<array<string, mixed>&array{currency_code: string, total_minor: int}>  $rows
+     * @return list<array{currency_code: string, total_minor: int, rows: list<array<string, mixed>>}>
+     */
+    private static function rankedByCurrency(array $rows): array
+    {
+        $result = [];
+
+        foreach (array_values(array_unique(array_column($rows, 'currency_code'))) as $currency) {
+            $sub = array_map(
+                static function (array $row): array {
+                    unset($row['currency_code']);
+
+                    return $row;
+                },
+                array_values(array_filter($rows, static fn (array $row): bool => $row['currency_code'] === $currency)),
+            );
+
+            $result[] = ['currency_code' => $currency, ...self::ranked($sub, null)];
+        }
+
+        return $result;
+    }
+
+    /**
+     * One page of the month's parties — the full table under the "where it went / came from" summary.
+     *
+     * The table enumerates every counterparty, which a month can have thousands of, so it pages in the
+     * database: one currency and one direction, ordered by size, `offset`/`limit` applied before a
+     * single name is read. Only the page's rows come back, and only the page's names are decrypted —
+     * one decrypt per party on the page — so the cost is the page size, not the month's breadth. No
+     * free-text search and no name ordering are offered, because the name is a blind index (exact match
+     * only) and either would mean decrypting every party to answer, which is the cost this paging
+     * exists to avoid.
+     *
+     * `share` is the party's slice of the whole direction; `bar` its length against the largest party,
+     * measured once for the currency so bars stay on one scale across pages. The party's main category
+     * and its tags are gathered for the page's parties in two further queries.
+     *
+     * @return array{total: int, grand_minor: int, per_page: int, page: int, rows: list<array{key: string, name: ?string, count: int, total_minor: int, share: string, bar: string, last_at: string, category: ?string, tags: list<string>}>}
+     */
+    public function monthPayees(string $month, string $currency, string $direction, int $page, int $perPage): array
+    {
+        [$from, $to] = $this->monthRange($month);
+        $comparator = $direction === 'in' ? '>' : '<';
+        $per = max(1, min($perPage, 50));
+        $offset = max(0, $page) * $per;
+
+        $scope = fn (): \Illuminate\Database\Query\Builder => $this->base($from, $to)
+            ->where('financial_transactions.currency_code', $currency)
+            ->where('amount_minor', $comparator, 0)
+            ->whereNotNull('counterparty_blind_index');
+
+        // Party count and the direction's whole, in one pass — the pager's total and each share's base.
+        $summary = $scope()->first([
+            DB::raw('count(distinct counterparty_blind_index) as parties'),
+            DB::raw('sum(abs(amount_minor)) as grand'),
+        ]);
+        $total = (int) ($summary->parties ?? 0);
+        $grand = (int) ($summary->grand ?? 0);
+
+        // The largest party's total, for a bar scale that does not shift from one page to the next.
+        $largestRow = $scope()
+            ->groupBy('counterparty_blind_index')
+            ->orderByRaw('sum(abs(amount_minor)) desc')
+            ->limit(1)
+            ->first([DB::raw('sum(abs(amount_minor)) as total')]);
+        $largest = (int) ($largestRow->total ?? 0);
+
+        $rows = $scope()
+            ->groupBy('counterparty_blind_index')
+            ->orderByRaw('sum(abs(amount_minor)) desc')
+            ->offset($offset)
+            ->limit($per)
+            ->get([
+                'counterparty_blind_index',
+                DB::raw('sum(abs(amount_minor)) as total'),
+                DB::raw('count(*) as rows_count'),
+                DB::raw('max(booked_at) as last_at'),
+                DB::raw('min(financial_transactions.id::text) as sample_id'),
+            ]);
+
+        $sampleIds = array_map(static fn (object $row): string => (string) $row->sample_id, $rows->all());
+        $names = [];
+
+        foreach (array_chunk($sampleIds, 500) as $chunk) {
+            foreach (
+                FinancialTransaction::query()
+                    ->whereIn('id', $chunk)
+                    ->get(['id', 'tax_subject_id', 'counterparty_ciphertext']) as $transaction
+            ) {
+                $names[$transaction->id] = $transaction->counterparty_ciphertext;
+            }
+        }
+
+        $indexes = array_values(array_map(static fn (object $row): string => (string) $row->counterparty_blind_index, $rows->all()));
+        $categories = $this->categoriesForParties($from, $to, $currency, $comparator, $indexes);
+        $tags = $this->tagsForParties($from, $to, $currency, $comparator, $indexes);
+
+        $result = [];
+
+        foreach ($rows as $row) {
+            $amount = (int) $row->total;
+            $index = (string) $row->counterparty_blind_index;
+
+            $result[] = [
+                'key' => (string) $row->sample_id,
+                'name' => $names[(string) $row->sample_id] ?? null,
+                'count' => (int) $row->rows_count,
+                'total_minor' => $amount,
+                'share' => Shares::part($amount, $grand) ?? '0',
+                'bar' => Shares::part($amount, $largest) ?? '0',
+                'last_at' => substr((string) $row->last_at, 0, 10),
+                'category' => $categories[$index] ?? null,
+                'tags' => $tags[$index] ?? [],
+            ];
+        }
+
+        return ['total' => $total, 'grand_minor' => $grand, 'per_page' => $per, 'page' => max(0, $page), 'rows' => $result];
+    }
+
+    /**
+     * The category each of the given parties' money mostly falls under, for the page's rows only.
+     *
+     * One code per party — the largest category by amount — so the table can say what kind of spend a
+     * payee is without a second breakdown beside it. The top is picked in PHP from the grouped sums
+     * rather than with a per-group top-N in SQL, so the result is identical on both database engines
+     * the suite runs. Category codes are not encrypted, so no name is decrypted here.
+     *
+     * @param  list<string>  $indexes
+     * @return array<string, string>
+     */
+    private function categoriesForParties(string $from, string $to, string $currency, string $comparator, array $indexes): array
+    {
+        if ($indexes === []) {
+            return [];
+        }
+
+        $rows = $this->base($from, $to)
+            ->join('transaction_splits', 'transaction_splits.transaction_id', '=', 'financial_transactions.id')
+            ->where('financial_transactions.currency_code', $currency)
+            ->where('financial_transactions.amount_minor', $comparator, 0)
+            ->whereIn('counterparty_blind_index', $indexes)
+            ->groupBy('counterparty_blind_index', 'transaction_splits.category_code')
+            ->get([
+                'counterparty_blind_index',
+                'transaction_splits.category_code',
+                DB::raw('sum(abs(transaction_splits.amount_minor)) as total'),
+            ]);
+
+        $best = [];
+        $top = [];
+
+        foreach ($rows as $row) {
+            $index = (string) $row->counterparty_blind_index;
+            $amount = (int) $row->total;
+
+            if ($amount > ($best[$index] ?? -1)) {
+                $best[$index] = $amount;
+                $top[$index] = (string) $row->category_code;
+            }
+        }
+
+        return $top;
+    }
+
+    /**
+     * The distinct tag names on each of the given parties' transactions, for the page's rows only.
+     *
+     * Keyed by blind index because that is what the page's rows carry; the names are the taxpayer's
+     * own tags, decrypted once for the whole set as the tag breakdown does it.
+     *
+     * @param  list<string>  $indexes
+     * @return array<string, list<string>>
+     */
+    private function tagsForParties(string $from, string $to, string $currency, string $comparator, array $indexes): array
+    {
+        if ($indexes === []) {
+            return [];
+        }
+
+        $names = $this->tags->all();
+        $rows = $this->base($from, $to)
+            ->join('transaction_tags', 'transaction_tags.transaction_id', '=', 'financial_transactions.id')
+            ->where('financial_transactions.currency_code', $currency)
+            ->where('amount_minor', $comparator, 0)
+            ->whereIn('counterparty_blind_index', $indexes)
+            ->groupBy('counterparty_blind_index', 'transaction_tags.tag_id')
+            ->get(['counterparty_blind_index', 'transaction_tags.tag_id']);
+
+        $map = [];
+
+        foreach ($rows as $row) {
+            $name = $names[(string) $row->tag_id] ?? '';
+
+            if ($name !== '') {
+                $map[(string) $row->counterparty_blind_index][] = $name;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Money in and out for each day of the month, per currency — what the pace is worked out from and
+     * what a daily strip draws, in one grouped query rather than a scan per day.
+     *
+     * @return list<array{currency_code: string, days: list<array{day: string, in_minor: int, out_minor: int}>}>
+     */
+    private function daily(string $from, string $to): array
+    {
+        $rows = $this->base($from, $to)
+            ->groupBy(DB::raw("to_char(booked_at, 'YYYY-MM-DD')"), 'financial_transactions.currency_code')
+            ->orderBy(DB::raw("to_char(booked_at, 'YYYY-MM-DD')"))
+            ->get([
+                DB::raw("to_char(booked_at, 'YYYY-MM-DD') as day"),
+                'financial_transactions.currency_code',
+                DB::raw('sum(case when amount_minor > 0 then amount_minor else 0 end) as money_in'),
+                DB::raw('sum(case when amount_minor < 0 then -amount_minor else 0 end) as money_out'),
+            ]);
+
+        $byCurrency = [];
+
+        foreach ($rows as $row) {
+            $byCurrency[(string) $row->currency_code][] = [
+                'day' => (string) $row->day,
+                'in_minor' => (int) $row->money_in,
+                'out_minor' => (int) $row->money_out,
+            ];
+        }
+
+        $result = [];
+
+        foreach ($byCurrency as $currency => $days) {
+            $result[] = ['currency_code' => $currency, 'days' => $days];
+        }
+
+        return $result;
+    }
+
+    /**
+     * The month's spending pace, per currency, from the daily figures already in hand: what has gone
+     * out, the average a day over the days elapsed, what that projects to by month-end while the month
+     * is still running (the month's own total once it is over), and the single heaviest day.
+     *
+     * @param  list<array{currency_code: string, days: list<array{day: string, in_minor: int, out_minor: int}>}>  $daily
+     * @return list<array{currency_code: string, out_minor: int, avg_out_minor: int, projected_out_minor: int, biggest_day: ?string, biggest_out_minor: int}>
+     */
+    private function pace(array $daily, int $daysInMonth, int $daysElapsed, bool $inProgress): array
+    {
+        $result = [];
+
+        foreach ($daily as $entry) {
+            $out = array_sum(array_column($entry['days'], 'out_minor'));
+            $biggestDay = null;
+            $biggestOut = 0;
+
+            foreach ($entry['days'] as $day) {
+                if ($day['out_minor'] > $biggestOut) {
+                    $biggestOut = $day['out_minor'];
+                    $biggestDay = $day['day'];
+                }
+            }
+
+            $average = $daysElapsed > 0 ? intdiv($out, $daysElapsed) : 0;
+
+            $result[] = [
+                'currency_code' => $entry['currency_code'],
+                'out_minor' => $out,
+                'avg_out_minor' => $average,
+                'projected_out_minor' => $inProgress ? $average * $daysInMonth : $out,
+                'biggest_day' => $biggestDay,
+                'biggest_out_minor' => $biggestOut,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * The first and last day of a `YYYY-MM` month.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function monthRange(string $month): array
+    {
+        $start = CarbonImmutable::parse($month . '-01', 'UTC')->startOfMonth();
+
+        return [$start->toDateString(), $start->endOfMonth()->toDateString()];
+    }
+
+    /**
+     * Whether the month is the one running now, how many days it holds, and how many have passed —
+     * the whole month for one that is over, the day-of-month today for the current one. The pace
+     * projects from the days elapsed, so a month just begun is not read as a year of near-zero spend.
+     *
+     * @return array{0: bool, 1: int, 2: int}
+     */
+    private function monthProgress(string $month): array
+    {
+        $start = CarbonImmutable::parse($month . '-01', 'UTC')->startOfMonth();
+        $now = CarbonImmutable::now('UTC');
+        $inProgress = $start->isSameMonth($now, true);
+
+        return [$inProgress, $start->daysInMonth, $inProgress ? $now->day : $start->daysInMonth];
+    }
+
+    /**
      * Each currency's totals with what the screen says of them, worked out here: the net, how far each
      * direction moved from the same length of time before (null when there was nothing then), what share of
      * the money in was kept, and what share of the period's movements were in this currency.
@@ -164,7 +531,7 @@ final readonly class WalletReports
      *
      * @param  list<array{category_code: string, currency_code: string, total_minor: int}>  $byCategory
      * @param  list<array{tag_id: string, name: string, currency_code: string, total_minor: int, months: list<array{month: string, amount_minor: int}>}>  $byTag
-     * @param  list<array{name: ?string, currency_code: string, total_minor: int, count: int}>  $byCounterparty
+     * @param  list<array{key: string, name: ?string, currency_code: string, total_minor: int, count: int}>  $byCounterparty
      * @param  list<array{currency_code: string, total_minor: int}>  $counterpartyTotals
      * @return list<array{currency_code: string, category: array{total_minor: int, rows: list<array<string, mixed>>}, tag: array{total_minor: int, rows: list<array<string, mixed>>}, merchant: array{total_minor: int, rows: list<array<string, mixed>>}}>
      */
@@ -369,35 +736,63 @@ final readonly class WalletReports
     }
 
     /**
-     * What went out to each counterparty, biggest first.
+     * What went out to each counterparty, biggest first — the ten the year report ranks.
      *
-     * The one breakdown that has to decrypt, so it is built to decrypt as little as possible: group
-     * by the blind index, which needs no key, take the few that lead, and open one name per group.
-     * Ten decrypts rather than one per transaction — the whole ledger would be thousands.
-     *
-     * @return list<array{name: ?string, currency_code: string, total_minor: int, count: int}>
+     * @return list<array{key: string, name: ?string, currency_code: string, total_minor: int, count: int}>
      */
     private function byCounterparty(string $from, string $to): array
     {
-        $rows = $this->base($from, $to)
-            ->where('amount_minor', '<', 0)
+        return $this->parties($from, $to, 'out', self::BREAKDOWN);
+    }
+
+    /**
+     * What moved to or from each named party, biggest first.
+     *
+     * The one breakdown that has to decrypt, so it is built to decrypt as little as possible: group
+     * by the blind index, which needs no key, order by size, and open one name per group — a decrypt
+     * per party, never per transaction, where the ledger would be thousands.
+     *
+     * `$direction` is `'out'` (money the taxpayer paid) or `'in'` (money received); either way the
+     * total is reported positive, because a list of outgoings or of incomings does not need a sign to
+     * say which it is. `$limit` caps the list for the year report, whose party tail would be thousands
+     * of names; the month report passes `null` and takes them all, because one month holds few enough
+     * distinct parties to open every name.
+     *
+     * @return list<array{key: string, name: ?string, currency_code: string, total_minor: int, count: int}>
+     */
+    private function parties(string $from, string $to, string $direction, ?int $limit): array
+    {
+        $builder = $this->base($from, $to)
+            ->where('amount_minor', $direction === 'in' ? '>' : '<', 0)
             ->whereNotNull('counterparty_blind_index')
             ->groupBy('counterparty_blind_index', 'financial_transactions.currency_code')
-            ->orderByRaw('sum(-amount_minor) desc')
-            ->limit(self::BREAKDOWN)
-            ->get([
-                'counterparty_blind_index',
-                'financial_transactions.currency_code',
-                DB::raw('sum(-amount_minor) as total'),
-                DB::raw('count(*) as rows_count'),
-                DB::raw('min(financial_transactions.id::text) as sample_id'),
-            ]);
+            ->orderByRaw('sum(abs(amount_minor)) desc');
+
+        if ($limit !== null) {
+            $builder->limit($limit);
+        }
+
+        $rows = $builder->get([
+            'counterparty_blind_index',
+            'financial_transactions.currency_code',
+            DB::raw('sum(abs(amount_minor)) as total'),
+            DB::raw('count(*) as rows_count'),
+            DB::raw('min(financial_transactions.id::text) as sample_id'),
+        ]);
 
         $sampleIds = array_map(static fn (object $row): string => (string) $row->sample_id, $rows->all());
         $names = [];
 
-        if ($sampleIds !== []) {
-            foreach (FinancialTransaction::query()->whereIn('id', $sampleIds)->get() as $transaction) {
+        // Open one sample row per party to read its name — never per transaction. Only the three columns
+        // the name needs are loaded: the id and tax_subject_id the `Encrypted` cast builds its AAD and DEK
+        // from, and the ciphertext itself; and the ids are read in chunks, so a month with thousands of
+        // distinct parties stays a few light queries, not one vast `IN (…)` hydrating every column.
+        foreach (array_chunk($sampleIds, 500) as $chunk) {
+            foreach (
+                FinancialTransaction::query()
+                    ->whereIn('id', $chunk)
+                    ->get(['id', 'tax_subject_id', 'counterparty_ciphertext']) as $transaction
+            ) {
                 $names[$transaction->id] = $transaction->counterparty_ciphertext;
             }
         }
@@ -406,6 +801,9 @@ final readonly class WalletReports
 
         foreach ($rows as $row) {
             $result[] = [
+                // The group's sample transaction id is unique per party and already in hand — a stable key
+                // for the client's list, where names repeat or are null, at no extra query.
+                'key' => (string) $row->sample_id,
                 'name' => $names[(string) $row->sample_id] ?? null,
                 'currency_code' => (string) $row->currency_code,
                 'total_minor' => (int) $row->total,

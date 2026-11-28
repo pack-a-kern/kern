@@ -9,6 +9,7 @@ import {
     ChartColumn,
     ChartNoAxesColumn,
     ChartPie,
+    ChevronLeft,
     ChevronRight,
     CircleHelp,
     Coins,
@@ -31,6 +32,7 @@ import { apiRequest, apiRequestBinary } from '../../lib/http';
 import { reportApiFailure } from '../../lib/apiErrors';
 import { Chart } from '../../components/Chart';
 import {
+    Avatar,
     CellLabel,
     DataTable,
     EmptyState,
@@ -43,6 +45,7 @@ import {
     StatGrid,
     Tabs,
 } from '../../components/panel';
+import Pagination from '../../components/Pagination';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -297,6 +300,154 @@ function parseReports(payload: unknown): Reports {
     };
 }
 
+/** The month's spending pace in one currency, all worked out by the server. */
+interface MonthPace {
+    currencyCode: string;
+    outMinor: number;
+    avgOutMinor: number;
+    projectedOutMinor: number;
+    biggestDay: string | null;
+    biggestOutMinor: number;
+}
+
+/** Money in and out on one day. */
+interface MonthDay {
+    day: string;
+    inMinor: number;
+    outMinor: number;
+}
+
+/** A currency's day-by-day money in and out across the month. */
+interface MonthDailySet {
+    currencyCode: string;
+    days: MonthDay[];
+}
+
+/** The month's spending broken three ways, exactly as the year report's breakdown reads it. */
+interface MonthBreakdown {
+    currencyCode: string;
+    category: BreakdownSet;
+    tag: BreakdownSet;
+    merchant: BreakdownSet;
+}
+
+/** Every payer ranked, in one currency — "where it came from". */
+interface IncomeSet extends BreakdownSet {
+    currencyCode: string;
+}
+
+/** One month read whole, as {@see \Kern\TaxRomania\Wallet\Queries\WalletReports::month()} returns it. */
+interface MonthReport {
+    month: string;
+    inProgress: boolean;
+    daysInMonth: number;
+    daysElapsed: number;
+    summary: Totals[];
+    breakdowns: MonthBreakdown[];
+    income: IncomeSet[];
+    pace: MonthPace[];
+    daily: MonthDailySet[];
+}
+
+/** One party in the month's table — a row of one page of {@see WalletReports::monthPayees()}. */
+interface MonthPayee {
+    key: string;
+    name: string | null;
+    count: number;
+    totalMinor: number;
+    share: string;
+    bar: string;
+    lastAt: string;
+    category: string | null;
+    tags: string[];
+}
+
+/** One page of the month's payees, paged in the database. */
+interface MonthPayees {
+    total: number;
+    grandMinor: number;
+    perPage: number;
+    page: number;
+    rows: MonthPayee[];
+}
+
+function parseMonth(payload: unknown): MonthReport {
+    const body = obj(payload);
+
+    return {
+        month: str(body, 'month'),
+        inProgress: body.in_progress === true,
+        daysInMonth: num(body, 'days_in_month'),
+        daysElapsed: num(body, 'days_elapsed'),
+        summary: parseTotals(body.summary),
+        breakdowns: (Array.isArray(body.breakdowns) ? body.breakdowns : []).map((entry): MonthBreakdown => {
+            const row = obj(entry);
+
+            return {
+                currencyCode: str(row, 'currency_code'),
+                category: parseBreakdownSet(row.category),
+                tag: parseBreakdownSet(row.tag),
+                merchant: parseBreakdownSet(row.merchant),
+            };
+        }),
+        income: (Array.isArray(body.income) ? body.income : []).map((entry): IncomeSet => {
+            const set = parseBreakdownSet(entry);
+
+            return { currencyCode: str(obj(entry), 'currency_code'), totalMinor: set.totalMinor, rows: set.rows };
+        }),
+        pace: (Array.isArray(body.pace) ? body.pace : []).map((entry): MonthPace => {
+            const row = obj(entry);
+
+            return {
+                currencyCode: str(row, 'currency_code'),
+                outMinor: num(row, 'out_minor'),
+                avgOutMinor: num(row, 'avg_out_minor'),
+                projectedOutMinor: num(row, 'projected_out_minor'),
+                biggestDay: nullableText(row, 'biggest_day'),
+                biggestOutMinor: num(row, 'biggest_out_minor'),
+            };
+        }),
+        daily: (Array.isArray(body.daily) ? body.daily : []).map((entry): MonthDailySet => {
+            const set = obj(entry);
+
+            return {
+                currencyCode: str(set, 'currency_code'),
+                days: (Array.isArray(set.days) ? set.days : []).map((value) => {
+                    const row = obj(value);
+
+                    return { day: str(row, 'day'), inMinor: num(row, 'in_minor'), outMinor: num(row, 'out_minor') };
+                }),
+            };
+        }),
+    };
+}
+
+function parseMonthPayees(payload: unknown): MonthPayees {
+    const body = obj(payload);
+
+    return {
+        total: num(body, 'total'),
+        grandMinor: num(body, 'grand_minor'),
+        perPage: num(body, 'per_page'),
+        page: num(body, 'page'),
+        rows: (Array.isArray(body.rows) ? body.rows : []).map((entry): MonthPayee => {
+            const row = obj(entry);
+
+            return {
+                key: str(row, 'key'),
+                name: nullableText(row, 'name'),
+                count: num(row, 'count'),
+                totalMinor: num(row, 'total_minor'),
+                share: str(row, 'share'),
+                bar: str(row, 'bar'),
+                lastAt: str(row, 'last_at'),
+                category: nullableText(row, 'category'),
+                tags: (Array.isArray(row.tags) ? row.tags : []).filter((tag): tag is string => typeof tag === 'string'),
+            };
+        }),
+    };
+}
+
 /**
  * The period the report covers, as a year rather than two dates.
  *
@@ -354,6 +505,19 @@ export default function WalletReports(): JSX.Element {
     const [breakdownView, setBreakdownView] = useState<'category' | 'tag' | 'merchant'>('category');
     const [movementView, setMovementView] = useState<'bank' | 'currency' | 'account'>('bank');
     const [tableView, setTableView] = useState<'months' | 'largest'>('months');
+    /**
+     * The month drilled into, or `''` for the year report. Remembered per taxpayer like the year, so
+     * returning to the screen opens where it was last left; a `YYYY-MM` the screen itself always
+     * writes, never free input, but validated anyway so a tampered store cannot reach the fetch.
+     */
+    const [month, setMonth] = useRememberedState<string>('wallet.reports.month', '', {
+        perSubject: true,
+        isValid: (value: string) => value === '' || /^\d{4}-\d{2}$/.test(value),
+    });
+    // Kept with the month they belong to, so switching months shows a skeleton until the new one
+    // arrives rather than the last one's figures, without a synchronous reset inside the effect.
+    const [monthReport, setMonthReport] = useState<{ month: string; data: MonthReport } | null>(null);
+    const [monthFailed, setMonthFailed] = useState<string | null>(null);
 
     useEffect(() => {
         if (subjectId === null) {
@@ -384,6 +548,36 @@ export default function WalletReports(): JSX.Element {
             active = false;
         };
     }, [subjectId, from, to]);
+
+    // The drilled-into month, fetched only while one is open, so the year report costs nothing extra
+    // for a reader who never opens a month. Cleared first, so a slow month cannot show the one before.
+    useEffect(() => {
+        if (subjectId === null || month === '') {
+            return;
+        }
+
+        let active = true;
+
+        apiRequest(
+            `/v1/subjects/${encodeURIComponent(subjectId)}/wallet/reports/month?month=${encodeURIComponent(month)}`,
+        ).then(
+            (text: string) => {
+                if (active) {
+                    setMonthReport({ month, data: parseMonth(JSON.parse(text)) });
+                    setMonthFailed(null);
+                }
+            },
+            () => {
+                if (active) {
+                    setMonthFailed(month);
+                }
+            },
+        );
+
+        return () => {
+            active = false;
+        };
+    }, [subjectId, month]);
 
     /**
      * One currency at a time, chosen rather than merged.
@@ -729,6 +923,23 @@ export default function WalletReports(): JSX.Element {
         );
     }
 
+    // A month drilled into is a different question — where did this month's money come from and go —
+    // so it is a different screen, not the year's panels with a shorter range. The year keeps loading
+    // behind it, so stepping back is instant.
+    if (month !== '') {
+        return (
+            <MonthView
+                subjectId={subjectId}
+                month={month}
+                report={monthReport?.month === month ? monthReport.data : null}
+                failed={monthFailed === month}
+                onBack={() => {
+                    setMonth('');
+                }}
+            />
+        );
+    }
+
     return (
         <>
             <Head title={t((d) => d.pages.walletReports.title)} />
@@ -1056,7 +1267,19 @@ export default function WalletReports(): JSX.Element {
                                             return (
                                                 <tr key={row.month}>
                                                     <td className="col-primary font-semibold">
-                                                        {monthLabel(row.month)}
+                                                        <button
+                                                            type="button"
+                                                            className="hover:text-info underline-offset-4 hover:underline"
+                                                            onClick={() => {
+                                                                setMonth(row.month);
+                                                            }}
+                                                            title={t((d) => d.pages.walletReports.openMonth).replace(
+                                                                '{month}',
+                                                                monthLabel(row.month),
+                                                            )}
+                                                        >
+                                                            {monthLabel(row.month)}
+                                                        </button>
                                                     </td>
                                                     <td className="col-figure is-in">
                                                         <CellLabel
@@ -1563,6 +1786,737 @@ function DonutTile(props: {
                 <p className="metric-label">{props.label}</p>
                 <p className="mt-1 truncate text-sm font-semibold">{props.value}</p>
                 <p className="note mt-1">{props.note}</p>
+            </div>
+        </div>
+    );
+}
+
+/** A ring, not a pie: the hole carries the whole, which the slices are shares of. */
+function doughnutConfig(values: number[], colors: string[]): ChartConfiguration<'doughnut'> {
+    return {
+        type: 'doughnut',
+        data: { labels: [], datasets: [{ data: values, backgroundColor: colors, borderWidth: 0 }] },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '72%',
+            plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        },
+    };
+}
+
+/**
+ * One month read whole, in the year report's own vocabulary.
+ *
+ * It asks a narrower question than the year — where did this month's money come from, and where did
+ * it go — so it leads with the four headline figures, then breaks spending down exactly as the year's
+ * breakdown panel does (by category, tag or party), sets income beside it, draws the month day by day,
+ * and lists every counterparty in a table that pages in the database. Every component here is one the
+ * year report already uses; nothing is a second way of drawing something this screen already has.
+ */
+function MonthView(props: {
+    subjectId: string;
+    month: string;
+    report: MonthReport | null;
+    failed: boolean;
+    onBack: () => void;
+}): JSX.Element {
+    const { t, locale } = useTranslation();
+    /** The currency the figures speak in, when the month holds more than one. */
+    const [selected, setSelected] = useState('');
+    const [breakdownView, setBreakdownView] = useState<'category' | 'tag' | 'merchant'>('merchant');
+    const [wentAll, setWentAll] = useState(false);
+    const [incomeAll, setIncomeAll] = useState(false);
+    const [direction, setDirection] = useState<'out' | 'in'>('out');
+    const [payPage, setPayPage] = useState(0);
+    /** The payees page, tagged with the request it answers so a stale page never shows against a new one. */
+    const [payees, setPayees] = useState<{ sig: string; data: MonthPayees } | null>(null);
+    const [payeesFailed, setPayeesFailed] = useState('');
+
+    const report = props.report;
+    const currencies = useMemo(() => [...new Set((report?.summary ?? []).map((row) => row.currencyCode))], [report]);
+    const currency = currencies.includes(selected) ? selected : (currencies[0] ?? '');
+
+    const monthName = new Date(`${props.month}-01T00:00:00Z`).toLocaleDateString(locale, {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+    });
+    const year = props.month.slice(0, 4);
+
+    const money = (minor: number): string => formatMinor(minor, currency, locale);
+    const short = (minor: number): string => `${formatCompact(minor / 100, locale)} ${currency}`;
+    const figure = (minor: number): JSX.Element => <span title={money(minor)}>{short(minor)}</span>;
+    const dayName = (day: string): string =>
+        new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+    const summary = report?.summary.find((row) => row.currencyCode === currency) ?? null;
+    const pace = report?.pace.find((row) => row.currencyCode === currency) ?? null;
+    const days = useMemo(
+        () => report?.daily.find((row) => row.currencyCode === currency)?.days ?? [],
+        [report, currency],
+    );
+
+    // The payees table pages from its own endpoint, so the month view never holds every party at once.
+    // Keyed by the request it answers rather than cleared up front, to avoid a synchronous reset here.
+    useEffect(() => {
+        if (props.subjectId === '' || currency === '') {
+            return;
+        }
+
+        let active = true;
+        const sig = `${currency}|${direction}|${String(payPage)}`;
+        const query = new URLSearchParams({
+            month: props.month,
+            currency,
+            direction,
+            page: String(payPage),
+        }).toString();
+
+        apiRequest(`/v1/subjects/${encodeURIComponent(props.subjectId)}/wallet/reports/month/payees?${query}`).then(
+            (text: string) => {
+                if (active) {
+                    setPayees({ sig, data: parseMonthPayees(JSON.parse(text)) });
+                    setPayeesFailed('');
+                }
+            },
+            () => {
+                if (active) {
+                    setPayeesFailed(sig);
+                }
+            },
+        );
+
+        return () => {
+            active = false;
+        };
+    }, [props.subjectId, props.month, currency, direction, payPage]);
+
+    // Every chart config below is memoized, because the `Chart` component rebuilds its canvas whenever
+    // the `config` prop changes by reference. Left as plain per-render values, each config was a new
+    // object on every state change — a payees fetch resolving, a tab in another panel — so all three
+    // charts tore down and re-animated at once. Memoized, a chart redraws only when its own data moves.
+    const breakdownSet = useMemo(
+        () => report?.breakdowns.find((row) => row.currencyCode === currency)?.[breakdownView] ?? null,
+        [report, currency, breakdownView],
+    );
+    const wentRows = useMemo(
+        () =>
+            (breakdownSet?.rows ?? []).map((row) => ({
+                key: row.key,
+                label:
+                    breakdownView === 'category'
+                        ? t((d) => d.pages.walletTransactions.categories[row.key] ?? row.key)
+                        : breakdownView === 'tag'
+                          ? row.name === null || row.name === ''
+                              ? t((d) => d.pages.walletReports.untagged)
+                              : row.name
+                          : (row.name ?? t((d) => d.pages.walletReports.noCounterparty)),
+                totalMinor: row.totalMinor,
+                share: row.share,
+                bar: row.bar,
+            })),
+        [breakdownSet, breakdownView, t],
+    );
+    const wentTotal = breakdownSet?.totalMinor ?? 0;
+    const wentShown = useMemo(() => (wentAll ? wentRows : wentRows.slice(0, 5)), [wentRows, wentAll]);
+
+    const incomeSet = useMemo(
+        () => report?.income.find((row) => row.currencyCode === currency) ?? null,
+        [report, currency],
+    );
+    const incomeRows = useMemo(
+        () =>
+            (incomeSet?.rows ?? []).map((row) => ({
+                key: row.key,
+                label: row.name ?? t((d) => d.pages.walletReports.noCounterparty),
+                totalMinor: row.totalMinor,
+                share: row.share,
+                bar: row.bar,
+            })),
+        [incomeSet, t],
+    );
+    const incomeTotal = incomeSet?.totalMinor ?? 0;
+    const incomeShown = useMemo(() => (incomeAll ? incomeRows : incomeRows.slice(0, 5)), [incomeRows, incomeAll]);
+
+    const wentDonut = useMemo<ChartConfiguration>(
+        () =>
+            doughnutConfig(
+                wentShown.slice(0, 6).map((row) => Number(row.share)),
+                [
+                    themeColor('--info', 0.9),
+                    themeColor('--info', 0.7),
+                    themeColor('--info', 0.5),
+                    themeColor('--info', 0.35),
+                    themeColor('--info', 0.22),
+                    themeColor('--muted-foreground', 0.25),
+                ],
+            ),
+        [wentShown],
+    );
+    const incomeDonut = useMemo<ChartConfiguration>(
+        () =>
+            doughnutConfig(
+                incomeShown.slice(0, 6).map((row) => Number(row.share)),
+                [
+                    themeColor('--success', 0.85),
+                    themeColor('--success', 0.6),
+                    themeColor('--success', 0.4),
+                    themeColor('--success', 0.28),
+                    themeColor('--success', 0.18),
+                    themeColor('--muted-foreground', 0.25),
+                ],
+            ),
+        [incomeShown],
+    );
+
+    // In and out on the same days, side by side — the question "which days did money move, and which
+    // way" is answered by one chart, not a toggle between two. Received is the income green, spent the
+    // same blue as the "where it went" donut, so the colours mean the same thing up and down the page.
+    const dailyConfig = useMemo<ChartConfiguration>(() => {
+        const ink = themeColor('--muted-foreground');
+        const grid = themeColor('--border');
+        const label = (day: string): string =>
+            new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, {
+                day: 'numeric',
+                month: 'short',
+                timeZone: 'UTC',
+            });
+
+        return {
+            type: 'bar',
+            data: {
+                labels: days.map((day) => label(day.day)),
+                datasets: [
+                    {
+                        label: t((d) => d.pages.walletReports.moneyOut),
+                        data: days.map((day) => day.outMinor / 100),
+                        backgroundColor: themeColor('--info', 0.85),
+                        borderRadius: 3,
+                        maxBarThickness: 14,
+                    },
+                    {
+                        label: t((d) => d.pages.walletReports.moneyIn),
+                        data: days.map((day) => day.inMinor / 100),
+                        backgroundColor: themeColor('--success', 0.85),
+                        borderRadius: 3,
+                        maxBarThickness: 14,
+                    },
+                ],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        align: 'end',
+                        labels: { color: ink, boxWidth: 10, boxHeight: 10, usePointStyle: true, font: { size: 11 } },
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: (item) =>
+                                `${item.dataset.label ?? ''}: ${formatMinor(Math.round((item.parsed.y ?? 0) * 100), currency, locale)}`,
+                        },
+                    },
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: ink, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 9 },
+                    },
+                    y: {
+                        beginAtZero: true,
+                        border: { display: false },
+                        grid: { color: grid },
+                        ticks: {
+                            color: ink,
+                            font: { size: 10 },
+                            callback: (tick) => formatCompact(typeof tick === 'number' ? tick : Number(tick), locale),
+                        },
+                    },
+                },
+            },
+        };
+    }, [days, currency, locale, t]);
+
+    const paySig = `${currency}|${direction}|${String(payPage)}`;
+    const pageData = payees !== null && payees.sig === paySig ? payees.data : null;
+
+    // Two letters for the table's avatar — first of the first word, first of the next. A party with no
+    // decrypted name (a blind-index-only group) falls back to a neutral mark rather than an empty disc.
+    const initials = (name: string | null): string => {
+        if (name === null || name.trim() === '') {
+            return '?';
+        }
+
+        const parts = name.trim().split(/\s+/);
+        const mark = `${parts[0]?.[0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase();
+
+        return mark === '' ? '?' : mark;
+    };
+
+    const rankedList = (
+        rows: Array<{ key: string; label: string; totalMinor: number; share: string; bar: string }>,
+        total: number,
+    ): JSX.Element => (
+        <ul className="divide-border divide-y">
+            {rows.map((row) => (
+                <li key={row.key} className="py-2.5 first:pt-0">
+                    <div className="flex items-baseline justify-between gap-3">
+                        <span className="truncate text-xs font-semibold">{row.label}</span>
+                        <span className="flex shrink-0 items-baseline gap-2">
+                            <span className="note">
+                                {total === 0 ? '' : formatPercent(Number(row.share), locale, 0)}
+                            </span>
+                            <span className="text-sm font-semibold tabular-nums" title={money(row.totalMinor)}>
+                                {short(row.totalMinor)}
+                            </span>
+                        </span>
+                    </div>
+                    <div className="bg-muted mt-1.5 h-1.5 overflow-hidden rounded-full">
+                        <div className="bg-info/70 h-full rounded-full" style={{ width: `calc(${row.bar} * 100%)` }} />
+                    </div>
+                </li>
+            ))}
+        </ul>
+    );
+
+    const showMore = (shown: number, all: number, expanded: boolean, toggle: () => void): JSX.Element | null => {
+        if (all <= shown && !expanded) {
+            return null;
+        }
+
+        return (
+            <button type="button" className="text-info hover:text-info/80 mt-3 text-xs font-semibold" onClick={toggle}>
+                {expanded
+                    ? t((d) => d.pages.walletReports.showLess)
+                    : t((d) => d.pages.walletReports.showMore).replace('{count}', String(all - shown))}
+            </button>
+        );
+    };
+
+    return (
+        <>
+            <Head title={monthName} />
+            <Page title={monthName} lede={t((d) => d.pages.walletReports.monthGlance)}>
+                <div className="flex flex-wrap items-center gap-2">
+                    <PanelButton inline onClick={props.onBack}>
+                        <ChevronLeft className="size-3.5" aria-hidden="true" />
+                        {t((d) => d.pages.walletReports.backToYear).replace('{year}', year)}
+                    </PanelButton>
+                    {currencies.length < 2 ? null : (
+                        <Tabs
+                            value={currency}
+                            onChange={setSelected}
+                            options={currencies.map((code) => ({ value: code, label: code }))}
+                        />
+                    )}
+                    {report?.inProgress === true ? (
+                        <Pill>
+                            {t((d) => d.pages.walletReports.dayProgress)
+                                .replace('{elapsed}', String(report.daysElapsed))
+                                .replace('{total}', String(report.daysInMonth))}
+                        </Pill>
+                    ) : null}
+                </div>
+
+                {props.failed ? <p className="note">{t((d) => d.pages.walletReports.loadFailed)}</p> : null}
+
+                {report === null && !props.failed ? (
+                    <div className="space-y-4">
+                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                            {[0, 1, 2, 3].map((index) => (
+                                <Skeleton key={index} className="tile h-20 w-full" />
+                            ))}
+                        </div>
+                        <Skeleton className="tile h-72 w-full" />
+                    </div>
+                ) : null}
+
+                {report === null ? null : (
+                    <>
+                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                            <MonthKpi
+                                tone="in"
+                                icon={<ArrowDownLeft className="size-4" aria-hidden="true" />}
+                                label={t((d) => d.pages.walletReports.moneyIn)}
+                                value={figure(summary?.inMinor ?? 0)}
+                                sub={
+                                    <Change
+                                        change={summary?.inChange ?? null}
+                                        note={t((d) => d.pages.walletReports.vsLastMonth)}
+                                    />
+                                }
+                            />
+                            <MonthKpi
+                                tone="out"
+                                icon={<ArrowUpRight className="size-4" aria-hidden="true" />}
+                                label={t((d) => d.pages.walletReports.moneyOut)}
+                                value={figure(summary?.outMinor ?? 0)}
+                                sub={
+                                    <Change
+                                        change={summary?.outChange ?? null}
+                                        note={t((d) => d.pages.walletReports.vsLastMonth)}
+                                        invert
+                                    />
+                                }
+                            />
+                            <MonthKpi
+                                tone="net"
+                                icon={<ArrowLeftRight className="size-4" aria-hidden="true" />}
+                                label={t((d) => d.pages.walletReports.net)}
+                                value={figure(summary?.netMinor ?? 0)}
+                            />
+                            {report.inProgress ? (
+                                <MonthKpi
+                                    tone="plain"
+                                    icon={<TrendingUp className="size-4" aria-hidden="true" />}
+                                    label={t((d) => d.pages.walletReports.projected)}
+                                    value={figure(pace?.projectedOutMinor ?? 0)}
+                                    sub={
+                                        <span className="note">{`${short(pace?.avgOutMinor ?? 0)} / ${t((d) => d.pages.walletReports.perDay).toLowerCase()}`}</span>
+                                    }
+                                />
+                            ) : (
+                                <MonthKpi
+                                    tone="plain"
+                                    icon={<Trophy className="size-4" aria-hidden="true" />}
+                                    label={t((d) => d.pages.walletReports.biggestDay)}
+                                    value={figure(pace?.biggestOutMinor ?? 0)}
+                                    sub={
+                                        pace?.biggestDay == null ? null : (
+                                            <span className="note">{dayName(pace.biggestDay)}</span>
+                                        )
+                                    }
+                                />
+                            )}
+                        </div>
+
+                        <section className="grid gap-4 lg:grid-cols-2">
+                            <Panel
+                                title={t((d) => d.pages.walletReports.wentTo)}
+                                description={t((d) => d.pages.walletReports.wentToHint)}
+                                icon={<ArrowUpRight className="size-4" aria-hidden="true" />}
+                                aside={
+                                    <Tabs
+                                        value={breakdownView}
+                                        onChange={setBreakdownView}
+                                        options={[
+                                            {
+                                                value: 'category',
+                                                label: t((d) => d.pages.walletReports.tabCategory),
+                                                icon: <Shapes className="size-3" aria-hidden="true" />,
+                                            },
+                                            {
+                                                value: 'tag',
+                                                label: t((d) => d.pages.walletReports.tabTag),
+                                                icon: <TagIcon className="size-3" aria-hidden="true" />,
+                                            },
+                                            {
+                                                value: 'merchant',
+                                                label: t((d) => d.pages.walletReports.tabMerchant),
+                                                icon: <Users className="size-3" aria-hidden="true" />,
+                                            },
+                                        ]}
+                                    />
+                                }
+                            >
+                                {wentRows.length === 0 ? (
+                                    <EmptyState
+                                        icon={<ChartNoAxesColumn className="size-5" />}
+                                        title={t((d) => d.pages.walletReports.empty)}
+                                    />
+                                ) : (
+                                    <div className="grid gap-4 lg:grid-cols-[.7fr_1.3fr]">
+                                        <div className="flex items-center justify-center">
+                                            <div className="chart-donut-lead">
+                                                <Chart
+                                                    config={wentDonut}
+                                                    label={t((d) => d.pages.walletReports.wentTo)}
+                                                />
+                                                <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
+                                                    <div>
+                                                        <p className="note">
+                                                            {t((d) => d.pages.walletReports.moneyOut)}
+                                                        </p>
+                                                        <p
+                                                            className="mt-1 text-lg font-semibold tracking-tight"
+                                                            title={money(wentTotal)}
+                                                        >
+                                                            {short(wentTotal)}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            {rankedList(wentShown, wentTotal)}
+                                            {showMore(5, wentRows.length, wentAll, () => {
+                                                setWentAll((value) => !value);
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </Panel>
+
+                            <Panel
+                                title={t((d) => d.pages.walletReports.cameFrom)}
+                                description={t((d) => d.pages.walletReports.cameFromHint)}
+                                icon={<ArrowDownLeft className="size-4" aria-hidden="true" />}
+                            >
+                                {incomeRows.length === 0 ? (
+                                    <EmptyState
+                                        icon={<ArrowDownLeft className="size-5" />}
+                                        title={t((d) => d.pages.walletReports.empty)}
+                                    />
+                                ) : (
+                                    <div className="grid gap-4 sm:grid-cols-[.7fr_1.3fr]">
+                                        <div className="flex items-center justify-center">
+                                            <div className="chart-donut-lead">
+                                                <Chart
+                                                    config={incomeDonut}
+                                                    label={t((d) => d.pages.walletReports.cameFrom)}
+                                                />
+                                                <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
+                                                    <div>
+                                                        <p className="note">
+                                                            {t((d) => d.pages.walletReports.moneyIn)}
+                                                        </p>
+                                                        <p
+                                                            className="mt-1 text-lg font-semibold tracking-tight"
+                                                            title={money(incomeTotal)}
+                                                        >
+                                                            {short(incomeTotal)}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            {rankedList(incomeShown, incomeTotal)}
+                                            {showMore(5, incomeRows.length, incomeAll, () => {
+                                                setIncomeAll((value) => !value);
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </Panel>
+                        </section>
+
+                        <Panel
+                            title={t((d) => d.pages.walletReports.dailySpend)}
+                            description={t((d) => d.pages.walletReports.dailySpendHint)}
+                            icon={<ChartColumn className="size-4" aria-hidden="true" />}
+                        >
+                            {days.length === 0 ? (
+                                <EmptyState
+                                    icon={<ChartColumn className="size-5" />}
+                                    title={t((d) => d.pages.walletReports.empty)}
+                                />
+                            ) : (
+                                <div className="-mx-1 overflow-x-auto px-1">
+                                    <div
+                                        className="chart-tall"
+                                        style={{ minWidth: `${String(Math.max(360, days.length * 22))}px` }}
+                                    >
+                                        <Chart
+                                            config={dailyConfig}
+                                            label={t((d) => d.pages.walletReports.dailySpend)}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                        </Panel>
+
+                        <Panel
+                            title={t((d) => d.pages.walletReports.payees)}
+                            description={t((d) => d.pages.walletReports.payeesHint)}
+                            icon={<Users className="size-4" aria-hidden="true" />}
+                            flush
+                            aside={
+                                <Tabs
+                                    value={direction}
+                                    onChange={(value) => {
+                                        setDirection(value);
+                                        setPayPage(0);
+                                    }}
+                                    options={[
+                                        {
+                                            value: 'out',
+                                            label: t((d) => d.pages.walletReports.paidTo),
+                                            icon: <ArrowUpRight className="size-3" aria-hidden="true" />,
+                                        },
+                                        {
+                                            value: 'in',
+                                            label: t((d) => d.pages.walletReports.receivedFrom),
+                                            icon: <ArrowDownLeft className="size-3" aria-hidden="true" />,
+                                        },
+                                    ]}
+                                />
+                            }
+                        >
+                            {payeesFailed === paySig ? (
+                                <p className="note p-4">{t((d) => d.pages.walletReports.loadFailed)}</p>
+                            ) : pageData === null ? (
+                                <Skeleton className="m-4 h-64" />
+                            ) : pageData.rows.length === 0 ? (
+                                <EmptyState
+                                    icon={<Users className="size-5" />}
+                                    title={t((d) => d.pages.walletReports.empty)}
+                                />
+                            ) : (
+                                <>
+                                    <DataTable
+                                        stacked
+                                        head={
+                                            <>
+                                                <th>{t((d) => d.pages.walletReports.colPayee)}</th>
+                                                <th>{t((d) => d.pages.walletReports.colTags)}</th>
+                                                <th className="col-figure">{t((d) => d.pages.walletReports.amount)}</th>
+                                                <th className="col-figure">{t((d) => d.pages.walletReports.colTxs)}</th>
+                                                <th>{t((d) => d.pages.walletReports.colShare)}</th>
+                                            </>
+                                        }
+                                    >
+                                        {pageData.rows.map((row) => {
+                                            const category = row.category;
+
+                                            return (
+                                                <tr key={row.key}>
+                                                    <td className="col-primary">
+                                                        <span className="flex items-center gap-2.5">
+                                                            <Avatar initials={initials(row.name)} />
+                                                            <span className="min-w-0">
+                                                                <span className="block truncate font-semibold">
+                                                                    {row.name ??
+                                                                        t((d) => d.pages.walletReports.noCounterparty)}
+                                                                </span>
+                                                                {category !== null ? (
+                                                                    <span className="note block truncate">
+                                                                        {t(
+                                                                            (d) =>
+                                                                                d.pages.walletTransactions.categories[
+                                                                                    category
+                                                                                ] ?? category,
+                                                                        )}
+                                                                    </span>
+                                                                ) : null}
+                                                            </span>
+                                                        </span>
+                                                    </td>
+                                                    <td>
+                                                        {row.tags.length === 0 ? (
+                                                            <span className="note">—</span>
+                                                        ) : (
+                                                            <span className="flex flex-wrap gap-1">
+                                                                {row.tags.map((tag) => (
+                                                                    <Pill key={tag} tone="accent">
+                                                                        {tag}
+                                                                    </Pill>
+                                                                ))}
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td className="col-figure">
+                                                        <CellLabel
+                                                            icon={<Coins className="size-3.5" aria-hidden="true" />}
+                                                        >
+                                                            {t((d) => d.pages.walletReports.amount)}
+                                                        </CellLabel>
+                                                        {figure(row.totalMinor)}
+                                                    </td>
+                                                    <td className="col-figure">
+                                                        <CellLabel
+                                                            icon={<Hash className="size-3.5" aria-hidden="true" />}
+                                                        >
+                                                            {t((d) => d.pages.walletReports.colTxs)}
+                                                        </CellLabel>
+                                                        <span className="tabular-nums">{row.count}</span>
+                                                    </td>
+                                                    <td>
+                                                        <CellLabel
+                                                            icon={
+                                                                <ChartColumn className="size-3.5" aria-hidden="true" />
+                                                            }
+                                                        >
+                                                            {t((d) => d.pages.walletReports.colShare)}
+                                                        </CellLabel>
+                                                        <span className="flex items-center gap-2">
+                                                            <span className="bg-muted h-1.5 w-full max-w-28 overflow-hidden rounded-full">
+                                                                <span
+                                                                    className="bg-info/70 block h-full rounded-full"
+                                                                    style={{ width: `calc(${row.bar} * 100%)` }}
+                                                                />
+                                                            </span>
+                                                            <span className="note tabular-nums">
+                                                                {formatPercent(Number(row.share), locale, 1)}
+                                                            </span>
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </DataTable>
+                                    <div className="px-4 py-3">
+                                        <Pagination
+                                            page={payPage + 1}
+                                            pageSize={pageData.perPage}
+                                            total={pageData.total}
+                                            unit={t((d) => d.pages.walletReports.payeesUnit)}
+                                            onPageChange={(page) => {
+                                                setPayPage(page - 1);
+                                            }}
+                                            onPageSizeChange={null}
+                                        />
+                                    </div>
+                                </>
+                            )}
+                        </Panel>
+                    </>
+                )}
+            </Page>
+        </>
+    );
+}
+
+/**
+ * One headline figure as a compact card: an icon tile that colours by what the figure is, the label,
+ * the number, and a small qualifier beside it.
+ *
+ * Lower than the year report's {@link Stat} and led by the tile rather than the number, because this
+ * row is a glance — four figures read at once — not four panels each making a case. The tile's colour
+ * is the whole cue: green took in, red paid out, blue the balance between them.
+ */
+function MonthKpi(props: {
+    tone: 'in' | 'out' | 'net' | 'plain';
+    icon: JSX.Element;
+    label: string;
+    value: JSX.Element;
+    sub?: JSX.Element | null;
+}): JSX.Element {
+    const tile =
+        props.tone === 'in'
+            ? 'bg-success/10 text-success'
+            : props.tone === 'out'
+              ? 'bg-destructive/10 text-destructive'
+              : props.tone === 'net'
+                ? 'bg-info/10 text-info'
+                : 'bg-muted text-muted-foreground';
+
+    return (
+        <div className="border-border bg-card flex items-center gap-3 rounded-xl border p-3">
+            <span className={`grid size-10 shrink-0 place-items-center rounded-lg ${tile}`}>{props.icon}</span>
+            <div className="min-w-0">
+                <div className="text-muted-foreground text-xs font-semibold">{props.label}</div>
+                <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="text-lg font-semibold tracking-tight tabular-nums">{props.value}</span>
+                    {props.sub === undefined || props.sub === null ? null : (
+                        <span className="min-w-0 truncate">{props.sub}</span>
+                    )}
+                </div>
             </div>
         </div>
     );
