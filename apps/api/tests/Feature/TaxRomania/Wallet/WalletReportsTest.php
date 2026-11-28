@@ -269,3 +269,138 @@ it('measures the period for the screen: the net, the change, what was kept and h
         ->and($response->json('attention.total_count'))->toBe(3)
         ->and($response->json('attention.classified_share'))->toBeString();
 });
+
+it('reads a month whole: summary vs last month, where it went, where it came from', function (): void {
+    [$user, $subjectId, $accountId] = reportingSubject();
+
+    // February spent 100, March 150 on one category — an unambiguous delta — plus income from a payer.
+    spend($this, $user, $subjectId, $accountId, -10_000, ['category_code' => 'EXPENSE', 'booked_at' => '2026-02-10']);
+    spend($this, $user, $subjectId, $accountId, -15_000, ['category_code' => 'EXPENSE', 'booked_at' => '2026-03-10']);
+    spend($this, $user, $subjectId, $accountId, 40_000, ['counterparty' => 'Employer', 'category_code' => 'OTHER_INCOME', 'booked_at' => '2026-03-06']);
+
+    $response = $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month?month=2026-03")
+        ->assertOk();
+
+    /** @var list<array<string, mixed>> $summaryRows */
+    $summaryRows = $response->json('summary');
+    /** @var array<string, mixed> $summary */
+    $summary = collect($summaryRows)->firstWhere('currency_code', 'RON');
+
+    /** @var list<array<string, mixed>> $breakdownRows */
+    $breakdownRows = $response->json('breakdowns');
+    /** @var array<string, mixed> $ron */
+    $ron = collect($breakdownRows)->firstWhere('currency_code', 'RON');
+    /** @var array{rows: list<array<string, mixed>>} $category */
+    $category = $ron['category'];
+    /** @var array<string, mixed> $expense */
+    $expense = collect($category['rows'])->firstWhere('key', 'EXPENSE');
+
+    expect($summary['out_minor'])->toBe(15_000)
+        ->and($summary['out_change'])->toBe('0.5000')
+        ->and($expense['total_minor'])->toBe(15_000)
+        ->and($response->json('income.0.rows.0.name'))->toBe('Employer')
+        ->and($response->json('income.0.rows.0.total_minor'))->toBe(40_000);
+});
+
+it('pages the month payees in the database, largest first', function (): void {
+    [$user, $subjectId, $accountId] = reportingSubject();
+
+    foreach (range(1, 12) as $index) {
+        spend($this, $user, $subjectId, $accountId, -1_000 * $index, ['counterparty' => "Shop {$index}", 'booked_at' => '2026-03-05']);
+    }
+
+    $first = $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month/payees?month=2026-03&currency=RON&direction=out&page=0&per_page=5")
+        ->assertOk();
+
+    expect($first->json('total'))->toBe(12)
+        ->and($first->json('grand_minor'))->toBe(78_000)
+        ->and($first->json('rows'))->toHaveCount(5)
+        ->and($first->json('rows.0.name'))->toBe('Shop 12')
+        ->and($first->json('rows.0.total_minor'))->toBe(12_000)
+        ->and($first->json('rows.0.bar'))->toBe('1.0000')
+        ->and($first->json('rows.0.share'))->toBe(bcdiv('12000', '78000', 4));
+
+    // Third page (0-indexed) of five: the two smallest, still in the same order.
+    $last = $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month/payees?month=2026-03&currency=RON&page=2&per_page=5")
+        ->assertOk();
+
+    expect($last->json('rows'))->toHaveCount(2)
+        ->and($last->json('rows.0.name'))->toBe('Shop 2')
+        ->and($last->json('rows.1.name'))->toBe('Shop 1');
+});
+
+it('tags a payee row and ranks the other direction by sender', function (): void {
+    [$user, $subjectId, $accountId] = reportingSubject();
+
+    spend($this, $user, $subjectId, $accountId, -5_000, ['counterparty' => 'Auchan', 'tags' => ['alimente'], 'category_code' => 'EXPENSE', 'booked_at' => '2026-03-05']);
+    spend($this, $user, $subjectId, $accountId, 40_000, ['counterparty' => 'Employer', 'category_code' => 'OTHER_INCOME', 'booked_at' => '2026-03-06']);
+
+    $out = $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month/payees?month=2026-03&currency=RON&direction=out")
+        ->assertOk();
+    $in = $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month/payees?month=2026-03&currency=RON&direction=in")
+        ->assertOk();
+
+    // The table carries each party's tags and the category its money mostly falls under, per direction.
+    expect($out->json('rows.0.name'))->toBe('Auchan')
+        ->and($out->json('rows.0.tags'))->toBe(['alimente'])
+        ->and($out->json('rows.0.category'))->toBe('EXPENSE')
+        ->and($in->json('rows.0.name'))->toBe('Employer')
+        ->and($in->json('rows.0.total_minor'))->toBe(40_000)
+        ->and($in->json('rows.0.category'))->toBe('OTHER_INCOME');
+});
+
+it('requires a currency for the payees table', function (): void {
+    [$user, $subjectId] = reportingSubject();
+
+    $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month/payees?month=2026-03")
+        ->assertStatus(422);
+});
+
+it('does not project a month that is already over', function (): void {
+    [$user, $subjectId, $accountId] = reportingSubject();
+
+    spend($this, $user, $subjectId, $accountId, -20_000, ['booked_at' => '2026-03-15']);
+
+    $response = $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month?month=2026-03")
+        ->assertOk();
+
+    /** @var list<array<string, mixed>> $paceRows */
+    $paceRows = $response->json('pace');
+    /** @var array<string, mixed> $pace */
+    $pace = collect($paceRows)->firstWhere('currency_code', 'RON');
+
+    expect($response->json('in_progress'))->toBeFalse()
+        ->and($response->json('days_in_month'))->toBe(31)
+        ->and($pace['out_minor'])->toBe(20_000)
+        ->and($pace['projected_out_minor'])->toBe(20_000)
+        ->and($pace['biggest_out_minor'])->toBe(20_000)
+        ->and($pace['biggest_day'])->toBe('2026-03-15');
+});
+
+it('rejects a month that is not written YYYY-MM', function (): void {
+    [$user, $subjectId] = reportingSubject();
+
+    $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month?month=2026-3")
+        ->assertStatus(422);
+});
+
+it('rejects an impossible month rather than failing on it', function (): void {
+    [$user, $subjectId] = reportingSubject();
+
+    // A real-looking but impossible month must be a 422, not a 500 from the date parser downstream.
+    $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month?month=2026-13")
+        ->assertStatus(422);
+
+    $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month/payees?month=2026-13&currency=RON")
+        ->assertStatus(422);
+});

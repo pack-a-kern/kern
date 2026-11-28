@@ -93,6 +93,8 @@ use Kern\TaxRomania\Http\Controllers\Wallet\ShowHoldingsController;
 use Kern\TaxRomania\Http\Controllers\Wallet\ShowTagsController;
 use Kern\TaxRomania\Http\Controllers\Wallet\ShowTaxCategoriesController;
 use Kern\TaxRomania\Http\Controllers\Wallet\ShowTransactionsController;
+use Kern\TaxRomania\Http\Controllers\Wallet\ShowWalletMonthController;
+use Kern\TaxRomania\Http\Controllers\Wallet\ShowWalletMonthPayeesController;
 use Kern\TaxRomania\Http\Controllers\Wallet\ShowWalletOverviewController;
 use Kern\TaxRomania\Http\Controllers\Wallet\ShowWalletReportsController;
 use Kern\TaxRomania\Http\Controllers\Wallet\UpdateAccountController;
@@ -178,6 +180,12 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
     // The same report as a file, one panel per download. Before any `wallet/reports/{…}` would be —
     // there is none today, and a literal segment that loses to a parameter is a bug waiting for one.
     Route::get('wallet/reports/export', ExportWalletReportsController::class);
+    // One month read whole — every party and every category, not a top ten. A literal segment beside
+    // the export, for the same reason: it must be declared before any `wallet/reports/{…}` parameter.
+    Route::get('wallet/reports/month', ShowWalletMonthController::class);
+    // One page of that month's counterparties for the table below it — paged in the database so the
+    // request costs the page, not the month. A literal segment, declared before any parameter.
+    Route::get('wallet/reports/month/payees', ShowWalletMonthPayeesController::class);
     // Which currency this subject's totals are added up in. A display preference — never a fiscal
     // conversion, which each tax rule decides for itself with its own provenance.
     Route::put('wallet/display-currency', UpdateDisplayCurrencyController::class);
