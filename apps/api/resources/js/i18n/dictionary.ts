@@ -1271,6 +1271,18 @@ export interface Dictionary {
                 commit: string;
                 importing: string;
             };
+            /** The optional payee-cleaning gate before the model round. */
+            payees: {
+                title: string;
+                hint: string;
+                clean: string;
+                continue: string;
+                cleaning: string;
+                /** `{done}` and `{total}` are substituted. */
+                cleaningProgress: string;
+                failed: string;
+                retry: string;
+            };
             done: {
                 title: string;
                 /** `{imported}` and `{duplicates}` are substituted. */

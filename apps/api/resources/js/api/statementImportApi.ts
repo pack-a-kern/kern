@@ -149,6 +149,24 @@ export async function deleteStatementImport(subjectId: string, importId: string)
 }
 
 /**
+ * Cleans this statement's payee names before the model sees them — the optional pre-step at the
+ * review gate. Only the names leave, and only for the internal processing plane. Accepted, not
+ * awaited: the pass runs on a queue and the screen follows its progress over the import's channel,
+ * then the model round begins on the tidied names.
+ */
+export async function cleanImportPayees(subjectId: string, importId: string): Promise<void> {
+    await apiRequest(`${base(subjectId)}/${encodeURIComponent(importId)}/payees/clean`, { method: 'POST' });
+}
+
+/**
+ * Goes on from the gate without cleaning — or continues after a clean could not be reached. The names
+ * are left as they are and the model round begins at once.
+ */
+export async function skipPayeeClean(subjectId: string, importId: string): Promise<void> {
+    await apiRequest(`${base(subjectId)}/${encodeURIComponent(importId)}/payees/skip`, { method: 'POST' });
+}
+
+/**
  * Asks the model again about the rows that still have no category. The rows stay as they are, and a
  * row someone already changed by hand is never sent again. The screen follows the calls over the
  * import's channel as they finish.

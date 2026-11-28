@@ -78,6 +78,26 @@ export interface StatementPreview {
     conversion: StatementConversion | null;
     /** Where the import's bank came from when it was guessed — its IBAN, or the AI; null otherwise. */
     bankSource: 'IBAN' | 'AI' | null;
+    /** The optional payee-cleaning gate, once the rows are staged; null before then. */
+    payees: StatementPayeeGate | null;
+}
+
+/**
+ * Where the payee-cleaning pre-step stands.
+ *
+ * `pending` — waiting on the person's choice; `cleaning` — a pass is running; `done` / `skipped` —
+ * the model round has begun, cleaned or not; `failed` — the cleaner could not be reached, and the
+ * person may try again or go on.
+ */
+export type PayeeGateState = 'pending' | 'cleaning' | 'done' | 'skipped' | 'failed';
+
+export interface StatementPayeeGate {
+    state: PayeeGateState;
+    /** Rows cleaned so far, of `total` — what the bar reads while cleaning. */
+    done: number;
+    total: number;
+    /** How many names were rewritten, once a clean is done. */
+    changed: number | null;
 }
 
 /** What the converter reported about its own work — never the file's content. */
@@ -324,6 +344,7 @@ function parsePreview(payload: unknown): StatementPreview {
         aiAnswer: record(preview.ai_answer),
         classification: parseClassification(preview.classification),
         conversion: parseConversion(preview.conversion),
+        payees: parsePayees(preview.payees),
         bankSource: preview.bank_source === 'IBAN' || preview.bank_source === 'AI' ? preview.bank_source : null,
         warnings: (Array.isArray(preview.warnings) ? preview.warnings : []).filter(
             (warning): warning is string => typeof warning === 'string',
@@ -449,6 +470,26 @@ function parseClassification(payload: unknown): StatementClassification | null {
 
             return { sent: record(batch.sent), reply: record(batch.reply), failure: nullableStr(batch, 'failure') };
         }),
+    };
+}
+
+const PAYEE_GATE_STATES: PayeeGateState[] = ['pending', 'cleaning', 'done', 'skipped', 'failed'];
+
+function parsePayees(payload: unknown): StatementPayeeGate | null {
+    const body = record(payload);
+
+    if (body === null) {
+        return null;
+    }
+
+    const state = str(body, 'state');
+
+    return {
+        // An unknown state reads as still pending rather than silently skipping the gate.
+        state: PAYEE_GATE_STATES.includes(state as PayeeGateState) ? (state as PayeeGateState) : 'pending',
+        done: num(body, 'done'),
+        total: num(body, 'total'),
+        changed: nullableNum(body, 'changed'),
     };
 }
 
