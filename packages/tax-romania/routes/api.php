@@ -40,6 +40,7 @@ use Kern\TaxRomania\Http\Controllers\Spv\StartSpvSignInController;
 use Kern\TaxRomania\Http\Controllers\Spv\SubmitSpvChallengeCodeController;
 use Kern\TaxRomania\Http\Controllers\Spv\SubmitSpvCredentialsController;
 use Kern\TaxRomania\Http\Controllers\Spv\SyncSpvInboxController;
+use Kern\TaxRomania\Http\Controllers\StatementImport\CleanImportPayeesController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\CommitStatementImportController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\DeleteStatementImportController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\ListStatementImportsController;
@@ -47,6 +48,7 @@ use Kern\TaxRomania\Http\Controllers\StatementImport\PreviewStatementFormControl
 use Kern\TaxRomania\Http\Controllers\StatementImport\RequestColumnSuggestionController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\RequestRowSuggestionsController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\ShowStatementImportController;
+use Kern\TaxRomania\Http\Controllers\StatementImport\SkipPayeeCleanController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\StartStatementImportController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\UpdateStatementImportMappingController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\UpdateStatementImportRowsController;
@@ -265,6 +267,14 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
     Route::post('wallet/imports/{import}/suggestions', RequestRowSuggestionsController::class)
         ->where('import', '[0-9a-f-]{36}')
         ->middleware('throttle:statement-import-model-per-subject');
+    // The optional payee-cleaning gate before the model round: clean the statement's names, or go on
+    // without. Clean reaches the processing plane, so it shares the per-subject model budget; skip is
+    // a state change and needs none.
+    Route::post('wallet/imports/{import}/payees/clean', CleanImportPayeesController::class)
+        ->where('import', '[0-9a-f-]{36}')
+        ->middleware('throttle:statement-import-model-per-subject');
+    Route::post('wallet/imports/{import}/payees/skip', SkipPayeeCleanController::class)
+        ->where('import', '[0-9a-f-]{36}');
     Route::patch('wallet/imports/{import}/rows', UpdateStatementImportRowsController::class)
         ->where('import', '[0-9a-f-]{36}');
     Route::post('wallet/imports/{import}/commit', CommitStatementImportController::class)
