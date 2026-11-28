@@ -1288,6 +1288,12 @@ export interface Dictionary {
                 progressLabel: string;
                 failed: string;
                 retry: string;
+                /** Toast title shown when a cleaning pass finishes. */
+                tidiedTitle: string;
+                /** Toast line when names changed; `{changed}` and `{total}` are substituted. */
+                tidiedSome: string;
+                /** Toast line when every name was already canonical. */
+                tidiedNone: string;
             };
             done: {
                 title: string;

@@ -1473,6 +1473,9 @@ export const en = {
                 progressLabel: 'Payee cleaning progress',
                 failed: 'The cleaner could not be reached, so the names are unchanged. Try again, or continue without cleaning.',
                 retry: 'Try again',
+                tidiedTitle: 'Payee names tidied',
+                tidiedSome: '{changed} of {total} names cleaned up — now suggesting categories.',
+                tidiedNone: 'Every name was already tidy — now suggesting categories.',
             },
             done: {
                 title: 'Imported',

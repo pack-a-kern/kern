@@ -58,6 +58,12 @@ final readonly class CleanImportPayees
         $done = 0;
         $changed = 0;
 
+        // Announce the total up front so the screen draws a bar that fills, not an empty guess, from
+        // the first tick — a small statement is tidied in a chunk or two, but a large one is not.
+        if ($onProgress !== null) {
+            $onProgress(0, $total);
+        }
+
         foreach (array_chunk($rows, self::CHUNK) as $chunk) {
             foreach ($chunk as $row) {
                 $name = (string) $row->counterparty_ciphertext;
