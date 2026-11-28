@@ -1032,7 +1032,6 @@ export interface Dictionary {
             backToYear: string;
             monthGlance: string;
             vsLastMonth: string;
-            spentSoFar: string;
             projected: string;
             perDay: string;
             biggestDay: string;
@@ -1053,7 +1052,6 @@ export interface Dictionary {
             colTags: string;
             colShare: string;
             payeesUnit: string;
-            party: string;
         };
         walletBanks: {
             title: string;
@@ -1271,15 +1269,23 @@ export interface Dictionary {
                 commit: string;
                 importing: string;
             };
-            /** The optional payee-cleaning gate before the model round. */
+            /** The optional payee-cleaning step before the model round. */
             payees: {
                 title: string;
+                /** Short title for the step rail. */
+                step: string;
                 hint: string;
+                /** The one-line lead above the choice. */
+                lead: string;
+                question: string;
                 clean: string;
                 continue: string;
                 cleaning: string;
+                /** The line under "Cleaning…", while a pass runs. */
+                cleaningHint: string;
                 /** `{done}` and `{total}` are substituted. */
                 cleaningProgress: string;
+                progressLabel: string;
                 failed: string;
                 retry: string;
             };

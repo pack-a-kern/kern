@@ -87,7 +87,6 @@ import {
     type StatementFormPreview,
     type StatementImportDetail,
     type StatementImportEvent,
-    type StatementPayeeGate,
 } from '../../types/statementImport';
 
 const IMPORTS_PATH = '/wallet/imports';
@@ -334,9 +333,25 @@ export default function WalletImport(): JSX.Element {
      * for the round to be over: every call recorded, or the round recorded as not happening at all.
      */
     const classification = detail?.preview.classification ?? null;
+    /**
+     * Whether the payee-cleaning step holds the screen, so the review is withheld.
+     *
+     * The step between matching the columns and reviewing the rows: the person has not yet chosen to
+     * clean or go on (`pending`), a pass is running (`cleaning`), or a clean could not be reached and
+     * the choice stands again (`failed`). Once they go on — cleaned or skipped — the round begins and
+     * the suggestions screen, or the review, takes over.
+     */
+    const payeeGate = detail?.preview.payees ?? null;
+    const atPayeeGate =
+        detail?.import.status === 'REVIEW' &&
+        !remapping &&
+        payeeGate !== null &&
+        (payeeGate.state === 'pending' || payeeGate.state === 'cleaning' || payeeGate.state === 'failed');
+
     const suggesting =
         detail?.import.status === 'REVIEW' &&
         !remapping &&
+        !atPayeeGate &&
         !reviewWithoutSuggestions &&
         classification !== null &&
         classification.failure === null &&
@@ -807,6 +822,19 @@ export default function WalletImport(): JSX.Element {
                     </Panel>
                 ) : null}
 
+                {atPayeeGate ? (
+                    <PayeeCleanStep
+                        detail={detail}
+                        busy={working}
+                        onClean={() => {
+                            void cleanPayees();
+                        }}
+                        onContinue={() => {
+                            void continuePastGate();
+                        }}
+                    />
+                ) : null}
+
                 {suggesting ? (
                     <SuggestionsProgress
                         detail={detail}
@@ -816,7 +844,7 @@ export default function WalletImport(): JSX.Element {
                     />
                 ) : null}
 
-                {status === 'REVIEW' && !remapping && !suggesting && detail !== null ? (
+                {status === 'REVIEW' && !remapping && !suggesting && !atPayeeGate && detail !== null ? (
                     <Panel
                         title={t((d) => d.pages.walletImports.review.title)}
                         shortTitle={t((d) => d.pages.walletImports.steps.review)}
@@ -837,19 +865,6 @@ export default function WalletImport(): JSX.Element {
                             />
                         }
                     >
-                        {detail.preview.payees === null ? null : (
-                            <PayeeGate
-                                gate={detail.preview.payees}
-                                busy={working}
-                                onClean={() => {
-                                    void cleanPayees();
-                                }}
-                                onContinue={() => {
-                                    void continuePastGate();
-                                }}
-                            />
-                        )}
-
                         <ReviewOverview
                             detail={detail}
                             onAskAgain={() => {
@@ -1929,93 +1944,142 @@ function ReviewOverview({
     );
 }
 /**
- * The optional payee-cleaning pre-step, at the head of the review.
+ * The optional payee-cleaning pre-step, on a screen of its own — the step between matching the
+ * columns and the review, in place of the review while it is undecided or running.
  *
  * The model used to be asked about the counterparties the instant the rows were staged; now this
- * sits in front of that. A person may tidy the statement's payee names first — only the names leave,
- * to the same internal plane that read the file — or go straight on. While a pass runs it shows a
- * bar; once the round has begun, cleaned or skipped, it steps aside and the review stands alone. A
- * clean that could not be reached leaves the names untouched and offers the choice again.
+ * sits in front of that, the way the suggestions screen sits in front of the review. A person tidies
+ * the statement's payee names first — only the names leave, to the same internal plane that read the
+ * file — or goes straight on. While a pass runs it shows a bar read from the import's channel; when
+ * it finishes, cleaned or skipped, the screen gives way to the suggestions (or, with the model off,
+ * straight to the review). A clean that could not be reached leaves the names untouched and offers
+ * the choice again.
  */
-function PayeeGate({
-    gate,
+function PayeeCleanStep({
+    detail,
     busy,
     onClean,
     onContinue,
 }: {
-    gate: StatementPayeeGate;
+    detail: StatementImportDetail;
     busy: boolean;
     onClean: () => void;
     onContinue: () => void;
-}): JSX.Element | null {
+}): JSX.Element {
     const { t } = useTranslation();
-
-    if (gate.state === 'done' || gate.state === 'skipped') {
-        return null;
-    }
-
-    if (gate.state === 'cleaning') {
-        const pct = gate.total > 0 ? Math.min(100, Math.round((gate.done / gate.total) * 100)) : null;
-
-        return (
-            <div className="border-border border-b px-4 py-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                    <Sparkles className="size-4" aria-hidden="true" />
-                    {t((d) => d.pages.walletImports.payees.cleaning)}
-                </div>
-                <div
-                    className="bg-muted mt-3 h-2 w-full overflow-hidden rounded-full"
-                    role="progressbar"
-                    aria-valuenow={pct ?? undefined}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                >
-                    <div
-                        className={cn(
-                            'bg-primary h-full rounded-full transition-[width] duration-300',
-                            // Nothing to measure against yet: a moving sliver rather than a full bar.
-                            pct === null && 'w-1/3 animate-pulse',
-                        )}
-                        style={pct === null ? undefined : { width: `${String(pct)}%` }}
-                    />
-                </div>
-                {pct === null ? null : (
-                    <p className="note mt-2">
-                        {t((d) => d.pages.walletImports.payees.cleaningProgress)
-                            .replace('{done}', String(gate.done))
-                            .replace('{total}', String(gate.total))}
-                    </p>
-                )}
-            </div>
-        );
-    }
-
-    const failed = gate.state === 'failed';
+    const gate = detail.preview.payees;
+    const state = gate?.state ?? 'pending';
+    const cleaning = state === 'cleaning';
+    const failed = state === 'failed';
+    const total = gate?.total ?? 0;
+    const done = gate?.done ?? 0;
+    const percent = cleaning && total > 0 ? Math.min(100, Math.round((done / total) * 100)) : null;
 
     return (
-        <div className="border-border border-b px-4 py-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-                <Sparkles className="size-4" aria-hidden="true" />
-                {t((d) => d.pages.walletImports.payees.title)}
-            </div>
-            <p className="note mt-1">
-                {failed
-                    ? t((d) => d.pages.walletImports.payees.failed)
-                    : t((d) => d.pages.walletImports.payees.hint)}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-                <PanelButton primary disabled={busy} onClick={onClean}>
-                    <Sparkles className="size-3.5" aria-hidden="true" />
-                    {failed
-                        ? t((d) => d.pages.walletImports.payees.retry)
-                        : t((d) => d.pages.walletImports.payees.clean)}
-                </PanelButton>
-                <PanelButton disabled={busy} onClick={onContinue}>
-                    {t((d) => d.pages.walletImports.payees.continue)}
-                    <ArrowRight className="size-3.5" aria-hidden="true" />
-                </PanelButton>
-            </div>
-        </div>
+        <Panel
+            title={t((d) => d.pages.walletImports.payees.title)}
+            shortTitle={t((d) => d.pages.walletImports.payees.step)}
+            description={t((d) => d.pages.walletImports.payees.hint)}
+            icon={<Sparkles className="size-4" />}
+            aside={<Steps status={detail.import.status} />}
+        >
+            {cleaning ? (
+                <>
+                    {/* The same mark-and-bar idiom as the suggestions screen, so the two steps read as
+                        kin: a sparkle that breathes while the names are tidied, the share done beside it. */}
+                    <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
+                        <div className="relative grid size-14 shrink-0 place-items-center">
+                            <span
+                                className="bg-accent/20 absolute inset-0 rounded-full motion-safe:animate-ping"
+                                aria-hidden="true"
+                            />
+                            <span className="bg-accent text-accent-foreground shadow-float relative grid size-14 place-items-center rounded-full">
+                                <Sparkles className="size-6 motion-safe:animate-pulse" aria-hidden="true" />
+                            </span>
+                        </div>
+                        <div className="min-w-0">
+                            <div className="text-sm font-semibold">
+                                {t((d) => d.pages.walletImports.payees.cleaning)}
+                            </div>
+                            <p className="note mt-0.5">{t((d) => d.pages.walletImports.payees.cleaningHint)}</p>
+                        </div>
+                        {percent === null ? null : (
+                            <div className="text-3xl font-bold tabular-nums sm:ml-auto">{percent}%</div>
+                        )}
+                    </div>
+
+                    <div
+                        role="progressbar"
+                        aria-label={t((d) => d.pages.walletImports.payees.progressLabel)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        {...(percent === null ? {} : { 'aria-valuenow': percent })}
+                        className="bg-secondary mt-5 h-2.5 w-full overflow-hidden rounded-full"
+                    >
+                        <div
+                            className={
+                                percent === null
+                                    ? 'bg-accent h-full w-1/3 rounded-full motion-safe:animate-pulse'
+                                    : 'bg-accent h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500'
+                            }
+                            style={percent === null ? undefined : { width: `${String(Math.max(percent, 4))}%` }}
+                        />
+                    </div>
+
+                    {percent === null ? null : (
+                        <p className="note mt-2">
+                            {t((d) => d.pages.walletImports.payees.cleaningProgress)
+                                .replace('{done}', String(done))
+                                .replace('{total}', String(total))}
+                        </p>
+                    )}
+                </>
+            ) : (
+                <>
+                    <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
+                        <div className="relative grid size-14 shrink-0 place-items-center">
+                            <span
+                                className={cn(
+                                    'relative grid size-14 place-items-center rounded-full shadow-float',
+                                    failed
+                                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                                        : 'bg-accent text-accent-foreground',
+                                )}
+                            >
+                                {failed ? (
+                                    <TriangleAlert className="size-6" aria-hidden="true" />
+                                ) : (
+                                    <Sparkles className="size-6" aria-hidden="true" />
+                                )}
+                            </span>
+                        </div>
+                        <div className="min-w-0">
+                            <div className="text-sm font-semibold">
+                                {t((d) => d.pages.walletImports.payees.question)}
+                            </div>
+                            <p className="note mt-0.5">
+                                {failed
+                                    ? t((d) => d.pages.walletImports.payees.failed)
+                                    : t((d) => d.pages.walletImports.payees.lead)}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap gap-2">
+                        <PanelButton primary disabled={busy} onClick={onClean}>
+                            <Sparkles className="size-3.5" aria-hidden="true" />
+                            {failed
+                                ? t((d) => d.pages.walletImports.payees.retry)
+                                : t((d) => d.pages.walletImports.payees.clean)}
+                        </PanelButton>
+                        <PanelButton disabled={busy} onClick={onContinue}>
+                            {t((d) => d.pages.walletImports.payees.continue)}
+                            <ArrowRight className="size-3.5" aria-hidden="true" />
+                        </PanelButton>
+                    </div>
+                </>
+            )}
+        </Panel>
     );
 }
 

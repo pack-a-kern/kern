@@ -185,11 +185,14 @@ it('starts a clean, shows it cleaning, and will not start a second while one run
     Queue::fake();
 
     app(StartPayeeClean::class)($import, $userId);
-    // A second click, with the gate now cleaning, must not queue a second pass.
-    app(StartPayeeClean::class)($import->fresh(), $userId);
+    // A second click, with the gate now cleaning, must not queue a second pass. The first call has
+    // already moved $import to cleaning in memory, so it stands in for the fresh model a second
+    // request would load.
+    app(StartPayeeClean::class)($import, $userId);
 
     Queue::assertPushed(CleanImportPayeesJob::class, 1);
-    expect($import->fresh()->preview()['payees']['state'])->toBe('cleaning');
+    $import->refresh();
+    expect($import->preview()['payees'])->toMatchArray(['state' => 'cleaning']);
 });
 
 it('cleans the names and then begins the round, with the model switched off', function (): void {
@@ -204,11 +207,11 @@ it('cleans the names and then begins the round, with the model switched off', fu
 
     CleanImportPayeesJob::dispatchSync($import->id, $subjectId, $userId);
 
-    $import = $import->fresh();
+    $import->refresh();
 
     expect(StatementImportRow::findOrFail($row->id)->counterparty_ciphertext)->toBe('Auchan')
-        ->and($import->preview()['payees']['state'])->toBe('done')
-        ->and($import->preview()['classification']['failure'])->toBe('TURNED_OFF');
+        ->and($import->preview()['payees'])->toMatchArray(['state' => 'done'])
+        ->and($import->preview()['classification'])->toMatchArray(['failure' => 'TURNED_OFF']);
 });
 
 it('goes on without cleaning and begins the round', function (): void {
@@ -221,10 +224,10 @@ it('goes on without cleaning and begins the round', function (): void {
 
     app(SkipPayeeClean::class)($import, $userId);
 
-    $import = $import->fresh();
+    $import->refresh();
 
-    expect($import->preview()['payees']['state'])->toBe('skipped')
-        ->and($import->preview()['classification']['failure'])->toBe('TURNED_OFF');
+    expect($import->preview()['payees'])->toMatchArray(['state' => 'skipped'])
+        ->and($import->preview()['classification'])->toMatchArray(['failure' => 'TURNED_OFF']);
 });
 
 it('marks the gate failed and begins no round when the cleaner cannot be reached', function (): void {
@@ -242,8 +245,8 @@ it('marks the gate failed and begins no round when the cleaner cannot be reached
 
     CleanImportPayeesJob::dispatchSync($import->id, $subjectId, $userId);
 
-    $import = $import->fresh();
+    $import->refresh();
 
-    expect($import->preview()['payees']['state'])->toBe('failed')
+    expect($import->preview()['payees'])->toMatchArray(['state' => 'failed'])
         ->and($import->preview()['classification'])->toBeNull();
 });
