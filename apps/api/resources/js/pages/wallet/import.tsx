@@ -36,6 +36,7 @@ import { toast } from 'sonner';
 
 import { listAccounts, listBanks, listTags } from '../../api/walletApi';
 import {
+    cleanImportPayees,
     commitStatementImport,
     getStatementImport,
     listStatementImports,
@@ -43,6 +44,7 @@ import {
     requestColumnSuggestion,
     requestRowSuggestions,
     setStatementImportMapping,
+    skipPayeeClean,
     startStatementImport,
     updateStatementImportRows,
 } from '../../api/statementImportApi';
@@ -85,6 +87,7 @@ import {
     type StatementFormPreview,
     type StatementImportDetail,
     type StatementImportEvent,
+    type StatementPayeeGate,
 } from '../../types/statementImport';
 
 const IMPORTS_PATH = '/wallet/imports';
@@ -537,6 +540,48 @@ export default function WalletImport(): JSX.Element {
         }
     };
 
+    const cleanPayees = async (): Promise<void> => {
+        if (importId === null) {
+            return;
+        }
+
+        setWorking(true);
+
+        try {
+            await cleanImportPayees(subjectId, importId);
+            // The bar and the hand-off to the model come over the import's channel; ask once now so
+            // the card turns to "cleaning" without waiting on the first broadcast.
+            setReloadKey((current) => current + 1);
+        } catch (cause: unknown) {
+            toast.error(
+                t((d) => d.pages.walletImports.failed),
+                { description: describeApiFailure(cause, t) },
+            );
+        } finally {
+            setWorking(false);
+        }
+    };
+
+    const continuePastGate = async (): Promise<void> => {
+        if (importId === null) {
+            return;
+        }
+
+        setWorking(true);
+
+        try {
+            await skipPayeeClean(subjectId, importId);
+            setReloadKey((current) => current + 1);
+        } catch (cause: unknown) {
+            toast.error(
+                t((d) => d.pages.walletImports.failed),
+                { description: describeApiFailure(cause, t) },
+            );
+        } finally {
+            setWorking(false);
+        }
+    };
+
     const commit = async (): Promise<void> => {
         if (importId === null) {
             return;
@@ -792,6 +837,19 @@ export default function WalletImport(): JSX.Element {
                             />
                         }
                     >
+                        {detail.preview.payees === null ? null : (
+                            <PayeeGate
+                                gate={detail.preview.payees}
+                                busy={working}
+                                onClean={() => {
+                                    void cleanPayees();
+                                }}
+                                onContinue={() => {
+                                    void continuePastGate();
+                                }}
+                            />
+                        )}
+
                         <ReviewOverview
                             detail={detail}
                             onAskAgain={() => {
@@ -1870,6 +1928,97 @@ function ReviewOverview({
         </div>
     );
 }
+/**
+ * The optional payee-cleaning pre-step, at the head of the review.
+ *
+ * The model used to be asked about the counterparties the instant the rows were staged; now this
+ * sits in front of that. A person may tidy the statement's payee names first — only the names leave,
+ * to the same internal plane that read the file — or go straight on. While a pass runs it shows a
+ * bar; once the round has begun, cleaned or skipped, it steps aside and the review stands alone. A
+ * clean that could not be reached leaves the names untouched and offers the choice again.
+ */
+function PayeeGate({
+    gate,
+    busy,
+    onClean,
+    onContinue,
+}: {
+    gate: StatementPayeeGate;
+    busy: boolean;
+    onClean: () => void;
+    onContinue: () => void;
+}): JSX.Element | null {
+    const { t } = useTranslation();
+
+    if (gate.state === 'done' || gate.state === 'skipped') {
+        return null;
+    }
+
+    if (gate.state === 'cleaning') {
+        const pct = gate.total > 0 ? Math.min(100, Math.round((gate.done / gate.total) * 100)) : null;
+
+        return (
+            <div className="border-border border-b px-4 py-3">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                    <Sparkles className="size-4" aria-hidden="true" />
+                    {t((d) => d.pages.walletImports.payees.cleaning)}
+                </div>
+                <div
+                    className="bg-muted mt-3 h-2 w-full overflow-hidden rounded-full"
+                    role="progressbar"
+                    aria-valuenow={pct ?? undefined}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                >
+                    <div
+                        className={cn(
+                            'bg-primary h-full rounded-full transition-[width] duration-300',
+                            // Nothing to measure against yet: a moving sliver rather than a full bar.
+                            pct === null && 'w-1/3 animate-pulse',
+                        )}
+                        style={pct === null ? undefined : { width: `${String(pct)}%` }}
+                    />
+                </div>
+                {pct === null ? null : (
+                    <p className="note mt-2">
+                        {t((d) => d.pages.walletImports.payees.cleaningProgress)
+                            .replace('{done}', String(gate.done))
+                            .replace('{total}', String(gate.total))}
+                    </p>
+                )}
+            </div>
+        );
+    }
+
+    const failed = gate.state === 'failed';
+
+    return (
+        <div className="border-border border-b px-4 py-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+                <Sparkles className="size-4" aria-hidden="true" />
+                {t((d) => d.pages.walletImports.payees.title)}
+            </div>
+            <p className="note mt-1">
+                {failed
+                    ? t((d) => d.pages.walletImports.payees.failed)
+                    : t((d) => d.pages.walletImports.payees.hint)}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+                <PanelButton primary disabled={busy} onClick={onClean}>
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                    {failed
+                        ? t((d) => d.pages.walletImports.payees.retry)
+                        : t((d) => d.pages.walletImports.payees.clean)}
+                </PanelButton>
+                <PanelButton disabled={busy} onClick={onContinue}>
+                    {t((d) => d.pages.walletImports.payees.continue)}
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                </PanelButton>
+            </div>
+        </div>
+    );
+}
+
 function AiCalls({ classification }: { classification: StatementClassification | null }): JSX.Element | null {
     const { t } = useTranslation();
 

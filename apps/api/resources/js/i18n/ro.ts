@@ -1457,6 +1457,16 @@ export const ro = {
                 commit: 'Importă {count} tranzacții',
                 importing: 'Se importă…',
             },
+            payees: {
+                title: 'Curățăm numele beneficiarilor?',
+                hint: 'Înainte de a propune categorii, putem curăța numele beneficiarilor din acest extras — eliminând codurile de card și numerele de referință, așa încât fiecare magazin sau persoană să apară la fel de fiecare dată. Se trimit doar numele, către același serviciu care a citit fișierul.',
+                clean: 'Curăță numele',
+                continue: 'Continuă fără curățare',
+                cleaning: 'Se curăță numele beneficiarilor…',
+                cleaningProgress: '{done} din {total} rânduri',
+                failed: 'Serviciul de curățare nu a putut fi contactat, așa că numele rămân neschimbate. Încearcă din nou sau continuă fără curățare.',
+                retry: 'Încearcă din nou',
+            },
             done: {
                 title: 'Importat',
                 summary: '{imported} tranzacții importate, {duplicates} sărite pentru că existau deja.',

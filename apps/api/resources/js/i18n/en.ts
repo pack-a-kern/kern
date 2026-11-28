@@ -1461,6 +1461,16 @@ export const en = {
                 commit: 'Import {count} transactions',
                 importing: 'Importing…',
             },
+            payees: {
+                title: 'Tidy the payee names?',
+                hint: 'Before suggesting categories, we can clean up the payee names on this statement — trimming card codes and reference numbers so each shop or person reads the same way every time. Only the names are sent, to the same service that read the file.',
+                clean: 'Clean payee names',
+                continue: 'Continue without cleaning',
+                cleaning: 'Cleaning payee names…',
+                cleaningProgress: '{done} of {total} rows',
+                failed: 'The cleaner could not be reached, so the names are unchanged. Try again, or continue without cleaning.',
+                retry: 'Try again',
+            },
             done: {
                 title: 'Imported',
                 summary: '{imported} transactions imported, {duplicates} skipped as already here.',
