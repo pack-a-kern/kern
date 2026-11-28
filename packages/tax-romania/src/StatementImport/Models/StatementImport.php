@@ -118,17 +118,17 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
      * lines: a person picks `Tranzactie la` from what the file actually contains, rather than typing
      * it and finding out it read nothing.
      *
-     * @return array{columns: list<array<string, mixed>>, rows: list<list<string>>, labels: list<array<string, mixed>>, ai_answer: array<string, mixed>|null, classification: array<string, mixed>|null, conversion: array<string, mixed>|null, bank_source: string|null}
+     * @return array{columns: list<array<string, mixed>>, rows: list<list<string>>, labels: list<array<string, mixed>>, ai_answer: array<string, mixed>|null, classification: array<string, mixed>|null, conversion: array<string, mixed>|null, bank_source: string|null, payees: array<string, mixed>|null}
      */
     public function preview(): array
     {
         $decoded = json_decode(is_string($this->preview_ciphertext) ? $this->preview_ciphertext : '', true);
 
         if (! is_array($decoded)) {
-            return ['columns' => [], 'rows' => [], 'labels' => [], 'ai_answer' => null, 'classification' => null, 'conversion' => null, 'bank_source' => null];
+            return ['columns' => [], 'rows' => [], 'labels' => [], 'ai_answer' => null, 'classification' => null, 'conversion' => null, 'bank_source' => null, 'payees' => null];
         }
 
-        /** @var array{columns: list<array<string, mixed>>, rows: list<list<string>>, labels: list<array<string, mixed>>, ai_answer: array<string, mixed>|null, classification: array<string, mixed>|null, conversion: array<string, mixed>|null, bank_source: string|null} $preview */
+        /** @var array{columns: list<array<string, mixed>>, rows: list<list<string>>, labels: list<array<string, mixed>>, ai_answer: array<string, mixed>|null, classification: array<string, mixed>|null, conversion: array<string, mixed>|null, bank_source: string|null, payees: array<string, mixed>|null} $preview */
         $preview = [
             'columns' => is_array($decoded['columns'] ?? null) ? array_values($decoded['columns']) : [],
             'rows' => is_array($decoded['rows'] ?? null) ? array_values($decoded['rows']) : [],
@@ -141,6 +141,9 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
             'conversion' => is_array($decoded['conversion'] ?? null) ? $decoded['conversion'] : null,
             // IBAN or AI when the bank was guessed; null when a person chose it, or nothing was found.
             'bank_source' => is_string($decoded['bank_source'] ?? null) ? $decoded['bank_source'] : null,
+            // The payee-cleaning gate: null before the rows are staged, then a small state blob the
+            // review screen reads to show the clean/continue choice and the cleaning progress.
+            'payees' => is_array($decoded['payees'] ?? null) ? $decoded['payees'] : null,
         ];
 
         return $preview;
@@ -234,6 +237,82 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
         $classification = $this->preview()['classification'];
 
         return $classification !== null && ($classification['run'] ?? null) === $run;
+    }
+
+    /**
+     * The payee-cleaning gate opens.
+     *
+     * Recorded the moment the rows are staged, in place of starting the model calls: those wait
+     * behind it now, so a person decides whether to tidy the statement's names before anything is
+     * asked about them.
+     */
+    public function openPayeeGate(): void
+    {
+        $this->changePreview(static function (array $preview): array {
+            $preview['payees'] = ['state' => 'pending', 'done' => 0, 'total' => 0, 'changed' => null];
+
+            return $preview;
+        });
+    }
+
+    /** Cleaning has begun, over this many rows. */
+    public function beginPayeeClean(int $total): void
+    {
+        $this->changePreview(static function (array $preview) use ($total): array {
+            $preview['payees'] = ['state' => 'cleaning', 'done' => 0, 'total' => $total, 'changed' => null];
+
+            return $preview;
+        });
+    }
+
+    /** Cleaning has reached this many of its rows — what the progress bar reads. */
+    public function advancePayeeClean(int $done, int $total): void
+    {
+        $this->changePreview(static function (array $preview) use ($done, $total): array {
+            $preview['payees'] = ['state' => 'cleaning', 'done' => $done, 'total' => $total, 'changed' => null];
+
+            return $preview;
+        });
+    }
+
+    /** Cleaning finished, having rewritten this many rows. */
+    public function finishPayeeClean(int $changed, int $total): void
+    {
+        $this->changePreview(static function (array $preview) use ($changed, $total): array {
+            $preview['payees'] = ['state' => 'done', 'done' => $total, 'total' => $total, 'changed' => $changed];
+
+            return $preview;
+        });
+    }
+
+    /** The person went on without cleaning (`skipped`), or the cleaner could not be reached (`failed`). */
+    public function closePayeeGate(string $state): void
+    {
+        $this->changePreview(static function (array $preview) use ($state): array {
+            $previous = is_array($preview['payees'] ?? null) ? $preview['payees'] : [];
+            $preview['payees'] = [
+                'state' => $state,
+                'done' => $previous['done'] ?? 0,
+                'total' => $previous['total'] ?? 0,
+                'changed' => $previous['changed'] ?? null,
+            ];
+
+            return $preview;
+        });
+    }
+
+    /**
+     * Whether the payee gate still waits on the person — never chosen (`pending`), or a clean that
+     * could not be reached (`failed`), from which they may try again or go on.
+     *
+     * Not `cleaning` (a pass is already running), `done` or `skipped` (the round has begun): a second
+     * click at any of those does nothing, so neither the clean nor the model round starts twice.
+     */
+    public function payeeGateAwaiting(): bool
+    {
+        $payees = $this->preview()['payees'];
+
+        return is_array($payees) && in_array($payees['state'] ?? null, ['pending', 'failed'], true);
     }
 
     /**

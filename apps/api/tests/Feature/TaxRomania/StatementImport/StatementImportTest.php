@@ -581,6 +581,12 @@ it('hands the classification job someone to act as', function (): void {
         ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", mappingBody())
         ->assertOk();
 
+    // The round starts when the person goes on from the payee-cleaning gate, not at mapping; the
+    // actor who passes the gate is the one it is handed.
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/payees/skip")
+        ->assertStatus(202);
+
     Queue::assertPushed(ProposeRowCategories::class, function (ProposeRowCategories $job) use ($user): bool {
         return (new ReflectionProperty($job, 'actorId'))->getValue($job) === $user->id;
     });
@@ -774,7 +780,7 @@ it('keeps a counterparty in one batch, at whatever size is configured', function
  * Otherwise the screen would still hold the previous round, finished, and show a review about to be
  * rewritten under the person reading it.
  */
-it('says suggestions are coming as soon as the rows are staged', function (): void {
+it('says suggestions are coming once the person goes on from the cleaning gate', function (): void {
     [$user, $subjectId, $accountId] = importer();
     $import = startImport($this, $user, $subjectId, $accountId, 'extras-in-asteptare.csv');
 
@@ -783,6 +789,20 @@ it('says suggestions are coming as soon as the rows are staged', function (): vo
     $this->actingAs($user)
         ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", mappingBody())
         ->assertOk();
+
+    // Mapping opens the payee gate rather than starting the round: nothing waits on a model yet.
+    $atGate = $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}")
+        ->assertOk();
+
+    expect($atGate->json('import.status'))->toBe('REVIEW')
+        ->and($atGate->json('preview.classification'))->toBeNull()
+        ->and($atGate->json('preview.payees.state'))->toBe('pending');
+
+    // Going on from the gate queues the round, which is what the screen then waits behind.
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/payees/skip")
+        ->assertStatus(202);
 
     $shown = $this->actingAs($user)
         ->getJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}")
@@ -804,12 +824,16 @@ it('asks no model at all where an installation has turned the suggestions off', 
         ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", mappingBody())
         ->assertOk();
 
+    // Going on from the gate: with suggestions off, the round is recorded over before it starts, so
+    // nothing waits on a call that will never be made.
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/payees/skip")
+        ->assertStatus(202);
+
     $shown = $this->actingAs($user)
         ->getJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}")
         ->assertOk();
 
-    // The round is over before it starts: the rows are staged and the review opens, with nothing
-    // waiting on a call that will never be made.
     expect($shown->json('import.status'))->toBe('REVIEW')
         ->and($shown->json('preview.classification.expected'))->toBe(0)
         ->and($shown->json('preview.classification.failure'))->toBe('TURNED_OFF')
@@ -823,6 +847,11 @@ it('records that no model was asked, so the screen does not wait for one', funct
     $this->actingAs($user)
         ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", mappingBody())
         ->assertOk();
+
+    // Going on from the gate runs the round, which finds no model to ask and records as much.
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/payees/skip")
+        ->assertStatus(202);
 
     $shown = $this->actingAs($user)
         ->getJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}")

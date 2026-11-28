@@ -6,14 +6,19 @@ namespace Tests\Feature\TaxRomania\StatementImport\CleanImportPayeesTest;
 
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Kern\Platform\Identity\Models\User;
 use Kern\Platform\KeyManagement\SubjectDekService;
 use Kern\Platform\Tenancy\TenantContext;
 use Kern\Platform\Testing\InMemoryDekRepository;
 use Kern\Platform\Testing\InMemoryKeyManagementService;
+use Kern\TaxRomania\StatementImport\Actions\SkipPayeeClean;
+use Kern\TaxRomania\StatementImport\Actions\StartPayeeClean;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\CleanedPayee;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
+use Kern\TaxRomania\StatementImport\Exceptions\PayeeCleanUnavailableException;
 use Kern\TaxRomania\StatementImport\Gateways\PayeeGateway;
+use Kern\TaxRomania\StatementImport\Jobs\CleanImportPayeesJob;
 use Kern\TaxRomania\StatementImport\Models\StatementImport;
 use Kern\TaxRomania\StatementImport\Models\StatementImportRow;
 use Kern\TaxRomania\StatementImport\Services\CleanImportPayees;
@@ -36,8 +41,13 @@ beforeEach(function (): void {
     );
 });
 
-/** A taxpayer with somebody acting for them, bound — the clean step runs under a tenant as its job does. */
-function payeeBoundSubject(): string
+/**
+ * A taxpayer with somebody acting for them, bound — the clean step runs under a tenant as its job
+ * does.
+ *
+ * @return array{0: string, 1: string} subject id, acting user id
+ */
+function payeeBoundSubject(): array
 {
     $user = User::factory()->create();
     $subject = TaxSubject::factory()->create();
@@ -52,7 +62,7 @@ function payeeBoundSubject(): string
 
     app(TenantContext::class)->authorizeAndActivate($user->id, $subject->id);
 
-    return $subject->id;
+    return [$subject->id, $user->id];
 }
 
 function payeeImport(string $subjectId): StatementImport
@@ -93,8 +103,7 @@ function payeeRow(StatementImport $import, string $subjectId, int $number, strin
  */
 function fakePayeeGateway(array $map): PayeeGateway
 {
-    return new class($map) implements PayeeGateway
-    {
+    return new class ($map) implements PayeeGateway {
         /** @param array<string, array{0: string, 1: string}> $map */
         public function __construct(private array $map)
         {
@@ -115,7 +124,7 @@ function fakePayeeGateway(array $map): PayeeGateway
 }
 
 it('rewrites a row to the cleaned name and re-indexes it with the cleaned name', function (): void {
-    $subjectId = payeeBoundSubject();
+    [$subjectId] = payeeBoundSubject();
     $import = payeeImport($subjectId);
     $merchant = payeeRow($import, $subjectId, 1, 'AUCHAN 0033 VITAN  RO  CITY');
     $person = payeeRow($import, $subjectId, 2, 'Popescu Ion');
@@ -138,7 +147,7 @@ it('rewrites a row to the cleaned name and re-indexes it with the cleaned name',
 });
 
 it('changes nothing on a second run, the names already being canonical', function (): void {
-    $subjectId = payeeBoundSubject();
+    [$subjectId] = payeeBoundSubject();
     $import = payeeImport($subjectId);
     payeeRow($import, $subjectId, 1, 'Auchan');
 
@@ -165,4 +174,76 @@ it('sends the cleaner names and counts, and nothing else', function (): void {
 
     Http::assertSent(fn (Request $request): bool => $request->url() === 'https://processing.test/v1/payees/clean'
         && $request->data() === ['names' => [['name' => 'AUCHAN  RO  CITY', 'count' => 3]]]);
+});
+
+it('starts a clean, shows it cleaning, and will not start a second while one runs', function (): void {
+    [$subjectId, $userId] = payeeBoundSubject();
+    $import = payeeImport($subjectId);
+    payeeRow($import, $subjectId, 1, 'Auchan');
+    $import->openPayeeGate();
+
+    Queue::fake();
+
+    app(StartPayeeClean::class)($import, $userId);
+    // A second click, with the gate now cleaning, must not queue a second pass.
+    app(StartPayeeClean::class)($import->fresh(), $userId);
+
+    Queue::assertPushed(CleanImportPayeesJob::class, 1);
+    expect($import->fresh()->preview()['payees']['state'])->toBe('cleaning');
+});
+
+it('cleans the names and then begins the round, with the model switched off', function (): void {
+    config(['ai.statements.classification.enabled' => false]);
+
+    [$subjectId, $userId] = payeeBoundSubject();
+    $import = payeeImport($subjectId);
+    $row = payeeRow($import, $subjectId, 1, 'AUCHAN 0033  RO  CITY');
+    $import->openPayeeGate();
+
+    app()->instance(PayeeGateway::class, fakePayeeGateway(['AUCHAN 0033  RO  CITY' => ['Auchan', 'merchant']]));
+
+    CleanImportPayeesJob::dispatchSync($import->id, $subjectId, $userId);
+
+    $import = $import->fresh();
+
+    expect(StatementImportRow::findOrFail($row->id)->counterparty_ciphertext)->toBe('Auchan')
+        ->and($import->preview()['payees']['state'])->toBe('done')
+        ->and($import->preview()['classification']['failure'])->toBe('TURNED_OFF');
+});
+
+it('goes on without cleaning and begins the round', function (): void {
+    config(['ai.statements.classification.enabled' => false]);
+
+    [$subjectId, $userId] = payeeBoundSubject();
+    $import = payeeImport($subjectId);
+    payeeRow($import, $subjectId, 1, 'Auchan');
+    $import->openPayeeGate();
+
+    app(SkipPayeeClean::class)($import, $userId);
+
+    $import = $import->fresh();
+
+    expect($import->preview()['payees']['state'])->toBe('skipped')
+        ->and($import->preview()['classification']['failure'])->toBe('TURNED_OFF');
+});
+
+it('marks the gate failed and begins no round when the cleaner cannot be reached', function (): void {
+    [$subjectId, $userId] = payeeBoundSubject();
+    $import = payeeImport($subjectId);
+    payeeRow($import, $subjectId, 1, 'Auchan');
+    $import->openPayeeGate();
+
+    app()->instance(PayeeGateway::class, new class () implements PayeeGateway {
+        public function clean(array $names): array
+        {
+            throw PayeeCleanUnavailableException::authenticationNotConfigured();
+        }
+    });
+
+    CleanImportPayeesJob::dispatchSync($import->id, $subjectId, $userId);
+
+    $import = $import->fresh();
+
+    expect($import->preview()['payees']['state'])->toBe('failed')
+        ->and($import->preview()['classification'])->toBeNull();
 });

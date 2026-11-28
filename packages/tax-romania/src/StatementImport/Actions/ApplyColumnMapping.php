@@ -6,7 +6,6 @@ namespace Kern\TaxRomania\StatementImport\Actions;
 
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Kern\Documents\Models\Document;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementForm;
 use Kern\TaxRomania\StatementImport\Enums\MappingSource;
@@ -16,7 +15,6 @@ use Kern\TaxRomania\StatementImport\Events\StatementImportChanged;
 use Kern\TaxRomania\StatementImport\Exceptions\CurrencyRequiredException;
 use Kern\TaxRomania\StatementImport\Exceptions\ImportNotOpenException;
 use Kern\TaxRomania\StatementImport\Gateways\StatementParseGateway;
-use Kern\TaxRomania\StatementImport\Jobs\ProposeRowCategories;
 use Kern\TaxRomania\StatementImport\Models\StatementImport;
 use Kern\TaxRomania\StatementImport\Models\StatementImportRow;
 use Kern\TaxRomania\StatementImport\Services\RowFingerprint;
@@ -208,30 +206,15 @@ final readonly class ApplyColumnMapping
         });
 
         /*
-         * What the remembered answers could not cover goes to the model, in the background: a
-         * statement's unanswered counterparties are usually a handful, and the review screen is
-         * usable while they arrive. The job leaves every row it cannot answer alone.
-         */
-        /*
-         * Switched off: the round is recorded as over, here, rather than queued and discovered.
+         * The payee-cleaning gate opens, in place of the model calls starting at once.
          *
-         * `queueClassification()` writes a round with no outcome yet, which is what the review screen
-         * waits behind — so dispatching a job that would read this same setting and immediately
-         * record `TURNED_OFF` meant a person watched "waiting for suggestions" until a worker picked
-         * it up, to be told something this request already knew.
-         *
-         * The outcome recorded is the same one the job would have written, so nothing downstream can
-         * tell the difference; only the waiting is gone.
+         * A statement's names used to go to the model the instant the rows were staged; now the
+         * optional cleaning pre-step sits in front, and the round begins only when the person passes
+         * the gate — cleaned or not — through {@see BeginCounterpartyClassification}. Parking here
+         * keeps the review screen's "waiting for suggestions" from appearing before there is anything
+         * to wait for, and lets a person tidy the names before the model, and the ledger, see them.
          */
-        if (! $this->config->boolean('ai.statements.classification.enabled')) {
-            $import->startClassification((string) Str::uuid(), 0, 0, ProposeRowCategories::TURNED_OFF);
-        } else {
-            // The actor travels with it: the job reads this person's tags and remembered answers, and
-            // a queue worker has no one bound until it is told who.
-            $import->queueClassification();
-
-            ProposeRowCategories::dispatch($import->id, $actorId);
-        }
+        $import->openPayeeGate();
 
         StatementImportChanged::dispatch($import->id, $import->tax_subject_id, $import->status);
 
