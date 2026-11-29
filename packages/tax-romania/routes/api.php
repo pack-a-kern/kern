@@ -268,13 +268,14 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
         ->where('import', '[0-9a-f-]{36}')
         ->middleware('throttle:statement-import-model-per-subject');
     // The optional payee-cleaning gate before the model round: clean the statement's names, or go on
-    // without. Clean reaches the processing plane, so it shares the per-subject model budget; skip is
-    // a state change and needs none.
+    // without. Clean reaches the processing plane; skip begins the model round. Both are capped on the
+    // per-subject model budget — the gate's two answers share one cap, so neither can be hammered.
     Route::post('wallet/imports/{import}/payees/clean', CleanImportPayeesController::class)
         ->where('import', '[0-9a-f-]{36}')
         ->middleware('throttle:statement-import-model-per-subject');
     Route::post('wallet/imports/{import}/payees/skip', SkipPayeeCleanController::class)
-        ->where('import', '[0-9a-f-]{36}');
+        ->where('import', '[0-9a-f-]{36}')
+        ->middleware('throttle:statement-import-model-per-subject');
     Route::patch('wallet/imports/{import}/rows', UpdateStatementImportRowsController::class)
         ->where('import', '[0-9a-f-]{36}');
     Route::post('wallet/imports/{import}/commit', CommitStatementImportController::class)

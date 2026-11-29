@@ -13,9 +13,10 @@ use Kern\TaxRomania\StatementImport\Services\BeginCounterpartyClassification;
  * The person at the gate chose to go on without cleaning — or to continue after a clean could not be
  * reached.
  *
- * Closes the gate and begins the model round the mapping used to start, on the names as they are.
- * Idempotent in the same way as {@see StartPayeeClean}: only a gate still open is closed and a round
- * begun, so continuing twice does not start the round twice.
+ * Closes the gate and begins the model round the mapping used to start, on the names as they are. The
+ * close is a compare-and-set under the row lock, as {@see StartPayeeClean}'s start is: only a gate
+ * still waiting is closed, and only the winner of a race begins the round — so continuing twice, or
+ * continuing while a clean is being started, does not begin the round twice.
  */
 final readonly class SkipPayeeClean
 {
@@ -29,11 +30,16 @@ final readonly class SkipPayeeClean
             throw ImportNotOpenException::forImport($import->id);
         }
 
-        if (! $import->payeeGateAwaiting()) {
+        $closed = $import->transitionPayeeGateIfAwaiting(static fn (array $gate): array => [
+            'state' => 'skipped',
+            'done' => $gate['done'] ?? 0,
+            'total' => $gate['total'] ?? 0,
+            'changed' => $gate['changed'] ?? null,
+        ]);
+
+        if (! $closed) {
             return;
         }
-
-        $import->closePayeeGate('skipped');
 
         ($this->beginClassification)($import, $actorId);
 

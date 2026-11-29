@@ -7,13 +7,24 @@ without having to send anything that identifies the row.
 
 from pydantic import BaseModel, ConfigDict, Field
 
+# Hard parse-time ceilings that bound how much a single request can make the endpoint hold, no
+# matter the tunable PAYEE_* limits in config.py. They sit well above any real statement — one name
+# is a short field and one import a few thousand rows — so they never reject a genuine call; they
+# only refuse an input that could not be a statement import at all. The Content-Length guard on the
+# route is the layer that keeps an oversized body out of memory before it is even parsed into these.
+_MAX_NAME_LENGTH = 4096
+_MAX_NAMES = 50_000
+
 
 class PayeeName(BaseModel):
     """One payee name to clean, with how many rows carry it."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    name: str = Field(description="The raw counterparty text, exactly as the statement holds it.")
+    name: str = Field(
+        max_length=_MAX_NAME_LENGTH,
+        description="The raw counterparty text, exactly as the statement holds it.",
+    )
     count: int = Field(
         default=1, ge=1, description="Rows carrying this name, used to rank person spellings."
     )
@@ -24,7 +35,7 @@ class CleanPayeesRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    names: list[PayeeName]
+    names: list[PayeeName] = Field(max_length=_MAX_NAMES)
 
 
 class CleanedPayee(BaseModel):

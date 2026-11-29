@@ -33,3 +33,10 @@ class PayeeSettings(BaseSettings):
         description="A payee name is a short statement field; a longer string is truncated before "
         "the regexes see it, so a pathological input cannot make them slow.",
     )
+    max_request_bytes: int = Field(
+        default=16 * 1024 * 1024,
+        gt=0,
+        description="Largest request body accepted, by its declared Content-Length, refused before "
+        "it is read into memory. A full `max_names` request of `max_name_length` names fits well "
+        "inside this; a body beyond it is not one statement import.",
+    )

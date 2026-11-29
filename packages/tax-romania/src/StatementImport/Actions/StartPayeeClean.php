@@ -13,8 +13,9 @@ use Kern\TaxRomania\StatementImport\Models\StatementImport;
  * The person at the gate chose to clean the statement's payee names.
  *
  * Marks the gate as cleaning — so the screen shows the bar the moment they click, before a worker has
- * picked the job up — and queues the pass. Idempotent: a second click while a round is already
- * cleaning, done or skipped does nothing, because only a gate still waiting on a choice may start one.
+ * picked the job up — and queues the pass. The move to cleaning is a compare-and-set under the row
+ * lock: only a gate still waiting on a choice is taken, and only the winner of a race queues a job, so
+ * two near-simultaneous clicks cannot start the external clean (or, through it, the model round) twice.
  */
 final readonly class StartPayeeClean
 {
@@ -24,11 +25,13 @@ final readonly class StartPayeeClean
             throw ImportNotOpenException::forImport($import->id);
         }
 
-        if (! $import->payeeGateAwaiting()) {
+        $started = $import->transitionPayeeGateIfAwaiting(static fn (array $gate): array => [
+            'state' => 'cleaning', 'done' => 0, 'total' => 0, 'changed' => null,
+        ]);
+
+        if (! $started) {
             return;
         }
-
-        $import->beginPayeeClean(0);
 
         CleanImportPayeesJob::dispatch($import->id, $import->tax_subject_id, $actorId);
 
