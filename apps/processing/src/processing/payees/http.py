@@ -10,7 +10,7 @@ slow.
 import logging
 from collections import Counter
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -30,6 +30,24 @@ from processing.payees.schemas import (
 logger = logging.getLogger("processing.payees.http")
 
 router = APIRouter()
+
+
+def _enforce_request_size(request: Request) -> None:
+    """Refuse an oversized body on its declared Content-Length, before it is read into memory.
+
+    Runs as a dependency, so it fires before the request body is parsed into ``CleanPayeesRequest``:
+    a caller that declares more than ``max_request_bytes`` is turned away without the names ever
+    being materialised, where the ``max_names`` check below can only run once they already are. A
+    request without a Content-Length is left to the schema's count and length caps.
+    """
+    settings = PayeeSettings()
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isdigit() and int(declared) > settings.max_request_bytes:
+        logger.info("payees.clean.body_too_large", extra={"event": "payees.clean.body_too_large"})
+        raise HTTPException(
+            status_code=413,
+            detail={"error": "BODY_TOO_LARGE", "message": "Request body too large."},
+        )
 
 
 def _clean(names: list[PayeeName], max_length: int) -> list[CleanedPayee]:
@@ -66,6 +84,7 @@ def _clean(names: list[PayeeName], max_length: int) -> list[CleanedPayee]:
 )
 async def clean_payees(
     request: CleanPayeesRequest,
+    _size: None = Depends(_enforce_request_size),
     _auth: None = Depends(require_internal_auth),
 ) -> CleanPayeesResponse | JSONResponse:
     settings = PayeeSettings()

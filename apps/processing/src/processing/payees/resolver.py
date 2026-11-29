@@ -17,6 +17,13 @@ from collections import Counter, defaultdict
 _MIN_SHARED = 2
 _SEPARATOR = re.compile(r"[\s\-]+")
 
+# A token carried by more than this many names tells no two of them apart — it is effectively a stop
+# word the rules missed (an over-common surname, a word that slipped the business list). Skipping it
+# in the co-occurrence pass bounds that pass to O(names x tokens x this) instead of O(names^2) when
+# one token is shared by nearly everyone, and costs real data nothing: a pair that is the same
+# person still shares a second, discriminating token, and two shared tokens are what a match needs.
+_MAX_TOKEN_FANOUT = 512
+
 # Generic words that are never part of a real personal name, so two unrelated parties are not merged
 # on a shared mall, legal form or payment word. Combined with the rules' own business tokens.
 _EXTRA_STOP = frozenset(
@@ -122,7 +129,10 @@ def resolve(counts: dict[str, int], stop: frozenset[str]) -> dict[str, str]:
         union_find.find(name)  # register even a name that clusters with nobody.
         shared: Counter[str] = Counter()
         for token in tokens[name]:
-            for other in index[token]:
+            bucket = index[token]
+            if len(bucket) > _MAX_TOKEN_FANOUT:
+                continue
+            for other in bucket:
                 if other != name:
                     shared[other] += 1
         for other, count in shared.items():

@@ -255,11 +255,29 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
         });
     }
 
-    /** Cleaning has begun, over this many rows. */
-    public function beginPayeeClean(int $total): void
+    /**
+     * Atomically take the gate from awaiting (`pending` or `failed`) to the blob `$next` returns, under
+     * the row lock, answering whether this call is the one that moved it.
+     *
+     * The read of the current state and the write of the new one are a single locked step, so when two
+     * requests race on the same import — two "clean"s, or a "clean" and a "skip" — only the first moves
+     * the gate and the loser is told `false`. That is what keeps the external clean and the model round
+     * from being started twice: a caller does its work only when it won the transition. The awaiting set
+     * is `pending` (never chosen) and `failed` (a clean that could not be reached, from which the person
+     * may try again or go on); `cleaning`, `done` and `skipped` are already past the gate and decline.
+     *
+     * @param  callable(array<string, mixed>): array<string, mixed>  $next  given the current gate blob, returns the new one
+     */
+    public function transitionPayeeGateIfAwaiting(callable $next): bool
     {
-        $this->changePreview(static function (array $preview) use ($total): array {
-            $preview['payees'] = ['state' => 'cleaning', 'done' => 0, 'total' => $total, 'changed' => null];
+        return $this->withLockedPreview(static function (array $preview) use ($next) {
+            $gate = is_array($preview['payees'] ?? null) ? $preview['payees'] : [];
+
+            if (! in_array($gate['state'] ?? null, ['pending', 'failed'], true)) {
+                return false;
+            }
+
+            $preview['payees'] = $next($gate);
 
             return $preview;
         });
@@ -302,20 +320,6 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
     }
 
     /**
-     * Whether the payee gate still waits on the person — never chosen (`pending`), or a clean that
-     * could not be reached (`failed`), from which they may try again or go on.
-     *
-     * Not `cleaning` (a pass is already running), `done` or `skipped` (the round has begun): a second
-     * click at any of those does nothing, so neither the clean nor the model round starts twice.
-     */
-    public function payeeGateAwaiting(): bool
-    {
-        $payees = $this->preview()['payees'];
-
-        return is_array($payees) && in_array($payees['state'] ?? null, ['pending', 'failed'], true);
-    }
-
-    /**
      * Rewrites the stored preview under a row lock.
      *
      * Locked because two writers exist — the round starting and a batch finishing — and a read-modify
@@ -325,17 +329,39 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
      */
     private function changePreview(callable $change): void
     {
-        DB::transaction(function () use ($change): void {
+        $this->withLockedPreview($change);
+    }
+
+    /**
+     * Reads the stored preview under a row lock, applies `$change`, and writes the result back.
+     *
+     * The lock spans the whole read-modify-write, so this is where a compare-and-set lives too: a
+     * `$change` that returns `false` instead of an array leaves the preview untouched, letting a caller
+     * decide — against the freshly locked state, not a stale in-memory copy — whether to act at all.
+     * Answers whether a write happened.
+     *
+     * @param  callable(array<string, mixed>): (array<string, mixed>|false)  $change
+     */
+    private function withLockedPreview(callable $change): bool
+    {
+        return (bool) DB::transaction(function () use ($change): bool {
             $fresh = self::withoutGlobalScope(TenantScope::class)->lockForUpdate()->findOrFail($this->id);
             $decoded = json_decode(is_string($fresh->preview_ciphertext) ? $fresh->preview_ciphertext : '', true);
 
             /** @var array<string, mixed> $current */
             $current = is_array($decoded) ? $decoded : [];
 
-            $fresh->preview_ciphertext = json_encode($change($current), JSON_THROW_ON_ERROR);
+            $next = $change($current);
+            if ($next === false) {
+                return false;
+            }
+
+            $fresh->preview_ciphertext = json_encode($next, JSON_THROW_ON_ERROR);
             $fresh->save();
 
             $this->preview_ciphertext = $fresh->preview_ciphertext;
+
+            return true;
         });
     }
 
