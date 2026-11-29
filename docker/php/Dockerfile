@@ -123,6 +123,10 @@ COPY --from=ext-builder /usr/local/etc/php/conf.d /usr/local/etc/php/conf.d
 # in Debian's +deb13u2 (2026-11-25). They are pulled transitively by libpq5 for Postgres GSSAPI, never
 # required here directly; pin all four to the fixed build until php:8.5.12-fpm-trixie ships it. Drop
 # them from the list once `make pins` reports a base that carries +deb13u2.
+#
+# libzstd1 comes with the base image at 1.5.7+dfsg-1, which Trivy flags for CVE-2026-124851 (Zstandard
+# information disclosure via an uninitialised buffer, HIGH), fixed in Debian's +deb13u1 (2026-11-25).
+# Drop it once `make pins` reports a base that ships the fixed build.
 RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -133,6 +137,7 @@ RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
         libwebp7=1.5.0-0.1 \
         libfcgi-bin=2.4.5-0.1 \
         zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+        libzstd1=1.5.7+dfsg-1+deb13u1 \
         libgssapi-krb5-2=1.21.3-5+deb13u2 \
         libkrb5-3=1.21.3-5+deb13u2 \
         libk5crypto3=1.21.3-5+deb13u2 \
