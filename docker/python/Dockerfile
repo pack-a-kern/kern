@@ -61,10 +61,12 @@ RUN find /usr/local/lib/python3.14/site-packages -maxdepth 1 -iname 'pip*' -exec
 
 # Upgraded past the base image's, which python:3.14.8-slim-trixie has no newer build of yet:
 #  - apt 3.0.3 has CVE-2026-109518, fixed in Debian's 3.0.4;
-#  - zlib1g 1:1.3.dfsg+really1.3.1-1+b1 has CVE-2026-85091 and CVE-2026-76844, fixed in +deb13u1.
+#  - zlib1g 1:1.3.dfsg+really1.3.1-1+b1 has CVE-2026-85091 and CVE-2026-76844, fixed in +deb13u1;
+#  - libzstd1 1.5.7+dfsg-1 has CVE-2026-124851 (Zstandard information disclosure via an
+#    uninitialised buffer, HIGH), fixed in Debian's +deb13u1 (2026-11-25).
 # Exact versions, as everywhere here; drop each once `make pins` reports a build that ships it.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+    && apt-get install -y --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 libzstd1=1.5.7+dfsg-1+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deps /opt/venv /opt/venv
