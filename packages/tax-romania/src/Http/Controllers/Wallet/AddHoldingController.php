@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Kern\Platform\Tenancy\TenantContext;
+use Kern\TaxRomania\Rules\StreamSource;
 use Kern\TaxRomania\Wallet\Actions\AddHolding;
 use Kern\TaxRomania\Wallet\DataTransferObjects\AddHoldingInput;
 use Kern\TaxRomania\Wallet\Enums\HeldAt;
@@ -34,6 +35,9 @@ final class AddHoldingController
             'fees_minor' => ['required', 'integer', 'min:0'],
             'held_at' => ['required', Rule::enum(HeldAt::class)],
             'external_ref' => ['sometimes', 'nullable', 'string', 'max:64'],
+            // The account whose money paid for it, the taxpayer's own stream source; optional, since a lot
+            // bought from an account never tracked here has no movement to record.
+            'funding_account_id' => ['sometimes', 'nullable', 'uuid', new StreamSource()],
         ]);
 
         $id = $request->user()?->getAuthIdentifier();
@@ -49,6 +53,7 @@ final class AddHoldingController
                 heldAt: HeldAt::from(DepositFields::str($validated, 'held_at')),
                 externalRef: DepositFields::nullableString($validated, 'external_ref'),
                 actorId: is_scalar($id) ? (string) $id : null,
+                fundingAccountId: DepositFields::nullableString($validated, 'funding_account_id'),
             ));
         } catch (HoldingRefusedException $exception) {
             return response()->json(['message' => $exception->getMessage(), 'reason' => $exception->reason->value], 422);

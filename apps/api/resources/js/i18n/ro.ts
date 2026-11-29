@@ -1124,6 +1124,10 @@ export const ro = {
                     'Se vând din {place}, întâi unitățile cumpărate cel mai demult, cum cere legea pentru impozit.',
                 fees: 'Comisioane',
                 heldAt: 'Ținut la',
+                fundingAccount: 'Plătit din',
+                fundingAccountHint:
+                    'Contul din care au venit banii. Soldul lui scade cu costul, așa că deținerea nu numără banii de două ori. Lasă gol dacă a fost cumpărat dintr-un cont neurmărit aici.',
+                fundingAccountNone: 'Nu dintr-un cont urmărit',
                 save: 'Salvează',
                 cancel: 'Renunță',
             },

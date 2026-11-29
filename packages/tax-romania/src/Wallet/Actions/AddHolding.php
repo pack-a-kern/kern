@@ -14,6 +14,7 @@ use Kern\TaxRomania\Wallet\Enums\HoldingRefusal;
 use Kern\TaxRomania\Wallet\Enums\WalletAuditEvent;
 use Kern\TaxRomania\Wallet\Exceptions\HoldingRefusedException;
 use Kern\TaxRomania\Wallet\Models\InvestmentLot;
+use Kern\TaxRomania\Wallet\Services\DepositMovements;
 use Kern\TaxRomania\Wallet\Services\Holdings\HoldingAccounts;
 use Kern\TaxRomania\Wallet\Services\Holdings\LotAmounts;
 use Kern\TaxRomania\Wallet\Services\WalletAudit;
@@ -39,6 +40,7 @@ final readonly class AddHolding
         private BlindIndexHasher $blindIndex,
         private HoldingAccounts $accounts,
         private WalletAudit $audit,
+        private DepositMovements $movements,
     ) {
     }
 
@@ -87,6 +89,28 @@ final readonly class AddHolding
                 'external_ref_ciphertext' => $input->externalRef,
                 'external_ref_blind_index' => $index,
             ]);
+
+            // The money that bought it leaves the funding account the person named, the way a deposit's
+            // principal leaves its funding account: one outgoing `TRANSFER` for the cost — units at their
+            // price, fees included — in the instrument's currency, linked back so the overview reads it as
+            // money that left but is still the taxpayer's. Null funding account: nothing to record, and the
+            // lot's value is the one addition that legitimately raises the total (a lot bought from an
+            // account never tracked), exactly as a deposit opened without a funding account is.
+            if ($input->fundingAccountId !== null) {
+                $cost = LotAmounts::minor($input->units, $input->pricePerUnit) + $input->feesMinor;
+                $funding = $this->movements->write(
+                    subjectId: $lot->tax_subject_id,
+                    accountId: $input->fundingAccountId,
+                    bookedAt: $input->boughtOn,
+                    amountMinor: -$cost,
+                    currencyCode: $instrument->currency,
+                    description: $instrument->name,
+                    category: DepositMovements::TRANSFER,
+                );
+
+                $lot->funding_transaction_id = DepositMovements::id($funding);
+                $lot->save();
+            }
 
             $this->audit->record(
                 subjectId: $lot->tax_subject_id,

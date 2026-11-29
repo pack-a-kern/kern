@@ -58,6 +58,7 @@ final class InvestmentLot extends Model implements EncryptsWithSubjectDek
         'price_per_unit',
         'bought_on',
         'fees_minor',
+        'funding_transaction_id',
         'currency',
         'held_at',
         'external_ref_ciphertext',

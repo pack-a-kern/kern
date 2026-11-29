@@ -952,6 +952,10 @@ export interface Dictionary {
                 saleOrder: string;
                 fees: string;
                 heldAt: string;
+                /** The account whose money paid for the purchase, and its optional empty state. */
+                fundingAccount: string;
+                fundingAccountHint: string;
+                fundingAccountNone: string;
                 save: string;
                 cancel: string;
             };

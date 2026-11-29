@@ -1133,6 +1133,10 @@ export const en = {
                 saleOrder: 'Sold from {place}, the units bought earliest first, as the law counts them for tax.',
                 fees: 'Fees',
                 heldAt: 'Kept at',
+                fundingAccount: 'Paid from',
+                fundingAccountHint:
+                    'The account the money came from. Its balance falls by the cost, so holding this does not count the money twice. Leave empty if it was bought from an account not tracked here.',
+                fundingAccountNone: 'Not from a tracked account',
                 save: 'Save',
                 cancel: 'Cancel',
             },

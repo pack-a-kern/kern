@@ -26,6 +26,12 @@ final readonly class AddHoldingInput
         public HeldAt $heldAt,
         public ?string $externalRef,
         public ?string $actorId,
+        /**
+         * The account whose money paid for the purchase, or null when it was bought from an account this
+         * installation never tracked. Named, it is debited by the cost the way a deposit's funding account
+         * is by the principal, so holding the lot does not add its cost to net worth a second time.
+         */
+        public ?string $fundingAccountId = null,
     ) {
     }
 }
