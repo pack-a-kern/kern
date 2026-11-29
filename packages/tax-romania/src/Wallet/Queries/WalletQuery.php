@@ -7,6 +7,7 @@ namespace Kern\TaxRomania\Wallet\Queries;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Kern\Platform\Money\CurrencyCode;
 use Kern\Platform\Money\Shares;
 use Kern\Platform\Tenancy\TenantContext;
 use Kern\TaxRomania\Subjects\Models\TaxSubject;
@@ -836,21 +837,132 @@ final readonly class WalletQuery
             }
         }
 
-        // A deposit funded past what the account recorded was lifted back as money that must have been
-        // there ({@see balancesByAccount()}). Where that same currency also shows money moved to the
-        // taxpayer's other bank, the two can be one and the same — the records cannot show the money
-        // coming back to fund the deposit — so counting the lift and the full transfer-out would double
-        // it. Draw the funded lift down from the money out of reach, never below zero: what the transfer
-        // out can no longer account for is already the deposit's principal.
-        foreach ($derived['funding_lift'] as $currency => $lifted) {
-            $outOfReach = $held[self::INTERNAL][$currency] ?? 0;
+        // What the stream accounts could not cover of a lifted funding ({@see balancesByAccount()}) is
+        // tried next against the money moved out of reach: a deposit or a holding funded from money the
+        // taxpayer had sent to their own account at another bank. Drawn at the funding day's rate, so it
+        // crosses currencies the same way; whatever is still uncovered stays lifted — that part genuinely
+        // came from outside the records, and the total rises by it, as a deposit from an untracked account
+        // always has. Oldest funding first, the day breaking ties the same way on either database.
+        $residuals = $derived['out_of_reach_residuals'];
+        usort($residuals, static fn (array $a, array $b): int => $a['day'] <=> $b['day']);
 
-            if ($outOfReach > 0) {
-                $held[self::INTERNAL][$currency] = $outOfReach - min($lifted, $outOfReach);
+        $outOfReach = ['internal' => &$held[self::INTERNAL]];
+
+        foreach ($residuals as $residual) {
+            $this->drawFabricatedFunding($residual['ron'], CarbonImmutable::parse($residual['day']), $outOfReach);
+        }
+
+        unset($outOfReach);
+
+        return ['held' => $held, 'short_from' => $derived['short_from']];
+    }
+
+    /**
+     * Draws a day's lifted funding out of the stream accounts as they stand at the end of that day.
+     *
+     * Called once the day's rows are all applied, so every stream account — the funded one and its
+     * siblings — shows its end-of-day balance; the draw neither depends on the order the day's rows
+     * arrived in nor reaches into a later day's income. Each lift is valued in RON at the day's rate and
+     * drawn smallest pile first ({@see drawFabricatedFunding()}); what no stream account covers becomes a
+     * residual for the money moved out of reach to answer later.
+     *
+     * @param  list<array{currency: string, minor: int}>  $lifts  the day's funded lifts
+     * @param  array<string, AccountKind>  $kinds  every reported account, keyed by id
+     * @param  array<string, array<string, int>>  $balances  per account then currency; drawn down in place
+     * @param  list<array{ron: int, day: string}>  $residuals  appended to in place
+     */
+    private function drawDayFunding(array $lifts, string $day, array $kinds, array &$balances, array &$residuals): void
+    {
+        if ($lifts === []) {
+            return;
+        }
+
+        $on = CarbonImmutable::parse($day);
+        $streamPools = [];
+
+        foreach (array_keys($balances) as $id) {
+            if ($kinds[$id]->isStream()) {
+                $streamPools[$id] = &$balances[$id];
             }
         }
 
-        return ['held' => $held, 'short_from' => $derived['short_from']];
+        foreach ($lifts as $lift) {
+            $needRon = $this->converter->convert([$lift['currency'] => $lift['minor']], CurrencyCode::BASE, $on)->amountMinor;
+            $residualRon = $this->drawFabricatedFunding($needRon, $on, $streamPools);
+
+            if ($residualRon > 0) {
+                $residuals[] = ['ron' => $residualRon, 'day' => $day];
+            }
+        }
+
+        unset($streamPools);
+    }
+
+    /**
+     * Draws a lifted funding — valued in RON on the day it was funded — out of the pools of money the
+     * taxpayer actually holds, so a deposit or a holding does not add its own cost to the total a second
+     * time. Returns the RON no pool could cover, which stays lifted.
+     *
+     * The money drawn need not be in the funded currency: opening a 500 000 EUR deposit from an account
+     * holding only USD spends the USD, valued at that day's rate. The smallest pile goes first, so a
+     * position is funded from the odd balances before the main one, and a pile is emptied whole before the
+     * next is touched; the last pile a draw reaches gives up only the part still needed. A currency with no
+     * rate on the day cannot be valued, so it is neither drawn from nor counted toward the need.
+     *
+     * The draw is at the funding day's rate while the balances it leaves behind are shown at today's; the
+     * difference is an exchange-rate movement on money that has been converted, left to fall into the total
+     * rather than broken out — the overview is an indication, not a statement of foreign-exchange gains.
+     *
+     * @param  array<string, array<string, int>>  $pools  pool key then currency then minor; drawn in place
+     * @return int  the RON still needed after every pool was exhausted
+     */
+    private function drawFabricatedFunding(int $needRon, CarbonImmutable $day, array &$pools): int
+    {
+        if ($needRon <= 0) {
+            return 0;
+        }
+
+        // Every positive pile, valued in RON that day, smallest first; the currency then pool key break
+        // ties the same way on either database.
+        $piles = [];
+
+        foreach ($pools as $poolKey => $byCurrency) {
+            foreach ($byCurrency as $currency => $amount) {
+                if ($amount <= 0) {
+                    continue;
+                }
+
+                $valueRon = $this->converter->convert([$currency => $amount], CurrencyCode::BASE, $day)->amountMinor;
+
+                if ($valueRon > 0) {
+                    $piles[] = ['pool' => (string) $poolKey, 'currency' => (string) $currency, 'amount' => $amount, 'value' => $valueRon];
+                }
+            }
+        }
+
+        usort($piles, static fn (array $a, array $b): int => [$a['value'], $a['currency'], $a['pool']] <=> [$b['value'], $b['currency'], $b['pool']]);
+
+        foreach ($piles as $pile) {
+            if ($needRon <= 0) {
+                break;
+            }
+
+            if ($pile['value'] <= $needRon) {
+                // The whole pile is spent on the funding, exactly to zero.
+                $pools[$pile['pool']][$pile['currency']] -= $pile['amount'];
+                $needRon -= $pile['value'];
+
+                continue;
+            }
+
+            // The last pile a draw reaches gives up only what is still needed, valued back into its own
+            // currency at the same day's rate.
+            $drawn = $this->converter->convert([CurrencyCode::BASE => $needRon], $pile['currency'], $day)->amountMinor;
+            $pools[$pile['pool']][$pile['currency']] -= $drawn;
+            $needRon = 0;
+        }
+
+        return $needRon;
     }
 
     /**
@@ -892,6 +1004,12 @@ final readonly class WalletQuery
             ->whereNotExists(static function ($terms): void {
                 $terms->from('deposit_terms')
                     ->whereColumn('deposit_terms.funding_transaction_id', 'financial_transactions.id');
+            })
+            // A holding's funding is a `TRANSFER` too, but the money became bonds or shares, not a balance
+            // at another bank — so it is excluded here the same way a deposit's funding is.
+            ->whereNotExists(static function ($lots): void {
+                $lots->from('investment_lots')
+                    ->whereColumn('investment_lots.funding_transaction_id', 'financial_transactions.id');
             })
             ->groupBy('financial_transactions.currency_code')
             ->get(['financial_transactions.currency_code', DB::raw('sum(-amount_minor) as total')]);
@@ -1126,10 +1244,12 @@ final readonly class WalletQuery
      * back — by what left that way that day at most, and never by anything else. Ordinary spending
      * beyond the records stays below zero, because nothing proves what paid for it.
      *
-     * The funding share of the lift is reported back as `funding_lift` so the caller can net it
-     * against {@see movedOutOfReach()}: that money is now a deposit's principal, and the same balance
-     * cannot also still be sitting in the other bank. The transfer share needs no such netting — it
-     * is exactly what put the money in the other bank, which that aggregate already counts.
+     * The funding share of the lift is drawn, there and then, out of the money the taxpayer actually held
+     * across the stream accounts that day — in any currency, by {@see drawFabricatedFunding()} — because
+     * that money is now a deposit's principal or a holding, not something to lift into existence. What no
+     * stream account covered is returned as `out_of_reach_residuals`, in RON by day, for the caller to try
+     * against the money moved out of reach before leaving it lifted. The transfer share needs no such
+     * draw — it is exactly what put the money in the other bank, which {@see movedOutOfReach()} counts.
      *
      * The lift is part of the running balance, so the money proven there is spent from afterwards
      * like any other — a deposit funded, settled back and 15 000 lei spent leaves 85 000 lei — and it
@@ -1141,29 +1261,41 @@ final readonly class WalletQuery
      * if several do; null when none does.
      *
      * @param  array<string, AccountKind>  $kinds  every account to report, keyed by id
-     * @return array{balances: array<string, array<string, int>>, short_from: string|null, funding_lift: array<string, int>}
+     * @return array{balances: array<string, array<string, int>>, short_from: string|null, out_of_reach_residuals: list<array{ron: int, day: string}>}
      */
     private function balancesByAccount(array $kinds): array
     {
         if ($kinds === []) {
-            return ['balances' => [], 'short_from' => null, 'funding_lift' => []];
+            return ['balances' => [], 'short_from' => null, 'out_of_reach_residuals' => []];
         }
 
-        // A transaction funds one deposit at most, so the join never repeats a row it sums. `transferred`
-        // is the day's outbound own-transfers — a transfer split that is not a deposit's funding, the same
-        // rows {@see movedOutOfReach()} counts — kept apart from `funded` so each lifts for the right reason.
+        // A transaction funds one deposit or one lot at most, so neither join repeats a row it sums.
+        // `funded` is a deposit's principal or a holding's cost leaving its funding account — money that
+        // left but is still the taxpayer's, in a deposit or a holding now. `transferred` is the day's
+        // outbound own-transfers — a transfer split that is neither of those fundings, the same rows
+        // {@see movedOutOfReach()} counts — kept apart from `funded` so each lifts for the right reason.
         $days = DB::table('financial_transactions')
             ->leftJoin('deposit_terms', 'deposit_terms.funding_transaction_id', '=', 'financial_transactions.id')
+            ->leftJoin('investment_lots', 'investment_lots.funding_transaction_id', '=', 'financial_transactions.id')
             ->where('financial_transactions.tax_subject_id', $this->tenant->currentTenantId())
             ->whereIn('financial_transactions.account_id', array_keys($kinds))
             ->groupBy('financial_transactions.account_id', 'financial_transactions.currency_code', 'financial_transactions.booked_at')
+            // Day first — the lift is read day by day — then account and currency, so both databases walk
+            // the rows in the same order and a day's funding draws are reproducible, never DB-dependent.
             ->orderBy('financial_transactions.booked_at')
+            ->orderBy('financial_transactions.account_id')
+            ->orderBy('financial_transactions.currency_code')
             ->select(['financial_transactions.account_id', 'financial_transactions.currency_code', 'financial_transactions.booked_at'])
             ->selectRaw('sum(financial_transactions.amount_minor) as total')
-            ->selectRaw('sum(case when deposit_terms.funding_transaction_id is null then 0 else -financial_transactions.amount_minor end) as funded')
+            ->selectRaw(
+                'sum(case when deposit_terms.funding_transaction_id is null'
+                . ' and investment_lots.funding_transaction_id is null'
+                . ' then 0 else -financial_transactions.amount_minor end) as funded'
+            )
             ->selectRaw(
                 'sum(case when financial_transactions.amount_minor < 0'
                 . ' and deposit_terms.funding_transaction_id is null'
+                . ' and investment_lots.funding_transaction_id is null'
                 . ' and exists (select 1 from transaction_splits'
                 . ' where transaction_splits.transaction_id = financial_transactions.id'
                 . ' and transaction_splits.category_code = ?)'
@@ -1174,34 +1306,56 @@ final readonly class WalletQuery
 
         $balances = [];
         $firstDay = [];
-        $fundingLift = [];
+        $outOfReachResiduals = [];
+        // The funding lifted on the day being read, drawn only once that whole day has been applied, so the
+        // draw sees every account's balance as of the end of that day — a sibling account's same-day money
+        // included — and never depends on the order the day's rows happened to arrive in.
+        $dayLifts = [];
+        $openDay = null;
 
         foreach ($days as $day) {
+            $bookedAt = self::str($day->booked_at);
+
+            if ($openDay !== null && $bookedAt !== $openDay) {
+                $this->drawDayFunding($dayLifts, $openDay, $kinds, $balances, $outOfReachResiduals);
+                $dayLifts = [];
+            }
+
+            $openDay = $bookedAt;
             $accountId = self::str($day->account_id);
             $currency = self::str($day->currency_code);
             $balance = ($balances[$accountId][$currency] ?? 0) + (int) $day->total;
-            $firstDay[$accountId] ??= self::str($day->booked_at);
+            $firstDay[$accountId] ??= $bookedAt;
 
             if ($kinds[$accountId]->isStream() && $balance < 0) {
-                // What left that day but is still the taxpayer's: a deposit's funding and an own-transfer
-                // to another bank. An account can't hold less than nothing, so where one of these drove it
-                // below zero the money was there, just never imported — lift back up by that much, no more.
+                // What left that day but is still the taxpayer's: a deposit's or a holding's funding and an
+                // own-transfer to another bank. An account can't hold less than nothing, so where one of
+                // these drove it below zero the money was there, just never imported — lift back up by that
+                // much, no more.
                 $stillOwned = (int) $day->funded + (int) $day->transferred;
                 $lift = min(-$balance, $stillOwned);
                 $balance += $lift;
-                // Only the funding share is netted against `movedOutOfReach()` later: that money is now a
-                // deposit's principal and cannot also still be sitting in the other bank. Funding first, so
-                // the netted share is never overstated on a day that both funds and transfers.
-                $fundingLift[$currency] = ($fundingLift[$currency] ?? 0) + min($lift, (int) $day->funded);
+                // Only the funding share is re-sourced: that money is now a deposit's principal or a holding
+                // and must come out of money the taxpayer really held, not be lifted into existence. Funding
+                // first, so the re-sourced share is never overstated on a day that both funds and transfers.
+                $fundedLift = min($lift, (int) $day->funded);
+
+                if ($fundedLift > 0) {
+                    $dayLifts[] = ['currency' => $currency, 'minor' => $fundedLift];
+                }
             }
 
             $balances[$accountId][$currency] = $balance;
         }
 
+        if ($openDay !== null) {
+            $this->drawDayFunding($dayLifts, $openDay, $kinds, $balances, $outOfReachResiduals);
+        }
+
         $shortFrom = null;
 
         foreach ($balances as $accountId => $byCurrency) {
-            if ($kinds[$accountId]->isStream() && min($byCurrency) < 0) {
+            if ($kinds[$accountId]->isStream() && $byCurrency !== [] && min($byCurrency) < 0) {
                 $day = substr($firstDay[$accountId], 0, 10);
                 $shortFrom = $shortFrom === null ? $day : min($shortFrom, $day);
             }
@@ -1214,7 +1368,7 @@ final readonly class WalletQuery
                 return $byCurrency;
             }, $balances),
             'short_from' => $shortFrom,
-            'funding_lift' => $fundingLift,
+            'out_of_reach_residuals' => $outOfReachResiduals,
         ];
     }
 

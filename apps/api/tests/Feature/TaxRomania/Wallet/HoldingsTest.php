@@ -649,3 +649,70 @@ it('refuses to edit or delete the automatic account, and keeps every holding in 
     expect(FinancialAccount::query()->withoutGlobalScope(TenantScope::class)->whereKey($account)->exists())->toBeTrue()
         ->and(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->whereKey($lot)->exists())->toBeTrue();
 });
+
+it('takes a purchase out of the funding pocket, so holding it adds only the gain to net worth', function (): void {
+    [$user, $subject] = owner();
+
+    $general = FinancialAccount::create([
+        'tax_subject_id' => $subject->id,
+        'kind' => AccountKind::GENERAL,
+        'display_name_ciphertext' => null,
+        'currency_code' => 'RON',
+        'source' => RecordSource::MANUAL,
+    ]);
+
+    // 1 000.00 RON recorded in General, before the purchase.
+    $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/transactions", [
+        'account_id' => $general->id,
+        'amount_minor' => 100_000,
+        'currency_code' => 'RON',
+        'booked_at' => '2026-01-01',
+        'description' => 'Salariu',
+    ])->assertCreated();
+
+    $share = instrument();
+    price($share, '120');
+
+    // Buy 6 units at 100.00 (600.00 cost) from General; now worth 120.00 each (720.00).
+    buy($this, $user, $subject, $share, [
+        'units' => '6',
+        'price_per_unit' => '100',
+        'held_at' => 'BROKER',
+        'funding_account_id' => $general->id,
+    ])->assertCreated();
+
+    $this->actingAs($user)->getJson("/api/v1/subjects/{$subject->id}/wallet/overview")->assertOk()
+        // The 600.00 cost left General, which keeps 400.00.
+        ->assertJsonPath('totals.holdings.general.amounts.RON', 40_000)
+        // The holding stands at its live value, 720.00.
+        ->assertJsonPath('totals.holdings.investments.amounts.RON', 72_000)
+        // 1 000.00 before; 1 120.00 now — the total moved only by the 120.00 gain, never by the cost.
+        ->assertJsonPath('totals.net_worth.amount_minor', 112_000);
+});
+
+it('adds a purchase on top when no funding pocket is named, the one case the total may rise', function (): void {
+    [$user, $subject] = owner();
+
+    FinancialAccount::create([
+        'tax_subject_id' => $subject->id,
+        'kind' => AccountKind::GENERAL,
+        'display_name_ciphertext' => null,
+        'currency_code' => 'RON',
+        'source' => RecordSource::MANUAL,
+    ]);
+
+    $share = instrument();
+    price($share, '100');
+
+    // No funding account: the lot is money this installation never tracked leaving, so its value is a
+    // genuine addition — a holding bought long ago, declared now.
+    buy($this, $user, $subject, $share, [
+        'units' => '6',
+        'price_per_unit' => '100',
+        'held_at' => 'BROKER',
+    ])->assertCreated();
+
+    $this->actingAs($user)->getJson("/api/v1/subjects/{$subject->id}/wallet/overview")->assertOk()
+        ->assertJsonPath('totals.holdings.investments.amounts.RON', 60_000)
+        ->assertJsonPath('totals.net_worth.amount_minor', 60_000);
+});

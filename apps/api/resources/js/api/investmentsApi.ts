@@ -107,6 +107,8 @@ export async function addHolding(
         boughtOn: string;
         feesMinor: number;
         heldAt: HeldAt;
+        /** The account whose money paid for it, or null when it was bought from an untracked account. */
+        fundingAccountId?: string | null;
     },
 ): Promise<void> {
     await apiRequest(holdingsPath(subjectId), {
@@ -118,6 +120,7 @@ export async function addHolding(
             bought_on: holding.boughtOn,
             fees_minor: holding.feesMinor,
             held_at: holding.heldAt,
+            ...(holding.fundingAccountId ? { funding_account_id: holding.fundingAccountId } : {}),
         },
     });
 }

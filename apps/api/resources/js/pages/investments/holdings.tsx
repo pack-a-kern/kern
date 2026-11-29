@@ -12,12 +12,14 @@ import {
     Tag,
     TrendingUp,
     Wallet,
+    WalletCards,
     X,
 } from 'lucide-react';
 import { useEffect, useState, type JSX } from 'react';
 import { toast } from 'sonner';
 
 import { addHolding, listHoldings, listInstruments, sellHolding } from '../../api/investmentsApi';
+import { listAccounts } from '../../api/walletApi';
 import Pagination from '../../components/Pagination';
 import {
     ActionGroup,
@@ -38,6 +40,7 @@ import {
     Toolbar,
 } from '../../components/panel';
 import { PanelDate } from '../../components/PanelDatePicker';
+import { useAccountNames } from '../../hooks/useAccountNames';
 import { useActiveSubjectId } from '../../hooks/useActiveSubjectId';
 import { useRememberedPaging, useRememberedState } from '../../hooks/useRememberedState';
 import { useTranslation } from '../../i18n';
@@ -47,6 +50,7 @@ import { ApiError } from '../../lib/http';
 import { INSTRUMENT_KIND_LOOK } from '../../lib/instrumentKinds';
 import { cn } from '../../lib/utils';
 import { HELD_AT, type HeldAt, type HoldingPage, type HoldingPosition, type Instrument } from '../../types/investments';
+import { isStreamKind, type AccountSummary } from '../../types/wallet';
 
 /** Which purchases are listed: those still held, or those already sold. */
 const STATES = ['open', 'sold'] as const;
@@ -556,6 +560,39 @@ function AddHoldingDialog(props: {
     const [boughtOn, setBoughtOn] = useState<string | null>(null);
     const [fees, setFees] = useState('0');
     const [heldAt, setHeldAt] = useState<HeldAt>('BANK');
+    const [fundingAccountId, setFundingAccountId] = useState('');
+    const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+    const accountNames = useAccountNames();
+
+    // The pockets a purchase can be paid from: the taxpayer's own stream sources. Loaded once the dialog
+    // opens, and defaulted to General the way a deposit's funding account is — so a purchase takes its
+    // cost out of money held by default, rather than silently adding to the total. Cleared to buy from an
+    // account this installation never tracked.
+    useEffect(() => {
+        let current = true;
+
+        listAccounts(props.subjectId)
+            .then((list) => {
+                if (!current) {
+                    return;
+                }
+
+                const streams = list.accounts.filter((account) => isStreamKind(account.kind));
+                setAccounts(streams);
+                setFundingAccountId(
+                    (chosen) => chosen || (streams.find((account) => account.kind === 'GENERAL')?.id ?? ''),
+                );
+            })
+            .catch(() => {
+                if (current) {
+                    setAccounts([]);
+                }
+            });
+
+        return () => {
+            current = false;
+        };
+    }, [props.subjectId]);
 
     const typed = search.trim();
     // Shown only for what is typed now: a search shortened below two characters shows nothing.
@@ -606,6 +643,7 @@ function AddHoldingDialog(props: {
                 boughtOn,
                 feesMinor,
                 heldAt,
+                fundingAccountId: fundingAccountId || null,
             });
             props.onClose(true);
         } catch (cause) {
@@ -728,6 +766,19 @@ function AddHoldingDialog(props: {
                         onChange={(event) => {
                             setFees(event.target.value);
                         }}
+                    />
+                </Field>
+                <Field label={words.form.fundingAccount} htmlFor="holding-funding" help={words.form.fundingAccountHint}>
+                    <PanelSelect
+                        id="holding-funding"
+                        icon={<WalletCards className="size-3.5" aria-hidden="true" />}
+                        value={fundingAccountId}
+                        placeholder={words.form.fundingAccountNone}
+                        onValueChange={setFundingAccountId}
+                        options={accounts.map((account) => ({
+                            value: account.id,
+                            label: accountNames.name(account),
+                        }))}
                     />
                 </Field>
             </FieldGrid>

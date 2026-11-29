@@ -55,12 +55,12 @@ function startingFromNothing(): array
     return [$user, $subject->id, $general->id];
 }
 
-function openDeposit(TestCase $case, User $user, string $subjectId, string $generalId, int $principal, ?string $bankId = null): string
+function openDeposit(TestCase $case, User $user, string $subjectId, string $generalId, int $principal, ?string $bankId = null, string $currency = 'RON'): string
 {
     $id = $case->actingAs($user)->postJson("/api/v1/subjects/{$subjectId}/wallet/accounts", [
         'bank_id' => $bankId ?? BankFactory::new()->createOne()->id,
         'kind' => 'TERM_DEPOSIT',
-        'currency_code' => 'RON',
+        'currency_code' => $currency,
         'starts_at' => now('UTC')->toDateString(),
         'principal_minor' => $principal,
         'term_months' => 6,
@@ -74,24 +74,41 @@ function openDeposit(TestCase $case, User $user, string $subjectId, string $gene
     return is_string($id) ? $id : '';
 }
 
-function recordInGeneral(TestCase $case, User $user, string $subjectId, string $generalId, int $amount, string $bookedAt): void
+function recordInGeneral(TestCase $case, User $user, string $subjectId, string $generalId, int $amount, string $bookedAt, string $currency = 'RON'): void
 {
     $case->actingAs($user)->postJson("/api/v1/subjects/{$subjectId}/wallet/transactions", [
         'account_id' => $generalId,
         'amount_minor' => $amount,
-        'currency_code' => 'RON',
+        'currency_code' => $currency,
         'booked_at' => $bookedAt,
         'description' => 'Dividende',
     ])->assertCreated();
 }
 
+/** One published BNR rate (RON per unit), with the source-document version that carries its provenance. */
+function publishBnrRate(string $currency, string $date, string $rate): void
+{
+    $source = \Kern\Legislation\Models\OfficialSource::query()->where('code', 'BNR')->first()
+        ?? \Kern\Legislation\Database\Factories\OfficialSourceFactory::new()->createOne(['code' => 'BNR']);
+
+    $version = \Kern\Legislation\Database\Factories\SourceDocumentVersionFactory::new()->createOne([
+        'content_sha256' => hash('sha256', $date . $currency),
+        'raw_object_path' => "sources/bnr/{$currency}-{$date}",
+    ]);
+
+    \Kern\TaxRomania\Fx\Models\FxRate::query()->updateOrCreate(
+        ['official_source_id' => $source->id, 'rate_date' => $date, 'currency_code' => $currency],
+        ['multiplier' => 1, 'rate_decimal' => $rate, 'source_document_version_id' => $version->id],
+    );
+}
+
 /** Money leaving General as the taxpayer's own transfer, to an account this installation does not hold. */
-function transferOut(TestCase $case, User $user, string $subjectId, string $generalId, int $amount, string $bookedAt): void
+function transferOut(TestCase $case, User $user, string $subjectId, string $generalId, int $amount, string $bookedAt, string $currency = 'RON'): void
 {
     $case->actingAs($user)->postJson("/api/v1/subjects/{$subjectId}/wallet/transactions", [
         'account_id' => $generalId,
         'amount_minor' => -$amount,
-        'currency_code' => 'RON',
+        'currency_code' => $currency,
         'booked_at' => $bookedAt,
         'description' => 'Transfer',
         'category_code' => 'TRANSFER',
@@ -413,4 +430,69 @@ it('lifts an account by what funded a deposit, never by other spending the same 
         ->assertJsonPath('totals.holdings.general.amounts.RON', -1_000_000)
         ->assertJsonPath('totals.holdings.deposits.amounts.RON', 15_000_000)
         ->assertJsonPath('totals.net_worth.amount_minor', 14_000_000);
+});
+
+it('funds a foreign-currency deposit from money held in another currency, not by inventing it', function (): void {
+    [$user, $subjectId, $generalId] = startingFromNothing();
+    $today = now('UTC')->toDateString();
+    $before = now('UTC')->subDay()->toDateString();
+    publishBnrRate('USD', $today, '4.0000');
+    publishBnrRate('EUR', $today, '5.0000');
+
+    // 1 000 000.00 USD recorded, then a 500 000.00 EUR deposit opened from General. The EUR
+    // (2 500 000 RON = 625 000 USD at the day's rate) comes out of the USD, never added on top: the
+    // USD falls to 375 000 and the whole is still worth the 4 000 000 RON the USD alone was.
+    recordInGeneral($this, $user, $subjectId, $generalId, 100_000_000, $before, 'USD');
+    openDeposit($this, $user, $subjectId, $generalId, 50_000_000, null, 'EUR');
+
+    $this->actingAs($user)->getJson("/api/v1/subjects/{$subjectId}/wallet/overview")->assertOk()
+        ->assertJsonPath('totals.holdings.general.amounts.USD', 37_500_000)
+        ->assertJsonPath('totals.holdings.deposits.amounts.EUR', 50_000_000)
+        ->assertJsonPath('totals.net_worth.amount_minor', 400_000_000);
+});
+
+it('drains every currency pocket, held and out of reach, to fund a deposit larger than any one', function (): void {
+    [$user, $subjectId, $generalId] = startingFromNothing();
+    $today = now('UTC')->toDateString();
+    $before = now('UTC')->subDay()->toDateString();
+    publishBnrRate('USD', $today, '4.0000');
+    publishBnrRate('EUR', $today, '5.0000');
+
+    // 100 000 USD kept and 100 000 USD moved to another bank — 200 000 USD (800 000 RON) in all — then a
+    // 250 000 EUR deposit (1 250 000 RON) opened from it. More than either pocket, and more than both: so
+    // both go to zero and the rest comes from outside the records, the total resting on the deposit.
+    recordInGeneral($this, $user, $subjectId, $generalId, 20_000_000, $before, 'USD');
+    transferOut($this, $user, $subjectId, $generalId, 10_000_000, $before, 'USD');
+    openDeposit($this, $user, $subjectId, $generalId, 25_000_000, null, 'EUR');
+
+    $this->actingAs($user)->getJson("/api/v1/subjects/{$subjectId}/wallet/overview")->assertOk()
+        ->assertJsonPath('totals.holdings.general.amounts.USD', 0)
+        ->assertJsonPath('totals.holdings.internal.amounts.USD', 0)
+        ->assertJsonPath('totals.holdings.deposits.amounts.EUR', 25_000_000)
+        ->assertJsonPath('totals.net_worth.amount_minor', 125_000_000);
+});
+
+it('funds a deposit from a sibling account recorded the same day, whatever order the rows arrive in', function (): void {
+    [$user, $subjectId, $generalId] = startingFromNothing();
+
+    // A second stream account holding 10 000.00 RON, recorded the SAME day the deposit is opened, with
+    // General empty. The funding must come out of the sibling's end-of-day balance — not be left lifted
+    // because that row happened to be read after the funding — so the figure is the same on either
+    // database and run to run.
+    $other = FinancialAccount::create([
+        'tax_subject_id' => $subjectId,
+        'kind' => AccountKind::OTHER,
+        'display_name_ciphertext' => 'Brokerul',
+        'currency_code' => 'RON',
+        'source' => RecordSource::MANUAL,
+    ]);
+    recordInGeneral($this, $user, $subjectId, $other->id, 1_000_000, now('UTC')->toDateString());
+    openDeposit($this, $user, $subjectId, $generalId, 600_000);
+
+    $this->actingAs($user)->getJson("/api/v1/subjects/{$subjectId}/wallet/overview")->assertOk()
+        // 6 000.00 of the sibling's 10 000.00 went into the deposit; 4 000.00 is left.
+        ->assertJsonPath('totals.holdings.other.amounts.RON', 400_000)
+        ->assertJsonPath('totals.holdings.deposits.amounts.RON', 600_000)
+        // Still 10 000.00 in all — the deposit did not conjure 6 000.00 out of nothing.
+        ->assertJsonPath('totals.net_worth.amount_minor', 1_000_000);
 });
