@@ -16,7 +16,6 @@ use Kern\Companies\Models\SourceRun;
 use Kern\Companies\Reference\TabularReader;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
-use Kern\Companies\Sources\DataGov\DatasetRef;
 use Kern\Companies\Sources\DataGov\FetchedResource;
 use Kern\Companies\Sources\DataGov\Freshness;
 use RuntimeException;
@@ -49,14 +48,14 @@ final readonly class ImportCompanyStatus
             $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_stare_firma', $this->onrc->formatPreference)
                 ?? throw new RuntimeException("No ONRC dataset with an OD_STARE_FIRMA file found for '{$this->onrc->datasetQuery}'.");
 
-            [$dataset, $state] = $found;
+            [, $state] = $found;
             $last = $this->ledger->lastSuccessForResource(SourceName::Onrc, $state->resourceId);
 
             if (Freshness::unchanged($state, $last)) {
                 return RunResult::skippedUnchanged($state->resourceId, $state->lastModified);
             }
 
-            $labels = $this->stateLabels($dataset);
+            $labels = $this->stateLabels();
             $fetched = $this->fetch->fetch($state, 'onrc');
 
             try {
@@ -70,16 +69,20 @@ final readonly class ImportCompanyStatus
     }
 
     /**
+     * The firm-state decoder lives in ONRC's companion "Nomenclatoare…" dataset, not beside OD_STARE_FIRMA,
+     * so it is discovered by its own query.
+     *
      * @return array<string, string>  state code → its register word
      */
-    private function stateLabels(DatasetRef $dataset): array
+    private function stateLabels(): array
     {
-        $ref = $dataset->resource('n_stare_firma', $this->onrc->formatPreference);
+        $query = $this->onrc->nomenclatureQuery
+            ?? throw new RuntimeException('COMPANIES_ONRC_NOMENCLATURE_QUERY must be set to decode firm states.');
 
-        if ($ref === null) {
-            throw new RuntimeException('The ONRC dataset carries no N_STARE_FIRMA file to decode firm states.');
-        }
+        $found = $this->ckan->locate($query, 'n_stare_firma', $this->onrc->formatPreference)
+            ?? throw new RuntimeException("No ONRC nomenclature dataset with an N_STARE_FIRMA file found for '{$query}'.");
 
+        [, $ref] = $found;
         $fetched = $this->fetch->fetch($ref, 'onrc');
         $labels = [];
 

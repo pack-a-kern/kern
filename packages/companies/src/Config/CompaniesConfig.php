@@ -92,10 +92,13 @@ final readonly class CompaniesConfig
 
     private static function bulkSource(ConfigRepository $config, string $key, string $var): BulkSourceConfig
     {
+        $nomenclature = $config->get("{$key}.nomenclature_query");
+
         return new BulkSourceConfig(
             datasetQuery: self::string($config, "{$key}.dataset_query", "{$var}_DATASET_QUERY"),
             formatPreference: self::formatList($config, "{$key}.format_preference", "{$var}_FORMAT_PREFERENCE"),
             delimiter: self::delimiter($config, "{$key}.delimiter", "{$var}_DELIMITER"),
+            nomenclatureQuery: is_string($nomenclature) && trim($nomenclature) !== '' ? $nomenclature : null,
         );
     }
 

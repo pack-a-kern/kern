@@ -34,14 +34,23 @@ function onrcFetcher(): HttpFetcher
     return new class () implements HttpFetcher {
         public function get(string $url, array $headers = []): FetchResponse
         {
-            return new FetchResponse(200, json_encode(['result' => ['results' => [[
-                'id' => 'ds-onrc', 'title' => 'Firme înregistrate', 'metadata_modified' => '2026-05-06T00:00:00',
-                'resources' => [
-                    ['id' => 'rf', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/x/resource/rf/download/OD_FIRME.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 10],
-                    ['id' => 'rs', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/x/resource/rs/download/OD_STARE_FIRMA.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 10],
-                    ['id' => 'rn', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/x/resource/rn/download/N_STARE_FIRMA.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 10],
+            // The real structure: the OD_* data and the N_* decoders are in two separate datasets, each
+            // re-issued per snapshot. The status import must reach N_STARE_FIRMA in the nomenclature one.
+            return new FetchResponse(200, json_encode(['result' => ['results' => [
+                [
+                    'id' => 'ds-firme', 'title' => 'Firme înregistrate la Registrul Comerțului', 'metadata_modified' => '2026-05-06T00:00:00',
+                    'resources' => [
+                        ['id' => 'rf', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/firme/resource/rf/download/OD_FIRME.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 10],
+                        ['id' => 'rs', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/firme/resource/rs/download/OD_STARE_FIRMA.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 10],
+                    ],
                 ],
-            ]]]], JSON_THROW_ON_ERROR));
+                [
+                    'id' => 'ds-nom', 'title' => 'Nomenclatoare utilizate în decodificarea stării firmei', 'metadata_modified' => '2026-05-06T00:00:00',
+                    'resources' => [
+                        ['id' => 'rn', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/nom/resource/rn/download/N_STARE_FIRMA.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 10],
+                    ],
+                ],
+            ]]], JSON_THROW_ON_ERROR));
         }
 
         public function post(string $url, string $body, array $headers = []): FetchResponse

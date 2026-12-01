@@ -44,8 +44,11 @@ final readonly class ImportCaenCodes
     public function import(): SourceRun
     {
         return $this->ledger->capture(SourceName::Caen, function (): RunResult {
-            $found = $this->ckan->locate($this->onrc->datasetQuery, 'n_caen', $this->onrc->formatPreference)
-                ?? throw new RuntimeException("No ONRC dataset with an N_CAEN file found for '{$this->onrc->datasetQuery}'.");
+            $query = $this->onrc->nomenclatureQuery
+                ?? throw new RuntimeException('COMPANIES_ONRC_NOMENCLATURE_QUERY must be set to find the CAEN nomenclature.');
+
+            $found = $this->ckan->locate($query, 'n_caen', $this->onrc->formatPreference)
+                ?? throw new RuntimeException("No ONRC nomenclature dataset with an N_CAEN file found for '{$query}'.");
 
             [$dataset, $caen] = $found;
             $last = $this->ledger->lastSuccessForResource(SourceName::Caen, $caen->resourceId);

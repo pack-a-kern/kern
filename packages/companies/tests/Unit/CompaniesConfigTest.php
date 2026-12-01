@@ -32,7 +32,7 @@ function companiesConfig(array $overrides = []): Repository
             'schedule' => ['enabled' => true, 'time' => '05:30', 'sources' => 'elicitatie'],
             'reference' => ['load_chunk' => 1000],
             'datagov' => ['ckan_base_url' => 'https://data.gov.ro', 'search_rows' => 20, 'write_chunk' => 1000],
-            'onrc' => ['dataset_query' => 'Firme', 'format_preference' => 'csv', 'delimiter' => '^'],
+            'onrc' => ['dataset_query' => 'Firme', 'nomenclature_query' => 'Nomenclatoare', 'format_preference' => 'csv', 'delimiter' => '^'],
             'siruta' => ['dataset_query' => 'SIRUTA', 'format_preference' => 'csv,xlsx', 'delimiter' => ';'],
             'mfinante' => ['dataset_query' => 'Situațiile financiare', 'format_preference' => 'txt', 'delimiter' => ','],
             'endpoints' => ['enabled' => true, 'prefix' => 'api', 'middleware' => 'auth:sanctum | throttle:60,1'],
@@ -99,6 +99,8 @@ it('reads a bulk source recipe, its format preference in order', function (): vo
     $config = CompaniesConfig::read(companiesConfig());
 
     expect($config->onrc->datasetQuery)->toBe('Firme')
+        ->and($config->onrc->nomenclatureQuery)->toBe('Nomenclatoare')
+        ->and($config->siruta->nomenclatureQuery)->toBeNull()
         ->and($config->onrc->delimiter)->toBe('^')
         ->and($config->siruta->formatPreference)->toBe(['csv', 'xlsx'])
         ->and($config->dataGov->ckanBaseUrl)->toBe('https://data.gov.ro');

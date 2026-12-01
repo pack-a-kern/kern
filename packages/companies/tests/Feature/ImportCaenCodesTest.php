@@ -17,11 +17,12 @@ function fakeOnrcCaen(): HttpFetcher
     return new class () implements HttpFetcher {
         public function get(string $url, array $headers = []): FetchResponse
         {
+            // N_CAEN and N_VERSIUNE_CAEN live together in the companion "Nomenclatoare…" dataset.
             return new FetchResponse(200, json_encode(['result' => ['results' => [[
-                'id' => 'ds-onrc', 'title' => 'Firme înregistrate', 'metadata_modified' => '2026-05-06T00:00:00',
+                'id' => 'ds-nom', 'title' => 'Nomenclatoare utilizate în decodificarea stării firmei', 'metadata_modified' => '2026-05-06T00:00:00',
                 'resources' => [
-                    ['id' => 'rc', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/ds-onrc/resource/rc/download/N_CAEN.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 400],
-                    ['id' => 'rv', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/ds-onrc/resource/rv/download/N_VERSIUNE_CAEN.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 200],
+                    ['id' => 'rc', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/ds-nom/resource/rc/download/N_CAEN.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 400],
+                    ['id' => 'rv', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/ds-nom/resource/rv/download/N_VERSIUNE_CAEN.csv', 'last_modified' => '2026-05-06T00:00:00', 'size' => 200],
                 ],
             ]]]], JSON_THROW_ON_ERROR));
         }

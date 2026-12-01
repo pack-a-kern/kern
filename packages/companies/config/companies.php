@@ -60,8 +60,10 @@ return [
         'write_chunk' => env('COMPANIES_DATAGOV_WRITE_CHUNK'),
     ],
 
+    // ONRC decoders (N_*) live in a companion "Nomenclatoare…" dataset, discovered separately from OD_*.
     'onrc' => [
         'dataset_query' => env('COMPANIES_ONRC_DATASET_QUERY'),
+        'nomenclature_query' => env('COMPANIES_ONRC_NOMENCLATURE_QUERY'),
         'format_preference' => env('COMPANIES_ONRC_FORMAT_PREFERENCE'),
         'delimiter' => env('COMPANIES_ONRC_DELIMITER'),
     ],

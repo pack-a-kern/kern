@@ -59,6 +59,7 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.datagov.search_rows', 20);
         $app['config']->set('companies.datagov.write_chunk', 1000);
         $app['config']->set('companies.onrc.dataset_query', 'Firme înregistrate la Registrul Comerțului');
+        $app['config']->set('companies.onrc.nomenclature_query', 'Nomenclatoare utilizate în decodificarea stării firmei');
         $app['config']->set('companies.onrc.format_preference', 'csv');
         $app['config']->set('companies.onrc.delimiter', '^');
         $app['config']->set('companies.siruta.dataset_query', 'SIRUTA');

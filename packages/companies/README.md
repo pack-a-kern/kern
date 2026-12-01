@@ -89,7 +89,8 @@ All configuration is environment-only; see `.env.example` for the annotated list
   the rows-per-upsert batch every bulk import writes.
 - `COMPANIES_ONRC_*`, `COMPANIES_SIRUTA_*`, `COMPANIES_MFINANTE_*` — each a *discovery recipe*: the CKAN
   search that finds the dataset, the formats to read it from in order of preference (only streamable ones —
-  never the legacy binary `.xls`), and the delimiter its text file uses. No URL or resource id is pinned;
+  never the legacy binary `.xls`), and the delimiter its text file uses. ONRC also has a second search,
+  `COMPANIES_ONRC_NOMENCLATURE_QUERY`, for its companion decoder dataset. No URL or resource id is pinned;
   the publisher re-issues the file on every update, so the search resolves the current one at run time.
 - `COMPANIES_ELICITATIE_*`, `COMPANIES_ANAF_*`, `COMPANIES_PORTAL_*` — the procurement API, the ANAF v9 VAT
   service, and the courts' portal.
@@ -110,6 +111,25 @@ Discovery resolves by the *file*, not by search rank: a query like `SIRUTA` matc
 import walks them newest-first and takes the first that actually carries the expected file — never a newer,
 unrelated dataset that merely mentions the word. The financial statements, published one dataset per year,
 are chosen by the latest *year* rather than the most recently edited dataset.
+
+**Exactly which files are read, and from where.** ONRC spans two companion datasets, re-issued per
+snapshot: the *"Firme…"* dataset holds the data, the *"Nomenclatoare…"* dataset holds the decoders — so
+each has its own discovery query, and a decoder is never read from a stale bundle. Every file:
+
+| File | Dataset | Delimiter | Into | Read by |
+|---|---|---|---|---|
+| `OD_FIRME` (~650 MB) | Firme | `^` | `ext_companies` (identity, address) | `companies:import-onrc` |
+| `OD_STARE_FIRMA` (~90 MB) | Firme | `^` | `ext_companies.status` | `companies:import-onrc` |
+| `N_STARE_FIRMA` | Nomenclatoare | `^` | decodes the state code → word | `companies:import-onrc` |
+| `OD_CAEN_AUTORIZAT` (~440 MB) | Firme | `^` | `ext_company_caen` (authorised activities) | `companies:import-authorized-caen` |
+| `N_CAEN` | Nomenclatoare | `^` | `ext_caen_codes` (nomenclature, both revisions) | `companies:import-caen` |
+| `N_VERSIUNE_CAEN` | Nomenclatoare | `^` | decodes the CAEN edition → revision | `companies:import-caen` |
+| `siruta_s…csv` | SIRUTA | `;` | `ext_siruta` (territory) | `companies:import-siruta` |
+| `WEB_UU_AN{year}.txt` (~80 MB) | Situații financiare {year} | `,` | `ext_company_financials` (bilanț) | `companies:import-financials` |
+
+Files in the Firme dataset we deliberately **don't** read: `OD_REPREZENTANTI_LEGALI`, `OD_REPREZENTANTI_IF`
+(administrators and other natural persons — the GDPR line, no people in the record) and
+`OD_SUCURSALE_ALTE_STATE_MEMBRE` (foreign branches, out of scope).
 
 **The financial-statements dataset holds many files** — the Ministry splits each year by kind of entity:
 `WEB_UU_AN{year}` is ordinary companies (SRL/SA, the one this package reads), `WEB_ONG` non-profits,

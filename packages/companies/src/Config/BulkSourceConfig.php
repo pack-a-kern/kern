@@ -10,6 +10,11 @@ namespace Kern\Companies\Config;
  * an unstreamable format is simply never chosen), and the delimiter its CSV uses. Nothing here names a URL
  * or a resource id — those change each time the publisher re-issues the file; the search resolves the
  * current one at run time. Values from the environment, validated once by {@see CompaniesConfig}.
+ *
+ * `nomenclatureQuery` is for a source whose decoder files live in a *companion* dataset rather than beside
+ * the data: ONRC publishes the `OD_*` data in the "Firme înregistrate…" dataset and the `N_*` decoders in a
+ * separate "Nomenclatoare…" dataset, each re-issued per snapshot, so the decoders are discovered by their
+ * own search. It is null for a source whose files are all in one dataset.
  */
 final readonly class BulkSourceConfig
 {
@@ -20,6 +25,7 @@ final readonly class BulkSourceConfig
         public string $datasetQuery,
         public array $formatPreference,
         public string $delimiter,
+        public ?string $nomenclatureQuery = null,
     ) {
     }
 }
