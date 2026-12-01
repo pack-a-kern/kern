@@ -21,4 +21,11 @@ return [
         'prefix' => env('COMPANIES_STORAGE_PREFIX'),
     ],
 
+    'elicitatie' => [
+        'base_url' => env('COMPANIES_ELICITATIE_BASE_URL'),
+        'historic_base_url' => env('COMPANIES_ELICITATIE_HISTORIC_BASE_URL'),
+        'page_size' => env('COMPANIES_ELICITATIE_PAGE_SIZE'),
+        'write_chunk' => env('COMPANIES_ELICITATIE_WRITE_CHUNK'),
+    ],
+
 ];

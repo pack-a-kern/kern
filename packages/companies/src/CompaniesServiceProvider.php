@@ -10,6 +10,8 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
 use Kern\Companies\Config\CompaniesConfig;
+use Kern\Companies\Config\ELicitatieConfig;
+use Kern\Companies\Console\IngestProcurementCommand;
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Contracts\ObjectStore;
 use Kern\Companies\Http\AllowlistedHttpFetcher;
@@ -47,10 +49,17 @@ final class CompaniesServiceProvider extends ServiceProvider
 
             return new DiskObjectStore($app->make(FilesystemFactory::class), $storage->disk, $storage->prefix);
         });
+
+        // A source adapter is handed only the section of configuration it needs, not the whole object.
+        $this->app->singleton(ELicitatieConfig::class, static fn (Application $app): ELicitatieConfig => $app->make(CompaniesConfig::class)->elicitatie);
     }
 
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([IngestProcurementCommand::class]);
+        }
     }
 }

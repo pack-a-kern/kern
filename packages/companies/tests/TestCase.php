@@ -40,5 +40,9 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.http.allowed_hosts', 'example.test,e-licitatie.ro');
         $app['config']->set('companies.storage.disk', 'companies-test');
         $app['config']->set('companies.storage.prefix', 'companies');
+        $app['config']->set('companies.elicitatie.base_url', 'http://e-licitatie.ro');
+        $app['config']->set('companies.elicitatie.historic_base_url', 'http://istoric.e-licitatie.ro');
+        $app['config']->set('companies.elicitatie.page_size', 2000);
+        $app['config']->set('companies.elicitatie.write_chunk', 500);
     }
 }

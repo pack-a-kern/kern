@@ -20,6 +20,7 @@ final readonly class CompaniesConfig
     public function __construct(
         public HttpConfig $http,
         public StorageConfig $storage,
+        public ELicitatieConfig $elicitatie,
     ) {}
 
     public static function read(ConfigRepository $config): self
@@ -34,6 +35,12 @@ final readonly class CompaniesConfig
                 disk: self::string($config, 'companies.storage.disk', 'COMPANIES_STORAGE_DISK'),
                 prefix: self::string($config, 'companies.storage.prefix', 'COMPANIES_STORAGE_PREFIX'),
             ),
+            new ELicitatieConfig(
+                baseUrl: self::url($config, 'companies.elicitatie.base_url', 'COMPANIES_ELICITATIE_BASE_URL'),
+                historicBaseUrl: self::url($config, 'companies.elicitatie.historic_base_url', 'COMPANIES_ELICITATIE_HISTORIC_BASE_URL'),
+                pageSize: self::intInRange($config, 'companies.elicitatie.page_size', 'COMPANIES_ELICITATIE_PAGE_SIZE', 1, 2000),
+                writeChunk: self::intInRange($config, 'companies.elicitatie.write_chunk', 'COMPANIES_ELICITATIE_WRITE_CHUNK', 1, 5000),
+            ),
         );
     }
 
@@ -43,6 +50,17 @@ final readonly class CompaniesConfig
 
         if (! is_string($value) || trim($value) === '') {
             throw new InvalidArgumentException("{$var} must be a non-empty string.");
+        }
+
+        return $value;
+    }
+
+    private static function url(ConfigRepository $config, string $key, string $var): string
+    {
+        $value = self::string($config, $key, $var);
+
+        if (! is_string(parse_url($value, PHP_URL_HOST))) {
+            throw new InvalidArgumentException("{$var} must be a URL with a host.");
         }
 
         return $value;
