@@ -26,9 +26,9 @@ use RuntimeException;
  * ~15 million rows), so it streams and batches like the rest and never loads whole.
  *
  * It keys by registration number (`reg_com`), not CUI: resolving every row to a CUI would mean the whole
- * register in memory or a lookup per row, and `ext_companies` already joins on `reg_com`. ONRC's own version
- * marker is kept verbatim as `caen_version`; the revision a code belongs to is the CAEN nomenclature's to
- * tell, not this file's.
+ * register in memory or a lookup per row, and `ext_companies` already joins on `reg_com`. `VER_CAEN_AUTORIZAT`
+ * is the CAEN edition code (`N_VERSIUNE_CAEN`: "2" = Rev.2, "3" = Rev.3), kept verbatim as `caen_version`;
+ * a Rev.2/Rev.3 query maps onto it rather than this import flattening the editions on the way in.
  */
 final readonly class ImportAuthorizedCaen
 {

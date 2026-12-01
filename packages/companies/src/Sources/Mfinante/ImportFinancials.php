@@ -42,13 +42,19 @@ final readonly class ImportFinancials
     ) {
     }
 
-    public function import(): SourceRun
+    /**
+     * Import a financial year. With no year the latest published one is taken; pass a year to backfill it —
+     * each year is its own dataset, and the years accumulate (the write keys by company and year).
+     */
+    public function import(?int $forYear = null): SourceRun
     {
-        return $this->ledger->capture(SourceName::MinisterulFinantelor, function (): RunResult {
-            // Each year is its own dataset; choose the latest financial *year*, not the most recently
-            // edited dataset (a prior year "actualizat" today would otherwise win over the new year).
-            $chosen = $this->latestYear()
-                ?? throw new RuntimeException("No financial-statements dataset with a WEB_UU_AN file found for '{$this->mfinante->datasetQuery}'.");
+        return $this->ledger->capture(SourceName::MinisterulFinantelor, function () use ($forYear): RunResult {
+            // Each year is its own dataset; with no year chosen, take the latest financial *year*, not the
+            // most recently edited dataset (a prior year "actualizat" today would otherwise win over it).
+            $chosen = $this->choose($forYear)
+                ?? throw new RuntimeException($forYear === null
+                    ? "No financial-statements dataset with a WEB_UU_AN file found for '{$this->mfinante->datasetQuery}'."
+                    : "No financial-statements dataset for {$forYear} with a WEB_UU_AN file.");
 
             [$file, $year] = $chosen;
             $last = $this->ledger->lastSuccessForResource(SourceName::MinisterulFinantelor, $file->resourceId);
@@ -132,11 +138,12 @@ final readonly class ImportFinancials
     }
 
     /**
-     * The WEB_UU_AN file of the latest financial year on offer, with that year.
+     * The WEB_UU_AN file to import, with its year: the one for `$forYear`, or — when that is null — the one
+     * for the latest year on offer.
      *
      * @return array{0: ResourceRef, 1: int}|null
      */
-    private function latestYear(): ?array
+    private function choose(?int $forYear): ?array
     {
         $file = null;
         $year = -1;
@@ -150,7 +157,19 @@ final readonly class ImportFinancials
 
             $found = self::yearOf($dataset->title) ?? self::yearOf($resource->fileName);
 
-            if ($found !== null && $found > $year) {
+            if ($found === null) {
+                continue;
+            }
+
+            if ($forYear !== null) {
+                if ($found === $forYear) {
+                    return [$resource, $found];
+                }
+
+                continue;
+            }
+
+            if ($found > $year) {
                 $year = $found;
                 $file = $resource;
             }

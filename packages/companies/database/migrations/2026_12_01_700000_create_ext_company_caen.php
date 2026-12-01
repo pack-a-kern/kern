@@ -14,9 +14,10 @@ use Illuminate\Support\Facades\Schema;
  *
  * The source keys by registration number, so this does too (`reg_com`) and joins to the company by it — the
  * alternative, resolving ~15 million rows to a CUI at import time, would need either a per-row lookup or the
- * whole register in memory. `caen_version` is ONRC's own `VER_CAEN_AUTORIZAT` marker, kept verbatim rather
- * than guessed into a revision; the authoritative Rev.2/Rev.3 split lives in `ext_caen_codes` and is reached
- * by joining on the code.
+ * whole register in memory. `caen_version` is ONRC's `VER_CAEN_AUTORIZAT`, which is the CAEN edition code
+ * from `N_VERSIUNE_CAEN` ("2" = Versiunea 2008 = Rev.2, "3" = Versiunea 2025 = Rev.3; "0"/"1" are the pre-
+ * Rev.2 1998/2003 editions). It is kept verbatim — lossless, so the old editions survive too — and a Rev.2/
+ * Rev.3 query maps onto it ({@see \Kern\Companies\Enums\CaenRevision::datagovVersion()}).
  */
 return new class () extends Migration {
     public function up(): void

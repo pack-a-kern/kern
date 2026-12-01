@@ -111,6 +111,24 @@ import walks them newest-first and takes the first that actually carries the exp
 unrelated dataset that merely mentions the word. The financial statements, published one dataset per year,
 are chosen by the latest *year* rather than the most recently edited dataset.
 
+**The financial-statements dataset holds many files** — the Ministry splits each year by kind of entity:
+`WEB_UU_AN{year}` is ordinary companies (SRL/SA, the one this package reads), `WEB_ONG` non-profits,
+`WEBASIG` insurers, `WEB_IFN`/`WEB_INSTIT_DE_CREDIT` lenders, and so on. Each kind ships as a tiny `.csv`
+(a data dictionary naming the `I1…I20` indicators) and a large `.txt` (the data). The import takes the
+`WEB_UU_AN` **`.txt`** by name and reads the year from the dataset title, so a dataset re-issued or
+re-split does not move it off the right file.
+
+**Importing history.** Each financial year is its own dataset, and the years accumulate (the write keys by
+company *and* year), so a past year is backfilled by naming it:
+
+```bash
+php artisan companies:import-financials --year=2022    # omit --year for the latest
+```
+
+ONRC is different: its open dataset is a single *current snapshot* of the register ("…până la data de X"),
+re-issued whole, not a per-period archive — so the package keeps the latest state rather than accumulating
+ONRC history. Procurement, which *is* published as history, backfills by range (`--from/--to/--historic`).
+
 ```bash
 php artisan companies:import-onrc            # company base record + standing (OD_FIRME, OD_STARE_FIRMA)
 php artisan companies:import-onrc --only=firme
@@ -215,7 +233,9 @@ lane is green and the Postgres-specific behaviour is covered by the embedded sui
   and every *authorised* activity (`ext_company_caen`, from ONRC `OD_CAEN_AUTORIZAT`). The authorised set is
   the heavy one — ~440 MB, ~15 million rows — so it is its own source (`companies:import-authorized-caen`,
   and a scheduled runner): a real weight on the database, carried because the record is meant to be complete.
-  ONRC's own `VER_CAEN_AUTORIZAT` marker is stored verbatim as `caen_version`; the authoritative Rev.2/Rev.3
-  split lives in `ext_caen_codes` and is reached by joining on the code.
+  ONRC's `VER_CAEN_AUTORIZAT` is the CAEN *edition* code from `N_VERSIUNE_CAEN` (verified against the data:
+  "2" = Versiunea 2008 = Rev.2, "3" = Versiunea 2025 = Rev.3; "0"/"1" are the pre-Rev.2 1998/2003 editions).
+  It is stored verbatim as `caen_version` — lossless — and a Rev.2/Rev.3 filter maps onto it, so
+  `byCaen('6820', 'rev3')` narrows the authorised set to Rev.3 too.
 - The Monitorul Oficial Partea IV feed is deferred — it is behind a JS-solved anti-bot challenge, and the
   free sources above cover the record without it.

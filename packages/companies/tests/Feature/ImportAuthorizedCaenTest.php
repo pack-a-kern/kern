@@ -16,8 +16,9 @@ function authorizedCaenCsv(): string
     // The real OD_CAEN_AUTORIZAT shape: caret-delimited, BOM, CRLF.
     $header = "\u{FEFF}COD_INMATRICULARE^COD_CAEN_AUTORIZAT^VER_CAEN_AUTORIZAT";
     $rows = [
-        'J40/15218/2020^4110^2',   // principal and authorised
-        'J40/15218/2020^6820^2',   // authorised only (not the principal CAEN)
+        'J40/15218/2020^4110^2',   // principal and authorised (Rev.2 = edition 2)
+        'J40/15218/2020^6820^2',   // authorised only, Rev.2
+        'J40/15218/2020^4120^3',   // authorised only, Rev.3 (edition 3)
         'J40/15218/2020^^2',       // no code — skipped
         'J12/99/2001^4711^1',      // a company not in ext_companies — kept by reg_com regardless
     ];
@@ -64,10 +65,10 @@ it('loads every authorised activity, and finds companies by one that is not thei
 
     $run = app(ImportAuthorizedCaen::class)->import();
 
-    expect($run->rows_written)->toBe(3)                       // the empty-code row is skipped
-        ->and(CompanyCaen::query()->count())->toBe(3);
+    expect($run->rows_written)->toBe(4)                       // the empty-code row is skipped
+        ->and(CompanyCaen::query()->count())->toBe(4);
 
-    // The caret delimiter and version marker landed verbatim.
+    // The caret delimiter and edition code landed verbatim.
     $one = CompanyCaen::query()->where('reg_com', 'J40/15218/2020')->where('caen_code', '6820')->sole();
     expect($one->caen_version)->toBe('2');
 
@@ -78,7 +79,13 @@ it('loads every authorised activity, and finds companies by one that is not thei
         ->and($search->byCaen('6820', includeAuthorized: false))->toHaveCount(0)
         ->and($search->byCaen('4110')->pluck('cui')->all())->toBe(['43314643']);
 
+    // The edition code maps to the revision: 6820 is authorised under Rev.2, 4120 under Rev.3.
+    expect($search->byCaen('6820', 'rev2')->pluck('cui')->all())->toBe(['43314643'])
+        ->and($search->byCaen('6820', 'rev3'))->toHaveCount(0)
+        ->and($search->byCaen('4120', 'rev3')->pluck('cui')->all())->toBe(['43314643'])
+        ->and($search->byCaen('4120', 'rev2'))->toHaveCount(0);
+
     // The profile lists all authorised activities.
     $profile = app(CompanyProfile::class)->forCui('43314643');
-    expect($profile->authorizedCaen)->toBe(['4110', '6820']);
+    expect($profile->authorizedCaen)->toBe(['4110', '4120', '6820']);
 });

@@ -14,4 +14,17 @@ enum CaenRevision: string
 {
     case Rev2 = 'rev2';
     case Rev3 = 'rev3';
+
+    /**
+     * The edition code this revision is in ONRC's nomenclature (`N_VERSIUNE_CAEN.COD`, which ONRC's
+     * `OD_CAEN_AUTORIZAT` file writes as `VER_CAEN_AUTORIZAT`): "2" = Versiunea 2008 (Rev.2), "3" = Versiunea
+     * 2025 (Rev.3). The older editions "0" (1998) and "1" (2003) are pre-Rev.2 and outside the record.
+     */
+    public function datagovVersion(): string
+    {
+        return match ($this) {
+            self::Rev2 => '2',
+            self::Rev3 => '3',
+        };
+    }
 }

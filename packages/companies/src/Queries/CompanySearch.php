@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Kern\Companies\Config\SearchConfig;
+use Kern\Companies\Enums\CaenRevision;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyCaen;
 use Kern\Companies\Support\FiscalCode;
@@ -36,7 +37,8 @@ final readonly class CompanySearch
      * this matches a company's principal activity (`caen_code`) *or* any activity it is authorised for
      * (`ext_company_caen`, joined by `reg_com`); pass `$includeAuthorized = false` to match the principal
      * one only. The revision narrows the principal match, which the record keeps per revision; the
-     * authorised set carries ONRC's opaque version, not the Rev.2/Rev.3 split, so revision does not narrow it.
+     * authorised set carries the edition as ONRC's `VER_CAEN_AUTORIZAT` code, so a revision narrows it there
+     * too (Rev.2 = edition "2", Rev.3 = edition "3").
      *
      * @return Collection<int, Company>
      */
@@ -60,7 +62,14 @@ final readonly class CompanySearch
             });
 
             if ($includeAuthorized) {
-                $outer->orWhereIn('reg_com', CompanyCaen::query()->where('caen_code', $code)->select('reg_com'));
+                $authorized = CompanyCaen::query()->where('caen_code', $code);
+
+                $version = $revision === null ? null : CaenRevision::tryFrom($revision)?->datagovVersion();
+                if ($version !== null) {
+                    $authorized->where('caen_version', $version);
+                }
+
+                $outer->orWhereIn('reg_com', $authorized->select('reg_com'));
             }
         });
 
