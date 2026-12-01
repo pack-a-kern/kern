@@ -12,6 +12,7 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\CompaniesConfig;
+use Kern\Companies\Config\DataGovConfig;
 use Kern\Companies\Config\ELicitatieConfig;
 use Kern\Companies\Config\PortalConfig;
 use Kern\Companies\Config\ReferenceConfig;
@@ -71,6 +72,7 @@ final class CompaniesServiceProvider extends ServiceProvider
         $this->app->singleton(SearchConfig::class, static fn (Application $app): SearchConfig => $app->make(CompaniesConfig::class)->search);
         $this->app->singleton(ScheduleConfig::class, static fn (Application $app): ScheduleConfig => $app->make(CompaniesConfig::class)->schedule);
         $this->app->singleton(ReferenceConfig::class, static fn (Application $app): ReferenceConfig => $app->make(CompaniesConfig::class)->reference);
+        $this->app->singleton(DataGovConfig::class, static fn (Application $app): DataGovConfig => $app->make(CompaniesConfig::class)->dataGov);
 
         // The scheduled sources, gathered under one tag; the watcher runs the set the configuration enables.
         // A new bulk source joins by being added here, with no change to the watcher.

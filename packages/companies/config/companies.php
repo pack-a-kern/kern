@@ -54,4 +54,34 @@ return [
         'load_chunk' => env('COMPANIES_REFERENCE_LOAD_CHUNK'),
     ],
 
+    'datagov' => [
+        'ckan_base_url' => env('COMPANIES_DATAGOV_CKAN_BASE_URL'),
+        'search_rows' => env('COMPANIES_DATAGOV_SEARCH_ROWS'),
+        'write_chunk' => env('COMPANIES_DATAGOV_WRITE_CHUNK'),
+    ],
+
+    'onrc' => [
+        'dataset_query' => env('COMPANIES_ONRC_DATASET_QUERY'),
+        'format_preference' => env('COMPANIES_ONRC_FORMAT_PREFERENCE'),
+        'delimiter' => env('COMPANIES_ONRC_DELIMITER'),
+    ],
+
+    'siruta' => [
+        'dataset_query' => env('COMPANIES_SIRUTA_DATASET_QUERY'),
+        'format_preference' => env('COMPANIES_SIRUTA_FORMAT_PREFERENCE'),
+        'delimiter' => env('COMPANIES_SIRUTA_DELIMITER'),
+    ],
+
+    'caen' => [
+        'dataset_query' => env('COMPANIES_CAEN_DATASET_QUERY'),
+        'format_preference' => env('COMPANIES_CAEN_FORMAT_PREFERENCE'),
+        'delimiter' => env('COMPANIES_CAEN_DELIMITER'),
+    ],
+
+    'caen_map' => [
+        'dataset_query' => env('COMPANIES_CAEN_MAP_DATASET_QUERY'),
+        'format_preference' => env('COMPANIES_CAEN_MAP_FORMAT_PREFERENCE'),
+        'delimiter' => env('COMPANIES_CAEN_MAP_DELIMITER'),
+    ],
+
 ];

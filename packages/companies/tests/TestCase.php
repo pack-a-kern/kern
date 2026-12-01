@@ -37,7 +37,7 @@ abstract class TestCase extends Testbench
         // stack's environment. A test of a missing or wrong value changes a single key of it.
         $app['config']->set('companies.http.user_agent', 'TaxOS-Companies-Test/1.0');
         $app['config']->set('companies.http.timeout_seconds', 30);
-        $app['config']->set('companies.http.allowed_hosts', 'example.test,e-licitatie.ro');
+        $app['config']->set('companies.http.allowed_hosts', 'example.test,e-licitatie.ro,data.gov.ro');
         $app['config']->set('companies.storage.disk', 'companies-test');
         $app['config']->set('companies.storage.prefix', 'companies');
         $app['config']->set('companies.elicitatie.base_url', 'http://e-licitatie.ro');
@@ -55,5 +55,20 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.schedule.time', '05:30');
         $app['config']->set('companies.schedule.sources', 'elicitatie');
         $app['config']->set('companies.reference.load_chunk', 1000);
+        $app['config']->set('companies.datagov.ckan_base_url', 'https://data.gov.ro');
+        $app['config']->set('companies.datagov.search_rows', 20);
+        $app['config']->set('companies.datagov.write_chunk', 1000);
+        $app['config']->set('companies.onrc.dataset_query', 'Firme înregistrate la Registrul Comerțului');
+        $app['config']->set('companies.onrc.format_preference', 'csv');
+        $app['config']->set('companies.onrc.delimiter', '^');
+        $app['config']->set('companies.siruta.dataset_query', 'SIRUTA');
+        $app['config']->set('companies.siruta.format_preference', 'csv');
+        $app['config']->set('companies.siruta.delimiter', ';');
+        $app['config']->set('companies.caen.dataset_query', 'CAEN Clase');
+        $app['config']->set('companies.caen.format_preference', 'csv');
+        $app['config']->set('companies.caen.delimiter', ',');
+        $app['config']->set('companies.caen_map.dataset_query', 'corespondența CAEN');
+        $app['config']->set('companies.caen_map.format_preference', 'csv');
+        $app['config']->set('companies.caen_map.delimiter', ',');
     }
 }

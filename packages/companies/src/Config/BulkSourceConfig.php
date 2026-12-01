@@ -1,0 +1,25 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kern\Companies\Config;
+
+/**
+ * The discovery recipe for one bulk open-data source: the CKAN search that finds its dataset, the formats
+ * it may be read from in order of preference (so a CSV is taken over an XLSX when both are published, and
+ * an unstreamable format is simply never chosen), and the delimiter its CSV uses. Nothing here names a URL
+ * or a resource id — those change each time the publisher re-issues the file; the search resolves the
+ * current one at run time. Values from the environment, validated once by {@see CompaniesConfig}.
+ */
+final readonly class BulkSourceConfig
+{
+    /**
+     * @param  list<string>  $formatPreference
+     */
+    public function __construct(
+        public string $datasetQuery,
+        public array $formatPreference,
+        public string $delimiter,
+    ) {
+    }
+}

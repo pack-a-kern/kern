@@ -17,4 +17,7 @@ enum SourceName: string
     case ELicitatie = 'elicitatie';
     case Bpi = 'bpi';
     case Portal = 'portal';
+    case Siruta = 'siruta';
+    case Caen = 'caen';
+    case CaenCorrespondence = 'caen_map';
 }

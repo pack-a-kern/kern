@@ -27,6 +27,11 @@ final readonly class CompaniesConfig
         public SearchConfig $search,
         public ScheduleConfig $schedule,
         public ReferenceConfig $reference,
+        public DataGovConfig $dataGov,
+        public BulkSourceConfig $onrc,
+        public BulkSourceConfig $siruta,
+        public BulkSourceConfig $caen,
+        public BulkSourceConfig $caenMap,
     ) {
     }
 
@@ -69,6 +74,24 @@ final readonly class CompaniesConfig
             new ReferenceConfig(
                 loadChunk: self::intInRange($config, 'companies.reference.load_chunk', 'COMPANIES_REFERENCE_LOAD_CHUNK', 1, 10000),
             ),
+            new DataGovConfig(
+                ckanBaseUrl: self::url($config, 'companies.datagov.ckan_base_url', 'COMPANIES_DATAGOV_CKAN_BASE_URL'),
+                searchRows: self::intInRange($config, 'companies.datagov.search_rows', 'COMPANIES_DATAGOV_SEARCH_ROWS', 1, 100),
+                writeChunk: self::intInRange($config, 'companies.datagov.write_chunk', 'COMPANIES_DATAGOV_WRITE_CHUNK', 1, 10000),
+            ),
+            self::bulkSource($config, 'companies.onrc', 'COMPANIES_ONRC'),
+            self::bulkSource($config, 'companies.siruta', 'COMPANIES_SIRUTA'),
+            self::bulkSource($config, 'companies.caen', 'COMPANIES_CAEN'),
+            self::bulkSource($config, 'companies.caen_map', 'COMPANIES_CAEN_MAP'),
+        );
+    }
+
+    private static function bulkSource(ConfigRepository $config, string $key, string $var): BulkSourceConfig
+    {
+        return new BulkSourceConfig(
+            datasetQuery: self::string($config, "{$key}.dataset_query", "{$var}_DATASET_QUERY"),
+            formatPreference: self::formatList($config, "{$key}.format_preference", "{$var}_FORMAT_PREFERENCE"),
+            delimiter: self::delimiter($config, "{$key}.delimiter", "{$var}_DELIMITER"),
         );
     }
 
@@ -197,5 +220,49 @@ final readonly class CompaniesConfig
         }
 
         return $hosts;
+    }
+
+    /**
+     * A comma-separated list of file formats to prefer, in order. Only the streamable formats are allowed —
+     * a preference can never name the legacy binary `.xls`, so a run can never be led into loading one whole.
+     *
+     * @return list<string>
+     */
+    private static function formatList(ConfigRepository $config, string $key, string $var): array
+    {
+        $allowed = ['csv', 'xlsx', 'ods'];
+        $raw = self::string($config, $key, $var);
+
+        $formats = [];
+        foreach (explode(',', $raw) as $token) {
+            $token = strtolower(trim($token));
+
+            if ($token === '') {
+                continue;
+            }
+
+            if (! in_array($token, $allowed, true)) {
+                throw new InvalidArgumentException("{$var} may only list " . implode(', ', $allowed) . "; got '{$token}'.");
+            }
+
+            $formats[$token] = $token;
+        }
+
+        if ($formats === []) {
+            throw new InvalidArgumentException("{$var} must name at least one format.");
+        }
+
+        return array_values($formats);
+    }
+
+    private static function delimiter(ConfigRepository $config, string $key, string $var): string
+    {
+        $value = self::string($config, $key, $var);
+
+        if (strlen($value) !== 1) {
+            throw new InvalidArgumentException("{$var} must be a single-character delimiter.");
+        }
+
+        return $value;
     }
 }
