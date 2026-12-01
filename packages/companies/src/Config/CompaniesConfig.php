@@ -26,6 +26,7 @@ final readonly class CompaniesConfig
         public PortalConfig $portal,
         public SearchConfig $search,
         public ScheduleConfig $schedule,
+        public ReferenceConfig $reference,
     ) {}
 
     public static function read(ConfigRepository $config): self
@@ -63,6 +64,9 @@ final readonly class CompaniesConfig
                 enabled: self::bool($config, 'companies.schedule.enabled', 'COMPANIES_SCHEDULE_ENABLED'),
                 time: self::time($config, 'companies.schedule.time', 'COMPANIES_SCHEDULE_TIME'),
                 sources: self::sourceList($config, 'companies.schedule.sources', 'COMPANIES_SCHEDULE_SOURCES'),
+            ),
+            new ReferenceConfig(
+                loadChunk: self::intInRange($config, 'companies.reference.load_chunk', 'COMPANIES_REFERENCE_LOAD_CHUNK', 1, 10000),
             ),
         );
     }

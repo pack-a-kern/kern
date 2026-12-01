@@ -50,4 +50,8 @@ return [
         'sources' => env('COMPANIES_SCHEDULE_SOURCES'),
     ],
 
+    'reference' => [
+        'load_chunk' => env('COMPANIES_REFERENCE_LOAD_CHUNK'),
+    ],
+
 ];

@@ -14,10 +14,14 @@ use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\CompaniesConfig;
 use Kern\Companies\Config\ELicitatieConfig;
 use Kern\Companies\Config\PortalConfig;
+use Kern\Companies\Config\ReferenceConfig;
 use Kern\Companies\Config\ScheduleConfig;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Console\FetchCompanyCasesCommand;
 use Kern\Companies\Console\IngestProcurementCommand;
+use Kern\Companies\Console\LoadCaenCommand;
+use Kern\Companies\Console\LoadCaenMapCommand;
+use Kern\Companies\Console\LoadSirutaCommand;
 use Kern\Companies\Console\RefreshTaxStatusCommand;
 use Kern\Companies\Console\RunCommand;
 use Kern\Companies\Console\SearchCommand;
@@ -66,6 +70,7 @@ final class CompaniesServiceProvider extends ServiceProvider
         $this->app->singleton(PortalConfig::class, static fn (Application $app): PortalConfig => $app->make(CompaniesConfig::class)->portal);
         $this->app->singleton(SearchConfig::class, static fn (Application $app): SearchConfig => $app->make(CompaniesConfig::class)->search);
         $this->app->singleton(ScheduleConfig::class, static fn (Application $app): ScheduleConfig => $app->make(CompaniesConfig::class)->schedule);
+        $this->app->singleton(ReferenceConfig::class, static fn (Application $app): ReferenceConfig => $app->make(CompaniesConfig::class)->reference);
 
         // The scheduled sources, gathered under one tag; the watcher runs the set the configuration enables.
         // A new bulk source joins by being added here, with no change to the watcher.
@@ -83,6 +88,9 @@ final class CompaniesServiceProvider extends ServiceProvider
                 FetchCompanyCasesCommand::class,
                 SearchCommand::class,
                 RunCommand::class,
+                LoadSirutaCommand::class,
+                LoadCaenCommand::class,
+                LoadCaenMapCommand::class,
             ]);
         }
 

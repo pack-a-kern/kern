@@ -30,6 +30,7 @@ function companiesConfig(array $overrides = []): Repository
             'portal' => ['query_url' => 'http://portalquery.just.ro/Query.asmx', 'max_cases' => 1000],
             'search' => ['max_results' => 50, 'profile_contracts' => 20],
             'schedule' => ['enabled' => true, 'time' => '05:30', 'sources' => 'elicitatie'],
+            'reference' => ['load_chunk' => 1000],
         ],
     ];
 

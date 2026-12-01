@@ -54,5 +54,6 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.schedule.enabled', true);
         $app['config']->set('companies.schedule.time', '05:30');
         $app['config']->set('companies.schedule.sources', 'elicitatie');
+        $app['config']->set('companies.reference.load_chunk', 1000);
     }
 }
