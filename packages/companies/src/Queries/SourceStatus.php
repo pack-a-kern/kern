@@ -8,6 +8,7 @@ use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Models\CaenCode;
 use Kern\Companies\Models\Company;
+use Kern\Companies\Models\CompanyCaen;
 use Kern\Companies\Models\CompanyCase;
 use Kern\Companies\Models\CompanyFinancial;
 use Kern\Companies\Models\CompanyProcurement;
@@ -91,6 +92,7 @@ final readonly class SourceStatus
             'procurement' => CompanyProcurement::query()->count(),
             'tax_status' => CompanyTaxStatus::query()->count(),
             'financials' => CompanyFinancial::query()->count(),
+            'authorized_caen' => CompanyCaen::query()->count(),
         ];
     }
 }

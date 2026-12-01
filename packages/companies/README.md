@@ -19,6 +19,7 @@ The design is recorded in **ADR 0032** (`docs/adr/0032-companies-are-a-package-o
 | `ext_company_procurement_stats` | the per-CUI procurement roll-up a profile reads instead of scanning the millions | derived |
 | `ext_company_cases` | court cases — **non-personal facts only**: case number, court, subject, stage, party *count*, the company's own role | portal.just.ro |
 | `ext_siruta` | the territorial nomenclature (county → locality → sector) | INS SIRUTA (data.gov.ro) |
+| `ext_company_caen` | every activity a company is *authorised* for (the many side; principal is on `ext_companies`) | ONRC `OD_CAEN_AUTORIZAT` |
 | `ext_caen_codes` | the activity nomenclature, Rev.2 and Rev.3 side by side | ONRC `N_CAEN` |
 | `ext_caen_correspondence` | the Rev.2 ↔ Rev.3 mapping | INS (loaded from a file) |
 | `ext_company_source_runs` | the ingestion ledger: every run of every source — when, outcome, rows, which file, evidence | — |
@@ -105,10 +106,16 @@ current file through the CKAN API, downloads it (keeping the bytes as evidence),
 the run in the ledger. Each **skips itself when the published file has not changed** since its last success,
 so a ~650 MB file is re-downloaded only when ONRC actually re-issues it.
 
+Discovery resolves by the *file*, not by search rank: a query like `SIRUTA` matches many datasets, so the
+import walks them newest-first and takes the first that actually carries the expected file — never a newer,
+unrelated dataset that merely mentions the word. The financial statements, published one dataset per year,
+are chosen by the latest *year* rather than the most recently edited dataset.
+
 ```bash
 php artisan companies:import-onrc            # company base record + standing (OD_FIRME, OD_STARE_FIRMA)
 php artisan companies:import-onrc --only=firme
 php artisan companies:import-caen            # CAEN nomenclature, both revisions (N_CAEN)
+php artisan companies:import-authorized-caen # every authorised activity per company (~440 MB, ~15M rows)
 php artisan companies:import-siruta          # territorial nomenclature (official SIRUTA file)
 php artisan companies:import-financials      # latest year of accounts / bilanț (Ministry of Finance)
 php artisan companies:ingest-procurement --from=2024-01-01 --to=2024-01-31   # SEAP backfill by range
@@ -145,7 +152,8 @@ use Kern\Companies\Queries\CompanyProfile;
 $search  = app(CompanySearch::class);
 $company = $search->byCui('RO43314643');            // exact, RO prefix tolerated
 $matches = $search->byName('nordis', limit: 20);
-$inCaen  = $search->byCaen('4110', 'rev2');          // companies by principal activity
+$inCaen  = $search->byCaen('4110', 'rev2');          // by principal OR authorised activity
+$mainOnly = $search->byCaen('4110', 'rev2', includeAuthorized: false);  // principal activity only
 
 $profile = app(CompanyProfile::class)->forCui('43314643');
 // $profile->company, ->taxStatus, ->financials, ->procurement, ->caseCount, ->recentContracts
@@ -203,8 +211,11 @@ lane is green and the Postgres-specific behaviour is covered by the embedded sui
   parser each.
 - **Financials — the current-year gap.** The Ministry's yearly file covers up to the last completed year;
   a per-CUI live lookup for a filing newer than that is a planned addition and awaits a verified endpoint.
-- **CAEN filtering** is on the *principal* activity (one per company, from ANAF). The ONRC
-  `OD_CAEN_AUTORIZAT` file lists every *authorised* activity per company (~590 MB → a large join table);
-  importing it is a deliberate, separate decision because of its size, and is not enabled by default.
+- **CAEN filtering** matches both the *principal* activity (one per company, from ANAF, on `ext_companies`)
+  and every *authorised* activity (`ext_company_caen`, from ONRC `OD_CAEN_AUTORIZAT`). The authorised set is
+  the heavy one — ~440 MB, ~15 million rows — so it is its own source (`companies:import-authorized-caen`,
+  and a scheduled runner): a real weight on the database, carried because the record is meant to be complete.
+  ONRC's own `VER_CAEN_AUTORIZAT` marker is stored verbatim as `caen_version`; the authoritative Rev.2/Rev.3
+  split lives in `ext_caen_codes` and is reached by joining on the code.
 - The Monitorul Oficial Partea IV feed is deferred — it is behind a JS-solved anti-bot challenge, and the
   free sources above cover the record without it.

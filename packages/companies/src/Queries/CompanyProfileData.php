@@ -18,6 +18,7 @@ use Kern\Companies\Models\CompanyTaxStatus;
 final readonly class CompanyProfileData
 {
     /**
+     * @param  list<string>  $authorizedCaen  every CAEN code the company is authorised for
      * @param  Collection<int, CompanyProcurement>  $recentContracts
      */
     public function __construct(
@@ -25,6 +26,7 @@ final readonly class CompanyProfileData
         public ?CompanyTaxStatus $taxStatus,
         public ?CompanyProcurementStat $procurement,
         public ?CompanyFinancial $financials,
+        public array $authorizedCaen,
         public int $caseCount,
         public Collection $recentContracts,
     ) {

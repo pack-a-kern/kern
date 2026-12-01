@@ -16,7 +16,6 @@ use Kern\Companies\Models\SourceRun;
 use Kern\Companies\Reference\TabularReader;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
-use Kern\Companies\Sources\DataGov\DatasetRef;
 use Kern\Companies\Sources\DataGov\FetchedResource;
 use Kern\Companies\Sources\DataGov\Freshness;
 use Kern\Companies\Sources\DataGov\ResourceRef;
@@ -46,13 +45,12 @@ final readonly class ImportFinancials
     public function import(): SourceRun
     {
         return $this->ledger->capture(SourceName::MinisterulFinantelor, function (): RunResult {
-            $dataset = $this->ckan->findDataset($this->mfinante->datasetQuery)
-                ?? throw new RuntimeException("No financial-statements dataset found for '{$this->mfinante->datasetQuery}'.");
+            // Each year is its own dataset; choose the latest financial *year*, not the most recently
+            // edited dataset (a prior year "actualizat" today would otherwise win over the new year).
+            $chosen = $this->latestYear()
+                ?? throw new RuntimeException("No financial-statements dataset with a WEB_UU_AN file found for '{$this->mfinante->datasetQuery}'.");
 
-            $file = $dataset->resource('web_uu_an', $this->mfinante->formatPreference)
-                ?? throw new RuntimeException('The financial-statements dataset carries no WEB_UU_AN company file.');
-
-            $year = self::year($dataset, $file);
+            [$file, $year] = $chosen;
             $last = $this->ledger->lastSuccessForResource(SourceName::MinisterulFinantelor, $file->resourceId);
 
             if (Freshness::unchanged($file, $last)) {
@@ -133,15 +131,37 @@ final readonly class ImportFinancials
         return count($rows);
     }
 
-    private static function year(DatasetRef $dataset, ResourceRef $file): int
+    /**
+     * The WEB_UU_AN file of the latest financial year on offer, with that year.
+     *
+     * @return array{0: ResourceRef, 1: int}|null
+     */
+    private function latestYear(): ?array
     {
-        foreach ([$dataset->title, $file->fileName] as $text) {
-            if (preg_match('/(20\d{2})/', $text, $matches) === 1) {
-                return (int) $matches[1];
+        $file = null;
+        $year = -1;
+
+        foreach ($this->ckan->datasets($this->mfinante->datasetQuery) as $dataset) {
+            $resource = $dataset->resource('web_uu_an', $this->mfinante->formatPreference);
+
+            if ($resource === null) {
+                continue;
+            }
+
+            $found = self::yearOf($dataset->title) ?? self::yearOf($resource->fileName);
+
+            if ($found !== null && $found > $year) {
+                $year = $found;
+                $file = $resource;
             }
         }
 
-        throw new RuntimeException("Cannot tell the financial year from '{$dataset->title}'.");
+        return $file === null ? null : [$file, $year];
+    }
+
+    private static function yearOf(string $text): ?int
+    {
+        return preg_match('/(20\d{2})/', $text, $matches) === 1 ? (int) $matches[1] : null;
     }
 
     private static function text(string $value): ?string

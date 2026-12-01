@@ -21,6 +21,7 @@ use Kern\Companies\Config\ReferenceConfig;
 use Kern\Companies\Config\ScheduleConfig;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Console\FetchCompanyCasesCommand;
+use Kern\Companies\Console\ImportAuthorizedCaenCommand;
 use Kern\Companies\Console\ImportCaenCommand;
 use Kern\Companies\Console\ImportFinancialsCommand;
 use Kern\Companies\Console\ImportOnrcCommand;
@@ -38,6 +39,7 @@ use Kern\Companies\Http\AllowlistedHttpFetcher;
 use Kern\Companies\Http\Controllers\CompanyController;
 use Kern\Companies\Http\Controllers\StatusController;
 use Kern\Companies\Ingestion\IngestionLedger;
+use Kern\Companies\Scheduling\AuthorizedCaenScheduledRunner;
 use Kern\Companies\Scheduling\CaenScheduledRunner;
 use Kern\Companies\Scheduling\ELicitatieDailyRunner;
 use Kern\Companies\Scheduling\MfinanteScheduledRunner;
@@ -46,6 +48,7 @@ use Kern\Companies\Scheduling\SirutaScheduledRunner;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
 use Kern\Companies\Sources\Mfinante\ImportFinancials;
+use Kern\Companies\Sources\Onrc\ImportAuthorizedCaen;
 use Kern\Companies\Sources\Onrc\ImportCaenCodes;
 use Kern\Companies\Sources\Onrc\ImportCompanies;
 use Kern\Companies\Sources\Onrc\ImportCompanyStatus;
@@ -131,6 +134,13 @@ final class CompaniesServiceProvider extends ServiceProvider
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->mfinante,
         ));
+        $this->app->singleton(ImportAuthorizedCaen::class, static fn (Application $app): ImportAuthorizedCaen => new ImportAuthorizedCaen(
+            $app->make(CkanClient::class),
+            $app->make(BulkFetch::class),
+            $app->make(IngestionLedger::class),
+            $app->make(DataGovConfig::class),
+            $app->make(CompaniesConfig::class)->onrc,
+        ));
 
         // The scheduled sources, gathered under one tag; the watcher runs the set the configuration enables.
         // A new bulk source joins by being added here, with no change to the watcher.
@@ -140,6 +150,7 @@ final class CompaniesServiceProvider extends ServiceProvider
             CaenScheduledRunner::class,
             SirutaScheduledRunner::class,
             MfinanteScheduledRunner::class,
+            AuthorizedCaenScheduledRunner::class,
         ], RunCommand::TAG);
     }
 
@@ -161,6 +172,7 @@ final class CompaniesServiceProvider extends ServiceProvider
                 ImportOnrcCommand::class,
                 ImportSirutaCommand::class,
                 ImportFinancialsCommand::class,
+                ImportAuthorizedCaenCommand::class,
             ]);
         }
 

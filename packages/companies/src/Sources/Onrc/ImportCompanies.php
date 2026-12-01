@@ -53,12 +53,10 @@ final readonly class ImportCompanies
     public function import(): SourceRun
     {
         return $this->ledger->capture(SourceName::Onrc, function (): RunResult {
-            $dataset = $this->ckan->findDataset($this->onrc->datasetQuery)
-                ?? throw new RuntimeException("No ONRC dataset found for '{$this->onrc->datasetQuery}'.");
+            $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_firme', $this->onrc->formatPreference)
+                ?? throw new RuntimeException("No ONRC dataset with an OD_FIRME file found for '{$this->onrc->datasetQuery}'.");
 
-            $firme = $dataset->resource('od_firme', $this->onrc->formatPreference)
-                ?? throw new RuntimeException('The ONRC dataset carries no OD_FIRME file.');
-
+            [, $firme] = $found;
             $last = $this->ledger->lastSuccessForResource(SourceName::Onrc, $firme->resourceId);
 
             if (Freshness::unchanged($firme, $last)) {

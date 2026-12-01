@@ -48,9 +48,10 @@ final readonly class ImportSiruta
     public function import(): SourceRun
     {
         return $this->ledger->capture(SourceName::Siruta, function (): RunResult {
-            $ref = $this->ckan->findResource($this->siruta->datasetQuery, $this->siruta->formatPreference)
-                ?? throw new RuntimeException("No SIRUTA resource found for '{$this->siruta->datasetQuery}'.");
+            $found = $this->ckan->locate($this->siruta->datasetQuery, 'siruta', $this->siruta->formatPreference)
+                ?? throw new RuntimeException("No SIRUTA file found for '{$this->siruta->datasetQuery}'.");
 
+            [, $ref] = $found;
             $last = $this->ledger->lastSuccessForResource(SourceName::Siruta, $ref->resourceId);
 
             if (Freshness::unchanged($ref, $last)) {

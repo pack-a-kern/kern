@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Kern\Companies\Queries;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Models\Company;
+use Kern\Companies\Models\CompanyCaen;
 use Kern\Companies\Support\FiscalCode;
 
 /**
@@ -30,12 +32,15 @@ final readonly class CompanySearch
     }
 
     /**
-     * Companies coded with a CAEN activity, optionally in a named revision and narrowed by name. Filters on
-     * the principal activity (`caen_code`), the one the record keeps per company.
+     * Companies coded with a CAEN activity, optionally in a named revision and narrowed by name. By default
+     * this matches a company's principal activity (`caen_code`) *or* any activity it is authorised for
+     * (`ext_company_caen`, joined by `reg_com`); pass `$includeAuthorized = false` to match the principal
+     * one only. The revision narrows the principal match, which the record keeps per revision; the
+     * authorised set carries ONRC's opaque version, not the Rev.2/Rev.3 split, so revision does not narrow it.
      *
      * @return Collection<int, Company>
      */
-    public function byCaen(string $code, ?string $revision = null, ?string $term = null): Collection
+    public function byCaen(string $code, ?string $revision = null, ?string $term = null, bool $includeAuthorized = true): Collection
     {
         $code = trim($code);
 
@@ -43,11 +48,21 @@ final readonly class CompanySearch
             return new Collection();
         }
 
-        $query = Company::query()->where('caen_code', $code);
+        $revision = $revision !== null && trim($revision) !== '' ? trim($revision) : null;
 
-        if ($revision !== null && trim($revision) !== '') {
-            $query->where('caen_revision', trim($revision));
-        }
+        $query = Company::query()->where(function (Builder $outer) use ($code, $revision, $includeAuthorized): void {
+            $outer->where(function (Builder $principal) use ($code, $revision): void {
+                $principal->where('caen_code', $code);
+
+                if ($revision !== null) {
+                    $principal->where('caen_revision', $revision);
+                }
+            });
+
+            if ($includeAuthorized) {
+                $outer->orWhereIn('reg_com', CompanyCaen::query()->where('caen_code', $code)->select('reg_com'));
+            }
+        });
 
         if ($term !== null && trim($term) !== '') {
             $like = '%' . addcslashes(trim($term), '%_\\') . '%';

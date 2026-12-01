@@ -6,6 +6,7 @@ namespace Kern\Companies\Queries;
 
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Models\Company;
+use Kern\Companies\Models\CompanyCaen;
 use Kern\Companies\Models\CompanyCase;
 use Kern\Companies\Models\CompanyFinancial;
 use Kern\Companies\Models\CompanyProcurement;
@@ -43,6 +44,13 @@ final readonly class CompanyProfile
             taxStatus: CompanyTaxStatus::query()->find($normalized),
             procurement: CompanyProcurementStat::query()->find($normalized),
             financials: CompanyFinancial::query()->where('cui', $normalized)->orderByDesc('fiscal_year')->first(),
+            authorizedCaen: $company->reg_com === null ? [] : CompanyCaen::query()
+                ->where('reg_com', $company->reg_com)
+                ->orderBy('caen_code')
+                ->pluck('caen_code')
+                ->unique()
+                ->values()
+                ->all(),
             caseCount: CompanyCase::query()->where('cui', $normalized)->count(),
             recentContracts: CompanyProcurement::query()
                 ->where('supplier_cui', $normalized)

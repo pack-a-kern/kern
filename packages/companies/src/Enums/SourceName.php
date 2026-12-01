@@ -19,5 +19,6 @@ enum SourceName: string
     case Portal = 'portal';
     case Siruta = 'siruta';
     case Caen = 'caen';
+    case CaenAuthorized = 'caen_authorized';
     case CaenCorrespondence = 'caen_map';
 }

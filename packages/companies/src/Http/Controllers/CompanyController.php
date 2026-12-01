@@ -112,6 +112,7 @@ final class CompanyController
                 'net_loss_lei' => $data->financials->net_loss_lei,
                 'employees' => $data->financials->employees,
             ],
+            'authorized_caen' => $data->authorizedCaen,
             'court_cases_count' => $data->caseCount,
             'recent_contracts' => $data->recentContracts->map(static fn (CompanyProcurement $c): array => [
                 'object_name' => $c->object_name,
