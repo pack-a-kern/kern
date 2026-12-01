@@ -44,5 +44,8 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.elicitatie.historic_base_url', 'http://istoric.e-licitatie.ro');
         $app['config']->set('companies.elicitatie.page_size', 2000);
         $app['config']->set('companies.elicitatie.write_chunk', 500);
+        $app['config']->set('companies.anaf.tva_url', 'https://webservicesp.anaf.ro/api/PlatitorTvaRest/v9/tva');
+        $app['config']->set('companies.anaf.batch_size', 100);
+        $app['config']->set('companies.anaf.status_ttl_days', 7);
     }
 }

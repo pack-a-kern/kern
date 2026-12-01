@@ -21,6 +21,7 @@ final readonly class CompaniesConfig
         public HttpConfig $http,
         public StorageConfig $storage,
         public ELicitatieConfig $elicitatie,
+        public AnafConfig $anaf,
     ) {}
 
     public static function read(ConfigRepository $config): self
@@ -40,6 +41,11 @@ final readonly class CompaniesConfig
                 historicBaseUrl: self::url($config, 'companies.elicitatie.historic_base_url', 'COMPANIES_ELICITATIE_HISTORIC_BASE_URL'),
                 pageSize: self::intInRange($config, 'companies.elicitatie.page_size', 'COMPANIES_ELICITATIE_PAGE_SIZE', 1, 2000),
                 writeChunk: self::intInRange($config, 'companies.elicitatie.write_chunk', 'COMPANIES_ELICITATIE_WRITE_CHUNK', 1, 5000),
+            ),
+            new AnafConfig(
+                tvaUrl: self::url($config, 'companies.anaf.tva_url', 'COMPANIES_ANAF_TVA_URL'),
+                batchSize: self::intInRange($config, 'companies.anaf.batch_size', 'COMPANIES_ANAF_BATCH_SIZE', 1, 100),
+                statusTtlDays: self::intInRange($config, 'companies.anaf.status_ttl_days', 'COMPANIES_ANAF_STATUS_TTL_DAYS', 1, 365),
             ),
         );
     }

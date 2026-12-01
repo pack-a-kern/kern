@@ -28,4 +28,10 @@ return [
         'write_chunk' => env('COMPANIES_ELICITATIE_WRITE_CHUNK'),
     ],
 
+    'anaf' => [
+        'tva_url' => env('COMPANIES_ANAF_TVA_URL'),
+        'batch_size' => env('COMPANIES_ANAF_BATCH_SIZE'),
+        'status_ttl_days' => env('COMPANIES_ANAF_STATUS_TTL_DAYS'),
+    ],
+
 ];
