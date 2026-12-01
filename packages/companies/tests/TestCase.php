@@ -49,5 +49,7 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.anaf.status_ttl_days', 7);
         $app['config']->set('companies.portal.query_url', 'http://portalquery.just.ro/Query.asmx');
         $app['config']->set('companies.portal.max_cases', 1000);
+        $app['config']->set('companies.search.max_results', 50);
+        $app['config']->set('companies.search.profile_contracts', 20);
     }
 }

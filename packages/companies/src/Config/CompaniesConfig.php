@@ -23,6 +23,7 @@ final readonly class CompaniesConfig
         public ELicitatieConfig $elicitatie,
         public AnafConfig $anaf,
         public PortalConfig $portal,
+        public SearchConfig $search,
     ) {}
 
     public static function read(ConfigRepository $config): self
@@ -51,6 +52,10 @@ final readonly class CompaniesConfig
             new PortalConfig(
                 queryUrl: self::url($config, 'companies.portal.query_url', 'COMPANIES_PORTAL_QUERY_URL'),
                 maxCases: self::intInRange($config, 'companies.portal.max_cases', 'COMPANIES_PORTAL_MAX_CASES', 1, 1000),
+            ),
+            new SearchConfig(
+                maxResults: self::intInRange($config, 'companies.search.max_results', 'COMPANIES_SEARCH_MAX_RESULTS', 1, 200),
+                profileContracts: self::intInRange($config, 'companies.search.profile_contracts', 'COMPANIES_SEARCH_PROFILE_CONTRACTS', 1, 100),
             ),
         );
     }

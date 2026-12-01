@@ -1,0 +1,29 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kern\Companies\Queries;
+
+use Illuminate\Database\Eloquent\Collection;
+use Kern\Companies\Models\Company;
+use Kern\Companies\Models\CompanyProcurement;
+use Kern\Companies\Models\CompanyProcurementStat;
+use Kern\Companies\Models\CompanyTaxStatus;
+
+/**
+ * Everything a company page shows, gathered once (ADR 0032): the company, its live tax standing, its
+ * procurement roll-up, how many court cases it has, and its most recent contracts.
+ */
+final readonly class CompanyProfileData
+{
+    /**
+     * @param  Collection<int, CompanyProcurement>  $recentContracts
+     */
+    public function __construct(
+        public Company $company,
+        public ?CompanyTaxStatus $taxStatus,
+        public ?CompanyProcurementStat $procurement,
+        public int $caseCount,
+        public Collection $recentContracts,
+    ) {}
+}

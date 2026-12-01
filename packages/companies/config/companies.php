@@ -39,4 +39,9 @@ return [
         'max_cases' => env('COMPANIES_PORTAL_MAX_CASES'),
     ],
 
+    'search' => [
+        'max_results' => env('COMPANIES_SEARCH_MAX_RESULTS'),
+        'profile_contracts' => env('COMPANIES_SEARCH_PROFILE_CONTRACTS'),
+    ],
+
 ];
