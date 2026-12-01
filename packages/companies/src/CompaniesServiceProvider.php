@@ -4,19 +4,51 @@ declare(strict_types=1);
 
 namespace Kern\Companies;
 
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
+use Kern\Companies\Config\CompaniesConfig;
+use Kern\Companies\Contracts\HttpFetcher;
+use Kern\Companies\Contracts\ObjectStore;
+use Kern\Companies\Http\AllowlistedHttpFetcher;
+use Kern\Companies\Storage\DiskObjectStore;
 
 /**
- * The public record of a Romanian company (ADR 0032): its tables, and — as the package grows — its
- * sources, its one scheduled task, its on-demand services and its read endpoints.
+ * The public record of a Romanian company (ADR 0032): its configuration, its tables, and — as the package
+ * grows — its sources, its one scheduled task, its on-demand services and its read endpoints.
  *
- * The package depends on no concrete service: what it fetches with, stores raw responses in, dispatches
- * runners through and reads live standing by are interfaces, bound by whichever binding the installation
- * runs — the embedded one over `kern/legislation` and `kern/platform`, or the standalone one. This
- * provider wires only what the schema needs; the bindings register themselves.
+ * The package depends on no concrete service: what it fetches with and stores raw answers in are the
+ * {@see HttpFetcher} and {@see ObjectStore} contracts, bound here to the standalone implementations. An
+ * installation that would rather fetch through its own client, or store on its own object storage, rebinds
+ * them; nothing in the package's code names a binding.
  */
 final class CompaniesServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->mergeConfigFrom(__DIR__ . '/../config/companies.php', 'companies');
+
+        // Read and validated once, at first use; a value missing or out of range fails then, by name.
+        $this->app->singleton(
+            CompaniesConfig::class,
+            static fn (Application $app): CompaniesConfig => CompaniesConfig::read($app->make(ConfigRepository::class)),
+        );
+
+        $this->app->singleton(HttpFetcher::class, static function (Application $app): HttpFetcher {
+            $http = $app->make(CompaniesConfig::class)->http;
+
+            return new AllowlistedHttpFetcher($app->make(HttpFactory::class), $http->allowedHosts, $http->userAgent, $http->timeoutSeconds);
+        });
+
+        $this->app->singleton(ObjectStore::class, static function (Application $app): ObjectStore {
+            $storage = $app->make(CompaniesConfig::class)->storage;
+
+            return new DiskObjectStore($app->make(FilesystemFactory::class), $storage->disk, $storage->prefix);
+        });
+    }
+
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');

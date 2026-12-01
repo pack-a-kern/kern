@@ -32,5 +32,13 @@ abstract class TestCase extends Testbench
         ]);
         $app['config']->set('cache.default', 'array');
         $app['config']->set('queue.default', 'sync');
+
+        // The package's configuration, as .env.example sets it — the suite runs on this, never on the
+        // stack's environment. A test of a missing or wrong value changes a single key of it.
+        $app['config']->set('companies.http.user_agent', 'TaxOS-Companies-Test/1.0');
+        $app['config']->set('companies.http.timeout_seconds', 30);
+        $app['config']->set('companies.http.allowed_hosts', 'example.test,e-licitatie.ro');
+        $app['config']->set('companies.storage.disk', 'companies-test');
+        $app['config']->set('companies.storage.prefix', 'companies');
     }
 }
