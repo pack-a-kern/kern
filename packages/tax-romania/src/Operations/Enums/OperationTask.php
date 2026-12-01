@@ -151,6 +151,37 @@ enum OperationTask: string
     /** The browsers' User-Agents the Browser card offers (`kern/legislation`). Weekly, the day after the list is published. */
     case SOURCES_USER_AGENTS = 'sources.user_agents';
 
+    /**
+     * The ONRC company base record from data.gov.ro (`kern/companies`): firms, their states and their
+     * authorised activities. Daily; the importer compares the published file's metadata first and
+     * re-reads the ~650 MB export only when it has actually changed.
+     */
+    case COMPANIES_IMPORT_ONRC = 'companies.import_onrc';
+
+    /** The authorised-CAEN activities a company holds (`kern/companies`, ONRC OD_CAEN_AUTORIZAT). Daily, after the base record. */
+    case COMPANIES_IMPORT_AUTHORIZED_CAEN = 'companies.import_authorized_caen';
+
+    /** The CAEN activity-code nomenclature (`kern/companies`). Weekly: it changes only when a new revision is issued. */
+    case COMPANIES_IMPORT_CAEN = 'companies.import_caen';
+
+    /** The SIRUTA territorial nomenclature — counties and localities (`kern/companies`). Weekly: it rarely changes. */
+    case COMPANIES_IMPORT_SIRUTA = 'companies.import_siruta';
+
+    /** The Ministry of Finance yearly company accounts — bilanț (`kern/companies`). Weekly; it takes the latest published year. */
+    case COMPANIES_IMPORT_FINANCIALS = 'companies.import_financials';
+
+    /** One past year of company accounts (`kern/companies`). Manual: a backfill, run once per older year. */
+    case COMPANIES_BACKFILL_FINANCIALS = 'companies.backfill_financials';
+
+    /** SEAP procurement history from ADR's quarterly open-data reports — direct acquisitions and tenders (`kern/companies`). Daily. */
+    case COMPANIES_IMPORT_PROCUREMENT_REPORTS = 'companies.import_procurement_reports';
+
+    /** One past year of SEAP procurement reports (`kern/companies`). Manual: a backfill, run once per older year. */
+    case COMPANIES_BACKFILL_PROCUREMENT_REPORTS = 'companies.backfill_procurement_reports';
+
+    /** Current-quarter procurement from the live e-licitație API, filling the gap the quarterly reports have not covered yet (`kern/companies`). Daily. */
+    case COMPANIES_INGEST_PROCUREMENT = 'companies.ingest_procurement';
+
     /** The artisan command this task executes. Never read from configuration or a database row. */
     public function command(): string
     {
@@ -174,6 +205,13 @@ enum OperationTask: string
             self::INVESTMENTS_IMPORT_GOVERNMENT_BONDS => 'kern:investments:import-government-bonds',
             self::INVESTMENTS_IMPORT_BVB => 'kern:investments:import-bvb',
             self::SOURCES_USER_AGENTS => 'kern:sources:user-agents',
+            self::COMPANIES_IMPORT_ONRC => 'companies:import-onrc',
+            self::COMPANIES_IMPORT_AUTHORIZED_CAEN => 'companies:import-authorized-caen',
+            self::COMPANIES_IMPORT_CAEN => 'companies:import-caen',
+            self::COMPANIES_IMPORT_SIRUTA => 'companies:import-siruta',
+            self::COMPANIES_IMPORT_FINANCIALS, self::COMPANIES_BACKFILL_FINANCIALS => 'companies:import-financials',
+            self::COMPANIES_IMPORT_PROCUREMENT_REPORTS, self::COMPANIES_BACKFILL_PROCUREMENT_REPORTS => 'companies:import-procurement-reports',
+            self::COMPANIES_INGEST_PROCUREMENT => 'companies:ingest-procurement',
         };
     }
 
@@ -201,6 +239,13 @@ enum OperationTask: string
             self::INVESTMENTS_IMPORT_GOVERNMENT_BONDS,
             self::INVESTMENTS_IMPORT_BVB,
             self::SOURCES_USER_AGENTS,
+            self::COMPANIES_IMPORT_ONRC,
+            self::COMPANIES_IMPORT_AUTHORIZED_CAEN,
+            self::COMPANIES_IMPORT_CAEN,
+            self::COMPANIES_IMPORT_SIRUTA,
+            self::COMPANIES_IMPORT_FINANCIALS,
+            self::COMPANIES_IMPORT_PROCUREMENT_REPORTS,
+            self::COMPANIES_INGEST_PROCUREMENT,
         ], true);
     }
 
@@ -222,6 +267,9 @@ enum OperationTask: string
                 TaskArgument::date('from', '--from'),
                 // Where several acts share the type and number that year: the one a search result named.
                 TaskArgument::integer('portal_id', '--portal-id', 1, 99_999_999, required: false),
+            ],
+            self::COMPANIES_BACKFILL_FINANCIALS, self::COMPANIES_BACKFILL_PROCUREMENT_REPORTS => [
+                TaskArgument::integer('year', '--year', 2000, (int) date('Y')),
             ],
             default => [],
         };
@@ -257,6 +305,19 @@ enum OperationTask: string
      */
     public function isLong(): bool
     {
-        return in_array($this, [self::BANKS_BACKFILL, self::FX_BACKFILL_YEAR], true);
+        return in_array($this, [
+            self::BANKS_BACKFILL,
+            self::FX_BACKFILL_YEAR,
+            // Each reads a national open-data export — ONRC's ~650 MB firm register, the Ministry's
+            // yearly accounts, SEAP's quarterly reports, the e-licitație history — too much for the
+            // sixty-second default queue.
+            self::COMPANIES_IMPORT_ONRC,
+            self::COMPANIES_IMPORT_AUTHORIZED_CAEN,
+            self::COMPANIES_IMPORT_FINANCIALS,
+            self::COMPANIES_BACKFILL_FINANCIALS,
+            self::COMPANIES_IMPORT_PROCUREMENT_REPORTS,
+            self::COMPANIES_BACKFILL_PROCUREMENT_REPORTS,
+            self::COMPANIES_INGEST_PROCUREMENT,
+        ], true);
     }
 }

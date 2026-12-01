@@ -18,6 +18,7 @@
         "ext-sodium": "*",
         "inertiajs/inertia-laravel": "^3.3.3",
         "kern/audit": "@dev",
+        "kern/companies": "@dev",
         "kern/documents": "@dev",
         "kern/investments": "@dev",
         "kern/legislation": "@dev",

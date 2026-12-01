@@ -103,6 +103,19 @@ return [
             'investments.import_bvb' => env('OPERATIONS_CRON_INVESTMENTS_IMPORT_BVB'),
             'sources.user_agents' => env('OPERATIONS_CRON_SOURCES_USER_AGENTS'),
             'holdings.post_payouts' => env('OPERATIONS_CRON_HOLDINGS_POST_PAYOUTS'),
+            // kern/companies, at night and spread apart so two large open-data reads never overlap.
+            // Each importer compares the published file's metadata first, so a daily run that finds
+            // nothing new costs one request, not a download.
+            'companies.import_onrc' => env('OPERATIONS_CRON_COMPANIES_IMPORT_ONRC', '0 2 * * *'),
+            'companies.import_authorized_caen' => env('OPERATIONS_CRON_COMPANIES_IMPORT_AUTHORIZED_CAEN', '30 2 * * *'),
+            // Weekly: the nomenclatures change only when a new revision is issued.
+            'companies.import_caen' => env('OPERATIONS_CRON_COMPANIES_IMPORT_CAEN', '0 3 * * 1'),
+            'companies.import_siruta' => env('OPERATIONS_CRON_COMPANIES_IMPORT_SIRUTA', '30 3 * * 1'),
+            // Weekly: the Ministry publishes the year's accounts once, then corrects them a few times.
+            'companies.import_financials' => env('OPERATIONS_CRON_COMPANIES_IMPORT_FINANCIALS', '0 4 * * 1'),
+            // Daily: the quarterly reports gain a new quarter, and the live API fills the current one.
+            'companies.import_procurement_reports' => env('OPERATIONS_CRON_COMPANIES_IMPORT_PROCUREMENT_REPORTS', '0 5 * * *'),
+            'companies.ingest_procurement' => env('OPERATIONS_CRON_COMPANIES_INGEST_PROCUREMENT', '30 5 * * *'),
         ],
     ],
 

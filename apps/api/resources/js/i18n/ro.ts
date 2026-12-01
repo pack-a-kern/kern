@@ -3114,6 +3114,15 @@ export const ro = {
                     'investments.import_government_bonds': 'Import titluri de stat',
                     'investments.import_bvb': 'Import BVB',
                     'sources.user_agents': 'Lista de nume de browser',
+                    'companies.import_onrc': 'Import firme ONRC',
+                    'companies.import_authorized_caen': 'Import CAEN autorizat',
+                    'companies.import_caen': 'Import nomenclator CAEN',
+                    'companies.import_siruta': 'Import nomenclator SIRUTA',
+                    'companies.import_financials': 'Import situații financiare',
+                    'companies.backfill_financials': 'Recuperare situații financiare dintr-un an',
+                    'companies.import_procurement_reports': 'Import achiziții publice (rapoarte)',
+                    'companies.backfill_procurement_reports': 'Recuperare achiziții publice dintr-un an',
+                    'companies.ingest_procurement': 'Import achiziții e-licitație (API)',
                 },
                 descriptions: {
                     'holdings.post_payouts':
@@ -3152,6 +3161,23 @@ export const ro = {
                         'Pune la coadă contrapărțile neetichetate, pentru ca modelul AI să sugereze ce este fiecare.',
                     'spv.close_expired_sessions':
                         'Marchează închise conectările SPV a căror sesiune de browser a expirat.',
+                    'companies.import_onrc':
+                        'Citește registrul firmelor de la ONRC prin data.gov.ro — firmele, starea lor și activitățile autorizate. Reia fișierul de ~650 MB doar când ONRC îl republică.',
+                    'companies.import_authorized_caen':
+                        'Activitățile CAEN autorizate pe care le are fiecare firmă (ONRC OD_CAEN_AUTORIZAT).',
+                    'companies.import_caen':
+                        'Nomenclatorul codurilor de activitate CAEN. Se schimbă doar la o nouă revizie.',
+                    'companies.import_siruta': 'Nomenclatorul teritorial SIRUTA — județe și localități.',
+                    'companies.import_financials':
+                        'Situațiile financiare anuale ale firmelor (bilanț), de la Ministerul Finanțelor. Ia ultimul an publicat.',
+                    'companies.backfill_financials':
+                        'Un an anterior de situații financiare — o completare, rulată o dată pentru fiecare an mai vechi.',
+                    'companies.import_procurement_reports':
+                        'Istoricul achizițiilor publice din rapoartele trimestriale ADR — achiziții directe și contracte atribuite.',
+                    'companies.backfill_procurement_reports':
+                        'Un an anterior de rapoarte de achiziții publice — o completare, rulată o dată pentru fiecare an mai vechi.',
+                    'companies.ingest_procurement':
+                        'Achizițiile din trimestrul curent din API-ul e-licitație, completând golul pe care rapoartele trimestriale nu l-au acoperit încă.',
                 },
                 details: 'Istoric',
                 detailsTitle: 'Istoricul rulărilor',

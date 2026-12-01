@@ -3103,6 +3103,15 @@ export const en = {
                     'investments.import_government_bonds': 'Government bond import',
                     'investments.import_bvb': 'BVB import',
                     'sources.user_agents': 'Browser names list',
+                    'companies.import_onrc': 'ONRC company import',
+                    'companies.import_authorized_caen': 'Authorised CAEN import',
+                    'companies.import_caen': 'CAEN nomenclature import',
+                    'companies.import_siruta': 'SIRUTA nomenclature import',
+                    'companies.import_financials': 'Financial statements import',
+                    'companies.backfill_financials': 'Financial statements backfill from a year',
+                    'companies.import_procurement_reports': 'Procurement reports import',
+                    'companies.backfill_procurement_reports': 'Procurement reports backfill from a year',
+                    'companies.ingest_procurement': 'e-licitație procurement import (API)',
                 },
                 descriptions: {
                     'holdings.post_payouts':
@@ -3140,6 +3149,22 @@ export const en = {
                     'counterparties.classify':
                         'Queues the counterparties nobody has labelled, for the AI model to suggest what each is.',
                     'spv.close_expired_sessions': 'Marks SPV sign-ins closed once their browser session has expired.',
+                    'companies.import_onrc':
+                        'Reads the ONRC company register via data.gov.ro — the firms, their state and their authorised activities. Re-reads the ~650 MB export only when ONRC reissues it.',
+                    'companies.import_authorized_caen':
+                        'The authorised CAEN activities each company holds (ONRC OD_CAEN_AUTORIZAT).',
+                    'companies.import_caen': 'The CAEN activity-code nomenclature. It changes only when a new revision is issued.',
+                    'companies.import_siruta': 'The SIRUTA territorial nomenclature — counties and localities.',
+                    'companies.import_financials':
+                        'Companies’ yearly accounts (bilanț) from the Ministry of Finance. Takes the latest published year.',
+                    'companies.backfill_financials':
+                        'One past year of company accounts — a backfill, run once per older year.',
+                    'companies.import_procurement_reports':
+                        'Public-procurement history from ADR’s quarterly reports — direct acquisitions and awarded contracts.',
+                    'companies.backfill_procurement_reports':
+                        'One past year of procurement reports — a backfill, run once per older year.',
+                    'companies.ingest_procurement':
+                        'Current-quarter procurement from the live e-licitație API, filling the gap the quarterly reports have not covered yet.',
                 },
                 details: 'History',
                 detailsTitle: 'Run history',
