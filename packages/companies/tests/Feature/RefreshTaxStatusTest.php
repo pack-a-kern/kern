@@ -5,7 +5,10 @@ declare(strict_types=1);
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Kern\Companies\Contracts\HttpFetcher;
+use Kern\Companies\Enums\CaenRevision;
+use Kern\Companies\Enums\CompanyStatus;
 use Kern\Companies\Http\FetchResponse;
+use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyTaxStatus;
 use Kern\Companies\Sources\Anaf\RefreshTaxStatus;
 
@@ -96,6 +99,31 @@ it('refetches a snapshot older than the configured life', function (): void {
 
     expect($fetcher->calls)->toBe(1)
         ->and($status->vat_payer)->toBeTrue();
+});
+
+it('enriches the company base record with ANAF identity and the principal CAEN', function (): void {
+    Storage::fake('companies-test');
+
+    $body = json_encode(['found' => [[
+        'date_generale' => [
+            'cui' => 43314643, 'denumire' => 'NORDIS HERASTRAU S.R.L.', 'nrRegCom' => 'J40/15218/2020',
+            'cod_CAEN' => '4110', 'stare_inregistrare' => 'INREGISTRAT din data 11.11.2020',
+        ],
+        'inregistrare_scop_Tva' => ['scpTVA' => true],
+    ]], 'notFound' => []], JSON_THROW_ON_ERROR);
+
+    app()->instance(HttpFetcher::class, fakeAnaf($body));
+
+    app(RefreshTaxStatus::class)->refresh('43314643');
+
+    $company = Company::query()->where('cui', '43314643')->sole();
+
+    expect($company->name)->toBe('NORDIS HERASTRAU S.R.L.')
+        ->and($company->reg_com)->toBe('J40/15218/2020')
+        ->and($company->caen_code)->toBe('4110')
+        ->and($company->caen_revision)->toBe(CaenRevision::Rev2)
+        ->and($company->status)->toBe(CompanyStatus::Active)
+        ->and($company->source)->toBe('anaf');
 });
 
 it('degrades to no snapshot when a 200 answer is not JSON, keeping the raw body', function (): void {

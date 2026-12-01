@@ -9,7 +9,9 @@ use Illuminate\Support\Carbon;
 use JsonException;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Contracts\ObjectStore;
+use Kern\Companies\Enums\CaenRevision;
 use Kern\Companies\Enums\SourceName;
+use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyTaxStatus;
 use RuntimeException;
 
@@ -83,6 +85,40 @@ final readonly class RefreshTaxStatus
             'raw_object_key' => $key,
         ]);
 
+        $this->enrichCompany(GeneralData::fromFound($found[0]));
+
         return CompanyTaxStatus::query()->find($cui);
+    }
+
+    /**
+     * Carry ANAF's identity into the base record: the principal CAEN (ANAF's to give), and — when the
+     * company is not yet in the record — its name, registration number and standing, so an installation
+     * that holds no bulk ONRC import still gains a company the day someone looks at it. An existing row's
+     * name and standing are left to their own source (ONRC); only the principal activity and the
+     * last-seen time are refreshed here.
+     */
+    private function enrichCompany(GeneralData $general): void
+    {
+        if ($general->cui === '') {
+            return;
+        }
+
+        $company = Company::query()->firstOrNew(['cui' => $general->cui]);
+
+        if (! $company->exists) {
+            $company->name = $general->name ?? $general->cui;
+            $company->reg_com = $general->regCom;
+            $company->status = $general->status;
+            $company->source = SourceName::Anaf->value;
+            $company->first_seen_at = Carbon::now();
+        }
+
+        if ($general->caenCode !== null) {
+            $company->caen_code = $general->caenCode;
+            $company->caen_revision = CaenRevision::Rev2;
+        }
+
+        $company->last_seen_at = Carbon::now();
+        $company->save();
     }
 }
