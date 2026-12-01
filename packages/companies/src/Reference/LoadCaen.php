@@ -31,7 +31,7 @@ final readonly class LoadCaen
         $buffer = [];
         $written = 0;
 
-        foreach (CsvReader::rows($path) as $row) {
+        foreach (CsvReader::rows($path, ',') as $row) {
             self::require($row);
 
             $revision = CaenRevision::tryFrom($row['revision']);

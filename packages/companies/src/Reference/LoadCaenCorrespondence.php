@@ -30,7 +30,7 @@ final readonly class LoadCaenCorrespondence
         $buffer = [];
         $written = 0;
 
-        foreach (CsvReader::rows($path) as $row) {
+        foreach (CsvReader::rows($path, ',') as $row) {
             self::require($row);
 
             $buffer[] = [

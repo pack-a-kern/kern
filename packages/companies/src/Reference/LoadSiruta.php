@@ -36,7 +36,7 @@ final readonly class LoadSiruta
         $buffer = [];
         $written = 0;
 
-        foreach (CsvReader::rows($path) as $row) {
+        foreach (CsvReader::rows($path, ',') as $row) {
             self::require($row);
 
             $kind = TerritorialKind::tryFrom($row['kind']);
