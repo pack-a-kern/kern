@@ -27,7 +27,8 @@ final readonly class CompaniesConfig
         public SearchConfig $search,
         public ScheduleConfig $schedule,
         public ReferenceConfig $reference,
-    ) {}
+    ) {
+    }
 
     public static function read(ConfigRepository $config): self
     {
@@ -97,11 +98,13 @@ final readonly class CompaniesConfig
     {
         $value = $config->get($key);
 
-        if (! is_numeric($value) || (int) $value != $value) {
+        if (is_int($value)) {
+            $int = $value;
+        } elseif (is_string($value) && preg_match('/^-?\d+$/', trim($value)) === 1) {
+            $int = (int) trim($value);
+        } else {
             throw new InvalidArgumentException("{$var} must be a whole number.");
         }
-
-        $int = (int) $value;
 
         if ($int < $min || $int > $max) {
             throw new InvalidArgumentException("{$var} must be between {$min} and {$max}.");

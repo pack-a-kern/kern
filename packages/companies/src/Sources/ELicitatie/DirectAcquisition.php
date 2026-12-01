@@ -29,7 +29,8 @@ final readonly class DirectAcquisition
         public ?int $closingValueBani,
         public ?string $publishedAt,
         public ?string $finalizedAt,
-    ) {}
+    ) {
+    }
 
     /**
      * @param  array<string, mixed>  $row

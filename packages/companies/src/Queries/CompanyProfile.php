@@ -19,7 +19,9 @@ use Kern\Companies\Support\FiscalCode;
  */
 final readonly class CompanyProfile
 {
-    public function __construct(private SearchConfig $config) {}
+    public function __construct(private SearchConfig $config)
+    {
+    }
 
     public function forCui(string $cui): ?CompanyProfileData
     {

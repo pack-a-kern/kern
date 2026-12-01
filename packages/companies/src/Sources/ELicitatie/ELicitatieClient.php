@@ -22,7 +22,8 @@ final readonly class ELicitatieClient
     public function __construct(
         private HttpFetcher $fetcher,
         private ELicitatieConfig $config,
-    ) {}
+    ) {
+    }
 
     /**
      * One page of the direct acquisitions finalised on a given day (`YYYY-MM-DD`). The historic host

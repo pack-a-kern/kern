@@ -20,7 +20,8 @@ final readonly class ScheduleConfig
         public bool $enabled,
         public string $time,
         public array $sources,
-    ) {}
+    ) {
+    }
 
     public function runs(SourceName $source): bool
     {

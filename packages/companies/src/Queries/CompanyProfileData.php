@@ -25,5 +25,6 @@ final readonly class CompanyProfileData
         public ?CompanyProcurementStat $procurement,
         public int $caseCount,
         public Collection $recentContracts,
-    ) {}
+    ) {
+    }
 }

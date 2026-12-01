@@ -16,5 +16,6 @@ final readonly class ELicitatieConfig
         public string $historicBaseUrl,
         public int $pageSize,
         public int $writeChunk,
-    ) {}
+    ) {
+    }
 }

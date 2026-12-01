@@ -14,5 +14,6 @@ final readonly class PortalConfig
     public function __construct(
         public string $queryUrl,
         public int $maxCases,
-    ) {}
+    ) {
+    }
 }

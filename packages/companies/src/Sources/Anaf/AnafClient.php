@@ -17,7 +17,8 @@ final readonly class AnafClient
     public function __construct(
         private HttpFetcher $fetcher,
         private AnafConfig $config,
-    ) {}
+    ) {
+    }
 
     /**
      * @param  list<string>  $cuis  at most the configured batch size

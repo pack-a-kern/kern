@@ -13,5 +13,6 @@ final readonly class StorageConfig
     public function __construct(
         public string $disk,
         public string $prefix,
-    ) {}
+    ) {
+    }
 }

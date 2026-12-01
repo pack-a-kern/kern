@@ -27,7 +27,8 @@ final readonly class AllowlistedHttpFetcher implements HttpFetcher
         private array $allowedHosts,
         private string $userAgent,
         private int $timeoutSeconds,
-    ) {}
+    ) {
+    }
 
     public function get(string $url, array $headers = []): FetchResponse
     {

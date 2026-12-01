@@ -15,5 +15,6 @@ final readonly class AnafConfig
         public string $tvaUrl,
         public int $batchSize,
         public int $statusTtlDays,
-    ) {}
+    ) {
+    }
 }

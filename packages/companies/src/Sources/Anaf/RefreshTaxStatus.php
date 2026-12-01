@@ -24,7 +24,8 @@ final readonly class RefreshTaxStatus
         private AnafClient $client,
         private ObjectStore $store,
         private AnafConfig $config,
-    ) {}
+    ) {
+    }
 
     public function refreshIfStale(string $cui): ?CompanyTaxStatus
     {

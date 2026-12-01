@@ -16,7 +16,9 @@ function fakeELicitatie(string $body): HttpFetcher
     return new class ($body) implements HttpFetcher {
         public int $calls = 0;
 
-        public function __construct(private string $body) {}
+        public function __construct(private string $body)
+        {
+        }
 
         public function get(string $url, array $headers = []): FetchResponse
         {

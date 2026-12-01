@@ -26,7 +26,8 @@ final readonly class TaxStatus
         public ?string $inactiveSince,
         public ?string $reactivatedAt,
         public bool $efactura,
-    ) {}
+    ) {
+    }
 
     /**
      * @param  array<string, mixed>  $found

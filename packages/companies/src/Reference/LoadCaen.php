@@ -21,7 +21,9 @@ final readonly class LoadCaen
 {
     private const REQUIRED = ['revision', 'code', 'kind', 'label'];
 
-    public function __construct(private ReferenceConfig $config) {}
+    public function __construct(private ReferenceConfig $config)
+    {
+    }
 
     public function load(string $path): int
     {

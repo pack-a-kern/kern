@@ -20,7 +20,8 @@ final readonly class FetchResponse
         public string $body,
         public array $headers = [],
         public string $effectiveUrl = '',
-    ) {}
+    ) {
+    }
 
     public function successful(): bool
     {

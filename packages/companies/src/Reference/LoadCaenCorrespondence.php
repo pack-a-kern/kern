@@ -20,7 +20,9 @@ final readonly class LoadCaenCorrespondence
 {
     private const REQUIRED = ['from_revision', 'from_code', 'to_revision', 'to_code'];
 
-    public function __construct(private ReferenceConfig $config) {}
+    public function __construct(private ReferenceConfig $config)
+    {
+    }
 
     public function load(string $path): int
     {

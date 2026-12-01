@@ -10,7 +10,9 @@ use Kern\Companies\Models\CompanyProcurement;
 function fakeRun(string $body): HttpFetcher
 {
     return new class ($body) implements HttpFetcher {
-        public function __construct(private string $body) {}
+        public function __construct(private string $body)
+        {
+        }
 
         public function get(string $url, array $headers = []): FetchResponse
         {

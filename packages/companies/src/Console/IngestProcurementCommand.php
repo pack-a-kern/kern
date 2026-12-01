@@ -22,7 +22,7 @@ final class IngestProcurementCommand extends Command
         {--to= : the last day to read, YYYY-MM-DD; defaults to --from}
         {--historic : read from the pre-2019 archive host}';
 
-    protected $description = "Read a day or range of SEAP/e-licitatie direct acquisitions into the companies record.";
+    protected $description = 'Read a day or range of SEAP/e-licitatie direct acquisitions into the companies record.';
 
     public function handle(ImportDirectAcquisitions $import): int
     {

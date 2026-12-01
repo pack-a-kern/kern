@@ -30,7 +30,8 @@ final readonly class FetchCompanyCases
         private PortalClient $client,
         private ObjectStore $store,
         private PortalConfig $config,
-    ) {}
+    ) {
+    }
 
     /** Fetch and store the cases where `$name` is a party; returns how many were kept. */
     public function fetch(string $cui, string $name): int

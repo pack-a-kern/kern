@@ -10,5 +10,7 @@ namespace Kern\Companies\Config;
  */
 final readonly class ReferenceConfig
 {
-    public function __construct(public int $loadChunk) {}
+    public function __construct(public int $loadChunk)
+    {
+    }
 }

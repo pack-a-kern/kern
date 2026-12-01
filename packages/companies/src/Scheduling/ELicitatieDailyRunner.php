@@ -14,7 +14,9 @@ use Kern\Companies\Sources\ELicitatie\ImportDirectAcquisitions;
  */
 final readonly class ELicitatieDailyRunner implements ScheduledRunner
 {
-    public function __construct(private ImportDirectAcquisitions $import) {}
+    public function __construct(private ImportDirectAcquisitions $import)
+    {
+    }
 
     public function source(): SourceName
     {

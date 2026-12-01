@@ -26,7 +26,9 @@ final readonly class LoadSiruta
         'county_plate', 'region', 'latitude', 'longitude', 'updated_at',
     ];
 
-    public function __construct(private ReferenceConfig $config) {}
+    public function __construct(private ReferenceConfig $config)
+    {
+    }
 
     public function load(string $path): int
     {

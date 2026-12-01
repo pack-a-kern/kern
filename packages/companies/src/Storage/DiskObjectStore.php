@@ -18,7 +18,8 @@ final readonly class DiskObjectStore implements ObjectStore
         private Factory $filesystem,
         private string $disk,
         private string $prefix,
-    ) {}
+    ) {
+    }
 
     public function put(string $key, string $contents): string
     {

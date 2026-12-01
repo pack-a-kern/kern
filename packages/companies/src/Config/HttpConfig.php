@@ -17,5 +17,6 @@ final readonly class HttpConfig
         public string $userAgent,
         public int $timeoutSeconds,
         public array $allowedHosts,
-    ) {}
+    ) {
+    }
 }

@@ -34,7 +34,8 @@ final readonly class ImportDirectAcquisitions
         private ELicitatieClient $client,
         private ObjectStore $store,
         private ELicitatieConfig $config,
-    ) {}
+    ) {
+    }
 
     /** Import the direct acquisitions finalised on `$day` (`YYYY-MM-DD`). Returns how many records were written. */
     public function importDay(string $day, bool $historic = false): int

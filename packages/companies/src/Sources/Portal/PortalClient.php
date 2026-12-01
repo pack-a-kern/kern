@@ -20,7 +20,8 @@ final readonly class PortalClient
     public function __construct(
         private HttpFetcher $fetcher,
         private PortalConfig $config,
-    ) {}
+    ) {
+    }
 
     public function searchByParty(string $partyName): FetchResponse
     {

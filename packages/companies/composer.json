@@ -11,7 +11,9 @@
         "illuminate/support": "^13.0"
     },
     "require-dev": {
+        "kern/audit": "@dev",
         "kern/legislation": "@dev",
+        "kern/notifications": "@dev",
         "kern/platform": "@dev",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^5.1"

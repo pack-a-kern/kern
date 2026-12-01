@@ -22,5 +22,6 @@ final readonly class CaseRecord
         public ?string $modifiedAt,
         public int $partyCount,
         public ?string $companyRole,
-    ) {}
+    ) {
+    }
 }
