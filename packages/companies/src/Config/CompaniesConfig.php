@@ -22,6 +22,7 @@ final readonly class CompaniesConfig
         public StorageConfig $storage,
         public ELicitatieConfig $elicitatie,
         public AnafConfig $anaf,
+        public PortalConfig $portal,
     ) {}
 
     public static function read(ConfigRepository $config): self
@@ -46,6 +47,10 @@ final readonly class CompaniesConfig
                 tvaUrl: self::url($config, 'companies.anaf.tva_url', 'COMPANIES_ANAF_TVA_URL'),
                 batchSize: self::intInRange($config, 'companies.anaf.batch_size', 'COMPANIES_ANAF_BATCH_SIZE', 1, 100),
                 statusTtlDays: self::intInRange($config, 'companies.anaf.status_ttl_days', 'COMPANIES_ANAF_STATUS_TTL_DAYS', 1, 365),
+            ),
+            new PortalConfig(
+                queryUrl: self::url($config, 'companies.portal.query_url', 'COMPANIES_PORTAL_QUERY_URL'),
+                maxCases: self::intInRange($config, 'companies.portal.max_cases', 'COMPANIES_PORTAL_MAX_CASES', 1, 1000),
             ),
         );
     }

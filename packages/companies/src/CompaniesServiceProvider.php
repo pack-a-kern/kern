@@ -12,6 +12,8 @@ use Illuminate\Support\ServiceProvider;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\CompaniesConfig;
 use Kern\Companies\Config\ELicitatieConfig;
+use Kern\Companies\Config\PortalConfig;
+use Kern\Companies\Console\FetchCompanyCasesCommand;
 use Kern\Companies\Console\IngestProcurementCommand;
 use Kern\Companies\Console\RefreshTaxStatusCommand;
 use Kern\Companies\Contracts\HttpFetcher;
@@ -55,6 +57,7 @@ final class CompaniesServiceProvider extends ServiceProvider
         // A source adapter is handed only the section of configuration it needs, not the whole object.
         $this->app->singleton(ELicitatieConfig::class, static fn (Application $app): ELicitatieConfig => $app->make(CompaniesConfig::class)->elicitatie);
         $this->app->singleton(AnafConfig::class, static fn (Application $app): AnafConfig => $app->make(CompaniesConfig::class)->anaf);
+        $this->app->singleton(PortalConfig::class, static fn (Application $app): PortalConfig => $app->make(CompaniesConfig::class)->portal);
     }
 
     public function boot(): void
@@ -62,7 +65,7 @@ final class CompaniesServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
 
         if ($this->app->runningInConsole()) {
-            $this->commands([IngestProcurementCommand::class, RefreshTaxStatusCommand::class]);
+            $this->commands([IngestProcurementCommand::class, RefreshTaxStatusCommand::class, FetchCompanyCasesCommand::class]);
         }
     }
 }

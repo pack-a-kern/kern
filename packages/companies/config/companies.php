@@ -34,4 +34,9 @@ return [
         'status_ttl_days' => env('COMPANIES_ANAF_STATUS_TTL_DAYS'),
     ],
 
+    'portal' => [
+        'query_url' => env('COMPANIES_PORTAL_QUERY_URL'),
+        'max_cases' => env('COMPANIES_PORTAL_MAX_CASES'),
+    ],
+
 ];
