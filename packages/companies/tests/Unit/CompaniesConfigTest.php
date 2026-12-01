@@ -35,6 +35,7 @@ function companiesConfig(array $overrides = []): Repository
             'onrc' => ['dataset_query' => 'Firme', 'nomenclature_query' => 'Nomenclatoare', 'format_preference' => 'csv', 'delimiter' => '^'],
             'siruta' => ['dataset_query' => 'SIRUTA', 'format_preference' => 'csv,xlsx', 'delimiter' => ';'],
             'mfinante' => ['dataset_query' => 'Situațiile financiare', 'format_preference' => 'txt', 'delimiter' => ','],
+            'procurement' => ['dataset_query' => 'Achiziții publice', 'format_preference' => 'xlsx', 'delimiter' => ','],
             'endpoints' => ['enabled' => true, 'prefix' => 'api', 'middleware' => 'auth:sanctum | throttle:60,1'],
         ],
     ];

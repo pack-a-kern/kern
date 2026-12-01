@@ -15,7 +15,7 @@ The design is recorded in **ADR 0032** (`docs/adr/0032-companies-are-a-package-o
 | `ext_companies` | one row per company: identity, legal form, standing, principal CAEN, place (names + SIRUTA codes), address | ONRC open data / ANAF |
 | `ext_company_tax_status` | live VAT / cash-VAT / split-VAT / inactivity / e-Invoice standing, one snapshot per CUI | ANAF v9 |
 | `ext_company_financials` | yearly accounts (bilanț): turnover, result, assets, liabilities, equity, employees | Ministry of Finance |
-| `ext_company_procurement` | public contracts (direct acquisitions, tenders) the company took part in | SEAP / e-licitație |
+| `ext_company_procurement` | public contracts (direct acquisitions + tenders) with CPV, authority, value | SEAP open data + e-licitație API |
 | `ext_company_procurement_stats` | the per-CUI procurement roll-up a profile reads instead of scanning the millions | derived |
 | `ext_company_cases` | court cases — **non-personal facts only**: case number, court, subject, stage, party *count*, the company's own role | portal.just.ro |
 | `ext_siruta` | the territorial nomenclature (county → locality → sector) | INS SIRUTA (data.gov.ro) |
@@ -158,8 +158,17 @@ php artisan companies:import-caen            # CAEN nomenclature, both revisions
 php artisan companies:import-authorized-caen # every authorised activity per company (~440 MB, ~15M rows)
 php artisan companies:import-siruta          # territorial nomenclature (official SIRUTA file)
 php artisan companies:import-financials      # latest year of accounts / bilanț (Ministry of Finance)
-php artisan companies:ingest-procurement --from=2024-01-01 --to=2024-01-31   # SEAP backfill by range
+php artisan companies:import-procurement-reports           # a year of SEAP history (ADR open data), --year to backfill
+php artisan companies:ingest-procurement --from=2024-01-01 --to=2024-01-31   # SEAP gap-fill via the live API
 ```
+
+**Procurement comes from two channels.** The history is ADR's "Achiziții publice {year}" open data — the
+quarterly SEAP reports, read for both the **direct acquisitions** (`raport-achizitii-directe`) and the
+**tender contracts** (`raport-contracte`), each a streamed `.xlsx` carrying the CPV code, the authority, the
+winning supplier (with CUI), the value and the dates. Only the streamable `.xlsx` quarters are read; ADR
+sometimes publishes a quarter as legacy binary `.xls` (which cannot be streamed) — the **live e-licitație
+JSON API** (`companies:ingest-procurement`) covers those and the current quarter the reports have not caught
+up to. Both channels write the one `ext_company_procurement` table and dedupe on `(kind, external_id)`.
 
 The watcher advances every enabled scheduled source:
 
@@ -207,6 +216,7 @@ GET {prefix}/companies/status/{source}   a source's recent run history
 GET {prefix}/companies/{cui}             a company's profile
 GET {prefix}/companies?q=…               search by name or CUI
 GET {prefix}/companies?caen=4110&caen_revision=rev2   filter by activity
+GET {prefix}/companies/procurement?cpv=39294100-0     procurement by CPV code (count, total, recent records)
 ```
 
 From the command line:

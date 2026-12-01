@@ -80,6 +80,13 @@ return [
         'delimiter' => env('COMPANIES_MFINANTE_DELIMITER'),
     ],
 
+    // SEAP procurement history — ADR's "Achiziții publice {year}" quarterly XLSX reports (the API fills the gap).
+    'procurement' => [
+        'dataset_query' => env('COMPANIES_PROCUREMENT_DATASET_QUERY'),
+        'format_preference' => env('COMPANIES_PROCUREMENT_FORMAT_PREFERENCE'),
+        'delimiter' => env('COMPANIES_PROCUREMENT_DELIMITER'),
+    ],
+
     'endpoints' => [
         'enabled' => env('COMPANIES_ENDPOINTS_ENABLED'),
         'prefix' => env('COMPANIES_ENDPOINTS_PREFIX'),

@@ -68,6 +68,9 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.mfinante.dataset_query', 'Situațiile financiare');
         $app['config']->set('companies.mfinante.format_preference', 'txt');
         $app['config']->set('companies.mfinante.delimiter', ',');
+        $app['config']->set('companies.procurement.dataset_query', 'Achiziții publice');
+        $app['config']->set('companies.procurement.format_preference', 'xlsx');
+        $app['config']->set('companies.procurement.delimiter', ',');
         $app['config']->set('companies.endpoints.enabled', true);
         $app['config']->set('companies.endpoints.prefix', 'api');
         $app['config']->set('companies.endpoints.middleware', '');

@@ -31,6 +31,7 @@ final readonly class CompaniesConfig
         public BulkSourceConfig $onrc,
         public BulkSourceConfig $siruta,
         public BulkSourceConfig $mfinante,
+        public BulkSourceConfig $procurement,
         public EndpointsConfig $endpoints,
     ) {
     }
@@ -82,6 +83,7 @@ final readonly class CompaniesConfig
             self::bulkSource($config, 'companies.onrc', 'COMPANIES_ONRC'),
             self::bulkSource($config, 'companies.siruta', 'COMPANIES_SIRUTA'),
             self::bulkSource($config, 'companies.mfinante', 'COMPANIES_MFINANTE'),
+            self::bulkSource($config, 'companies.procurement', 'COMPANIES_PROCUREMENT'),
             new EndpointsConfig(
                 enabled: self::bool($config, 'companies.endpoints.enabled', 'COMPANIES_ENDPOINTS_ENABLED'),
                 prefix: self::string($config, 'companies.endpoints.prefix', 'COMPANIES_ENDPOINTS_PREFIX'),

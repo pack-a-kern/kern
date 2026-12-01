@@ -15,6 +15,7 @@ enum SourceName: string
     case MinisterulFinantelor = 'mf';
     case Anaf = 'anaf';
     case ELicitatie = 'elicitatie';
+    case SeapOpenData = 'seap_od';
     case Bpi = 'bpi';
     case Portal = 'portal';
     case Siruta = 'siruta';
