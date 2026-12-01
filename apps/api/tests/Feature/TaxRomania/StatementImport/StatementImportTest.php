@@ -16,6 +16,7 @@ use Kern\Documents\Enums\DocumentStatus;
 use Kern\Documents\Models\Document;
 use Kern\Platform\Identity\Models\User;
 use Kern\Platform\KeyManagement\SubjectDekService;
+use Kern\Platform\Tenancy\TenantContext;
 use Kern\Platform\Tenancy\TenantScope;
 use Kern\Platform\Testing\InMemoryDekRepository;
 use Kern\Platform\Testing\InMemoryKeyManagementService;
@@ -23,6 +24,7 @@ use Kern\TaxRomania\Banks\Models\Bank;
 use Kern\TaxRomania\StatementImport\Actions\RequestColumnSuggestion;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\ParsedStatementFile;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementColumn;
+use Kern\TaxRomania\StatementImport\Enums\ClassificationMode;
 use Kern\TaxRomania\StatementImport\Enums\StatementFormat;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
 use Kern\TaxRomania\StatementImport\Exceptions\ImportNotOpenException;
@@ -40,6 +42,7 @@ use Kern\TaxRomania\Subjects\Models\SubjectMembership;
 use Kern\TaxRomania\Subjects\Models\TaxSubject;
 use Kern\TaxRomania\Wallet\Enums\AccountKind;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
+use Kern\TaxRomania\Wallet\Models\Counterparty;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
 use ReflectionProperty;
@@ -581,14 +584,43 @@ it('hands the classification job someone to act as', function (): void {
         ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", mappingBody())
         ->assertOk();
 
-    // The round starts when the person goes on from the payee-cleaning gate, not at mapping; the
-    // actor who passes the gate is the one it is handed.
+    // Passing the payee gate opens the categorization gate, not the round; the round starts when the
+    // person chooses how to ask, and the actor who chose is the one it is handed.
     $this->actingAs($user)
         ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/payees/skip")
         ->assertStatus(202);
 
+    Queue::assertNotPushed(ProposeRowCategories::class);
+
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/categorize", ['mode' => 'payee'])
+        ->assertStatus(202);
+
     Queue::assertPushed(ProposeRowCategories::class, function (ProposeRowCategories $job) use ($user): bool {
         return (new ReflectionProperty($job, 'actorId'))->getValue($job) === $user->id;
+    });
+});
+
+it('starts the round in the mode the person chose', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    $import = startImport($this, $user, $subjectId, $accountId);
+
+    $this->actingAs($user)
+        ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", mappingBody())
+        ->assertOk();
+
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/payees/skip")
+        ->assertStatus(202);
+
+    Queue::fake();
+
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/categorize", ['mode' => 'transaction'])
+        ->assertStatus(202);
+
+    Queue::assertPushed(ProposeRowCategories::class, function (ProposeRowCategories $job): bool {
+        return (new ReflectionProperty($job, 'mode'))->getValue($job) === ClassificationMode::Transaction;
     });
 });
 
@@ -775,12 +807,13 @@ it('keeps a counterparty in one batch, at whatever size is configured', function
 });
 
 /**
- * The moment the rows are staged, the import says suggestions are coming — before any job has run.
+ * Passing the payee gate opens the categorization gate: the screen waits on the person choosing how
+ * to ask before any job runs.
  *
  * Otherwise the screen would still hold the previous round, finished, and show a review about to be
  * rewritten under the person reading it.
  */
-it('says suggestions are coming once the person goes on from the cleaning gate', function (): void {
+it('opens the categorization gate once the person goes on from the cleaning gate', function (): void {
     [$user, $subjectId, $accountId] = importer();
     $import = startImport($this, $user, $subjectId, $accountId, 'extras-in-asteptare.csv');
 
@@ -799,19 +832,29 @@ it('says suggestions are coming once the person goes on from the cleaning gate',
         ->and($atGate->json('preview.classification'))->toBeNull()
         ->and($atGate->json('preview.payees.state'))->toBe('pending');
 
-    // Going on from the gate queues the round, which is what the screen then waits behind.
+    // Going on from the payee gate opens the categorization gate — a choice pending, no round yet.
     $this->actingAs($user)
         ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/payees/skip")
         ->assertStatus(202);
 
-    $shown = $this->actingAs($user)
+    Queue::assertNotPushed(ProposeRowCategories::class);
+
+    $atChoice = $this->actingAs($user)
         ->getJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}")
         ->assertOk();
 
-    expect($shown->json('import.status'))->toBe('REVIEW')
-        ->and($shown->json('preview.classification'))->not->toBeNull()
-        ->and($shown->json('preview.classification.expected'))->toBeNull()
-        ->and($shown->json('preview.classification.failure'))->toBeNull();
+    expect($atChoice->json('import.status'))->toBe('REVIEW')
+        ->and($atChoice->json('preview.classification'))->not->toBeNull()
+        ->and($atChoice->json('preview.classification.choice'))->toBe('pending')
+        ->and($atChoice->json('preview.classification.expected'))->toBeNull()
+        ->and($atChoice->json('preview.classification.failure'))->toBeNull();
+
+    // Choosing starts the round, which is what the screen then waits behind.
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/categorize", ['mode' => 'payee'])
+        ->assertStatus(202);
+
+    Queue::assertPushed(ProposeRowCategories::class);
 });
 
 it('asks no model at all where an installation has turned the suggestions off', function (): void {
@@ -848,9 +891,14 @@ it('records that no model was asked, so the screen does not wait for one', funct
         ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", mappingBody())
         ->assertOk();
 
-    // Going on from the gate runs the round, which finds no model to ask and records as much.
+    // Going on from the payee gate opens the categorization gate; choosing runs the round, which finds
+    // no model to ask and records as much.
     $this->actingAs($user)
         ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/payees/skip")
+        ->assertStatus(202);
+
+    $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/categorize", ['mode' => 'payee'])
         ->assertStatus(202);
 
     $shown = $this->actingAs($user)
@@ -1482,4 +1530,72 @@ it('stages a long statement in a few inserts, each field still sealed by its cas
         ->and($raw)->toBeString()->not->toContain('PLATA 450')
         ->and([$row->description_ciphertext, $row->amount_minor, $row->booked_at?->toDateString(), $row->included])
         ->toBe(['PLATA 450', -45_000, '2026-03-03', true]);
+});
+
+/**
+ * Two staged incoming lines of one payee, with different categories, committed in a given mode.
+ *
+ * Builds the rows directly — the point is the commit's remembering, not the round that would have
+ * proposed them — with the first (lower row number) carrying `SALARY_PENSION` and the second
+ * `DIVIDENDS`, both valid incoming categories.
+ */
+function commitTwoLinePayee(TestCase $case, ClassificationMode $mode): string
+{
+    [$user, $subjectId, $accountId] = importer();
+    app(TenantContext::class)->authorizeAndActivate($user->id, $subjectId);
+
+    $import = StatementImport::create([
+        'tax_subject_id' => $subjectId,
+        'account_id' => $accountId,
+        'status' => StatementImportStatus::IMPORTING,
+    ]);
+
+    // Record the mode the way the gate would: the payee way leaves it unset (its default).
+    if ($mode === ClassificationMode::Transaction) {
+        $import->awaitCategorizationChoice();
+        $import->chooseCategorizationMode(ClassificationMode::Transaction);
+    }
+
+    foreach ([[1, 'SALARY_PENSION', 500_000], [2, 'DIVIDENDS', 200_000]] as [$number, $category, $amount]) {
+        StatementImportRow::create([
+            'import_id' => $import->id,
+            'tax_subject_id' => $subjectId,
+            'row_number' => $number,
+            'booked_at' => '2026-03-05',
+            'amount_minor' => $amount,
+            'currency_code' => 'RON',
+            'description_ciphertext' => 'venit',
+            'counterparty_ciphertext' => 'ACME SA',
+            'counterparty_blind_index' => 'bidx-acme-in',
+            'category_code' => $category,
+            'included' => true,
+        ]);
+    }
+
+    WriteStatementRows::dispatch($import->id, $user->id);
+
+    return $subjectId;
+}
+
+it('keeps the first line as a new payee default when asking by transaction', function (): void {
+    commitTwoLinePayee($this, ClassificationMode::Transaction);
+
+    $payee = Counterparty::withoutGlobalScope(TenantScope::class)
+        ->where('counterparty_blind_index', 'bidx-acme-in')
+        ->firstOrFail();
+
+    // The first line's category, not the last: by transaction the one default is set once and left,
+    // because the payee's lines genuinely differ and no single category is the right one.
+    expect($payee->category_code)->toBe('SALARY_PENSION');
+});
+
+it('refreshes the payee default from the last line the normal way', function (): void {
+    commitTwoLinePayee($this, ClassificationMode::Payee);
+
+    $payee = Counterparty::withoutGlobalScope(TenantScope::class)
+        ->where('counterparty_blind_index', 'bidx-acme-in')
+        ->firstOrFail();
+
+    // The payee way is unchanged: last-wins, so the last row's category stands as the default.
+    expect($payee->category_code)->toBe('DIVIDENDS');
 });

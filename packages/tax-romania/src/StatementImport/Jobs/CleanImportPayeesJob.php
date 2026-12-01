@@ -30,10 +30,10 @@ use Kern\TaxRomania\StatementImport\Services\CleanImportPayees;
  * ## The actor and the hand-off
  *
  * The person who asked for the cleaning travels with it: reading and writing the subject's own rows
- * needs a bound tenant, as the classifier job's does. When the cleaning finishes, the model round the
- * mapping used to start begins here instead — on the tidied names. If the cleaner cannot be reached
- * the gate is marked failed and nothing is classified: the person can try again or go on without it,
- * and the names are left exactly as they were.
+ * needs a bound tenant, as the classifier job's does. When the cleaning finishes, the categorization
+ * gate opens — on the tidied names — for the person to pick how to ask. If the cleaner cannot be
+ * reached the gate is marked failed and nothing is classified: the person can try again or go on
+ * without it, and the names are left exactly as they were.
  */
 final class CleanImportPayeesJob implements ShouldQueue
 {
@@ -83,8 +83,8 @@ final class CleanImportPayeesJob implements ShouldQueue
         $import->finishPayeeClean($summary['changed'], $total);
         StatementImportChanged::dispatch($import->id, $import->tax_subject_id, $import->status);
 
-        // The round the mapping used to start now begins, on the cleaned names.
-        ($beginClassification)($import, $this->actorId);
+        // The categorization gate now opens on the cleaned names — the person picks how to ask.
+        ($beginClassification)($import);
         StatementImportChanged::dispatch($import->id, $import->tax_subject_id, $import->status);
     }
 }

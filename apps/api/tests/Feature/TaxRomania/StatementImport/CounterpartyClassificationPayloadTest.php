@@ -253,3 +253,46 @@ it('lets the schema refuse a second tag, rather than only asking for one', funct
 
     expect($tags['maxItems'])->toBe(1);
 });
+
+it('splits a payee into a group per line when asking by transaction', function (): void {
+    Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => '{"results":[]}']]]])]);
+
+    [$subjectId] = boundSubject('acme sa');
+
+    // One payee paying two different things in, and a repeat of the first line — the salary/dividend
+    // case one answer per payee cannot tell apart.
+    $rows = classifiedRows($subjectId, [
+        ['name' => 'ACME SA', 'description' => 'SALARIU', 'amount' => 500_000],
+        ['name' => 'ACME SA', 'description' => 'DIVIDENDE', 'amount' => 200_000],
+        ['name' => 'ACME SA', 'description' => 'SALARIU', 'amount' => 500_000],
+    ]);
+
+    app(ClassifyCounterparties::class)->classify($subjectId, $rows, byLine: true);
+
+    /** @var list<array<string, mixed>> $counterparties */
+    $counterparties = data_get(sentPayload(), 'counterparties', []);
+
+    // Two groups, not one — salary apart from dividends — while the repeated salary line folds in.
+    expect($counterparties)->toHaveCount(2);
+
+    $byLine = collect($counterparties)->keyBy(fn (array $c): string => (string) data_get($c, 'descriptions.0'));
+
+    expect($byLine->keys()->sort()->values()->all())->toBe(['DIVIDENDE', 'SALARIU'])
+        ->and($byLine['SALARIU']['rows'])->toBe(2)
+        ->and($byLine['DIVIDENDE']['rows'])->toBe(1);
+});
+
+it('keeps one group per payee the normal way, whatever the lines say', function (): void {
+    Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => '{"results":[]}']]]])]);
+
+    [$subjectId] = boundSubject('acme sa');
+
+    $rows = classifiedRows($subjectId, [
+        ['name' => 'ACME SA', 'description' => 'SALARIU', 'amount' => 500_000],
+        ['name' => 'ACME SA', 'description' => 'DIVIDENDE', 'amount' => 200_000],
+    ]);
+
+    app(ClassifyCounterparties::class)->classify($subjectId, $rows);
+
+    expect(data_get(sentPayload(), 'counterparties'))->toHaveCount(1);
+});

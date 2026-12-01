@@ -54,6 +54,23 @@ final readonly class CleanImportPayees
 
         $cleaned = $counts === [] ? [] : $this->gateway->clean($counts);
 
+        // Every distinct tidy name that will actually change a row, so the blind index for all of them
+        // is computed in one request to the key manager rather than one per row. A large statement is
+        // hundreds of changed rows but only a handful of distinct cleaned names, and {@see CounterpartyDirectory::indexesFor()}
+        // was built to index a whole batch at once.
+        $targets = [];
+        foreach ($rows as $row) {
+            $name = (string) $row->counterparty_ciphertext;
+            $result = $cleaned[$name] ?? null;
+            if ($result !== null && $result->clean !== '' && $result->clean !== $name) {
+                $targets[$result->clean] = true;
+            }
+        }
+
+        $names = array_keys($targets);
+        /** @var array<string, ?string> $indexByName */
+        $indexByName = $names === [] ? [] : array_combine($names, $this->directory->indexesFor($names));
+
         $total = count($rows);
         $done = 0;
         $changed = 0;
@@ -71,7 +88,7 @@ final readonly class CleanImportPayees
 
                 if ($result !== null && $result->clean !== '' && $result->clean !== $name) {
                     $row->counterparty_ciphertext = $result->clean;
-                    $row->counterparty_blind_index = $this->directory->indexesFor([$result->clean])[0];
+                    $row->counterparty_blind_index = $indexByName[$result->clean];
                     $row->save();
                     $changed++;
                 }

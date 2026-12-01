@@ -121,6 +121,11 @@ final class WriteStatementRows implements ShouldQueue
 
         $chunk = max(1, $config->integer('statement_import.limits.commit_chunk'));
         $imported = 0;
+        // How the round was asked decides what one payee default means. The payee way gives a payee one
+        // category, so the last row's stands and refreshes the default each import. Asking per
+        // transaction gives a payee several, so there is no single right default: the first seen is
+        // kept, only when the payee has none yet, and a later import never clobbers it.
+        $byLine = $import->classificationMode()?->groupsByLine() ?? false;
 
         StatementImportRow::query()
             ->where('import_id', $import->id)
@@ -133,7 +138,7 @@ final class WriteStatementRows implements ShouldQueue
             // currency at all, which no report could ever add up. Left behind instead.
             ->whereNotNull('currency_code')
             ->orderBy('row_number')
-            ->chunkById($chunk, function ($rows) use ($import, $record, $tags, $rules, &$imported): void {
+            ->chunkById($chunk, function ($rows) use ($import, $record, $tags, $rules, $byLine, &$imported): void {
                 $inputs = [];
                 $tagIdsByRow = [];
 
@@ -199,8 +204,9 @@ final class WriteStatementRows implements ShouldQueue
                     }
 
                     $direction = MoneyDirection::ofAmount((int) $row->amount_minor);
+                    $key = $row->counterparty_blind_index . '|' . $direction->value;
 
-                    $answers[$row->counterparty_blind_index . '|' . $direction->value] = [
+                    $answer = [
                         'index' => $row->counterparty_blind_index,
                         'counterparty' => $row->counterparty_ciphertext,
                         'direction' => $direction,
@@ -208,10 +214,20 @@ final class WriteStatementRows implements ShouldQueue
                         'countryCode' => $row->country_code,
                         'tagIds' => $tagIdsByRow[$row->id] ?? [],
                     ];
+
+                    // The payee way: last-wins, so a payee's single category refreshes the default.
+                    // By transaction: first-wins, so the earliest line sets the one default and the
+                    // rest — which may differ — do not fight over it.
+                    if ($byLine) {
+                        $answers[$key] ??= $answer;
+                    } else {
+                        $answers[$key] = $answer;
+                    }
                 }
 
                 // Remembered from what was actually saved, and as the person's own answer: they went
-                // through these rows, whatever proposed them first.
+                // through these rows, whatever proposed them first. By transaction it only fills a
+                // default the payee does not already have, so a later import never overwrites it.
                 foreach ($answers as $answer) {
                     $rules->remember(
                         index: $answer['index'],
@@ -221,6 +237,7 @@ final class WriteStatementRows implements ShouldQueue
                         countryCode: $answer['countryCode'],
                         tagIds: $answer['tagIds'],
                         source: ProposalSource::PERSON,
+                        onlyWhenUndecided: $byLine,
                     );
                 }
             });

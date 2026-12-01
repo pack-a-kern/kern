@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kern\TaxRomania\StatementImport\Actions;
 
+use Kern\TaxRomania\StatementImport\Enums\ClassificationMode;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
 use Kern\TaxRomania\StatementImport\Events\StatementImportChanged;
 use Kern\TaxRomania\StatementImport\Exceptions\ImportNotOpenException;
@@ -27,9 +28,14 @@ final readonly class RequestRowSuggestions
         }
 
         // Recorded first, so the screen shows suggestions coming rather than the round that failed.
+        // Re-run in the way the person already chose at the gate — asking again does not ask again how.
         $import->queueClassification();
 
-        ProposeRowCategories::dispatch($import->id, $actorId);
+        ProposeRowCategories::dispatch(
+            $import->id,
+            $actorId,
+            $import->classificationMode() ?? ClassificationMode::Payee,
+        );
 
         StatementImportChanged::dispatch($import->id, $import->tax_subject_id, $import->status, true);
     }

@@ -1477,6 +1477,19 @@ export const ro = {
                 tidiedSome: '{changed} din {total} nume curățate — se propun categoriile.',
                 tidiedNone: 'Toate numele erau deja curate — se propun categoriile.',
             },
+            categorize: {
+                title: 'Propune categorii',
+                step: 'Categorii',
+                hint: 'Alege cum întrebăm modelul despre acest extras. Pleacă doar numele beneficiarilor și descrierile mascate, către același serviciu care a citit fișierul.',
+                question: 'Cum categorisim acest extras?',
+                lead: 'O etichetă pe beneficiar e rapidă și se reține pentru data viitoare. Analiza fiecărei tranzacții e mai lentă, dar deosebește liniile care împart același beneficiar.',
+                byPayee: 'După beneficiar',
+                byPayeeHint:
+                    'O categorie pe beneficiar — rapid și reținut pentru data viitoare. Un beneficiar care înseamnă două lucruri primește o singură etichetă.',
+                byTransaction: 'După tranzacție',
+                byTransactionHint:
+                    'Citește fiecare linie în parte, așa că un beneficiar care plătește și salariu, și dividende primește eticheta potrivită pentru fiecare. Costă mai mult și se reia la fiecare import.',
+            },
             done: {
                 title: 'Importat',
                 summary: '{imported} tranzacții importate, {duplicates} sărite pentru că existau deja.',

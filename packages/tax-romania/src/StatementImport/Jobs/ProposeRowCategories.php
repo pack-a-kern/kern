@@ -13,6 +13,7 @@ use Illuminate\Support\Str;
 use Kern\Platform\Tenancy\TenantContext;
 use Kern\Platform\Tenancy\TenantScope;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\AiAnswer;
+use Kern\TaxRomania\StatementImport\Enums\ClassificationMode;
 use Kern\TaxRomania\StatementImport\Enums\RowProposalSource;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
 use Kern\TaxRomania\StatementImport\Events\StatementImportChanged;
@@ -68,6 +69,7 @@ final class ProposeRowCategories implements ShouldQueue
     public function __construct(
         private readonly string $importId,
         private readonly ?string $actorId = null,
+        private readonly ClassificationMode $mode = ClassificationMode::Payee,
     ) {
     }
 
@@ -119,28 +121,34 @@ final class ProposeRowCategories implements ShouldQueue
             return;
         }
 
-        /** @var list<StatementImportRow> $rows */
-        $rows = StatementImportRow::withoutGlobalScope(TenantScope::class)
+        $query = StatementImportRow::withoutGlobalScope(TenantScope::class)
             ->where('import_id', $import->id)
-            // Rows a remembered answer already covers are left alone: a person's own earlier decision
-            // outranks anything a model would say now, and costs no call.
-            ->whereNull('category_code')
-            // And rows a person has already touched — tagged, say, but left without a category. Asking
+            // Rows a person has already touched — tagged, say, but left without a category. Asking
             // again after a failed round must not overwrite what someone did by hand in the meantime.
             ->where(static function ($query): void {
                 $query->whereNull('proposal_source')->orWhere('proposal_source', '!=', RowProposalSource::PERSON->value);
             })
-            ->whereNotNull('amount_minor')
-            ->orderBy('row_number')
-            ->get()
-            ->all();
+            ->whereNotNull('amount_minor');
 
-        $batches = $classifier->batches($rows);
+        if (! $this->mode->groupsByLine()) {
+            // The payee way reuses a remembered answer: a row a rule already pre-filled is left for it,
+            // a person's own earlier decision outranking anything a model would say now, and costs no
+            // call. Asking per transaction looks afresh, so it re-examines even a pre-filled row —
+            // that is the whole point of the mode, and the one remembered payee default would otherwise
+            // flatten a line it does not fit.
+            $query->whereNull('category_code');
+        }
 
-        $import->startClassification($run, count($batches), $classifier->counterpartyCount($rows));
+        /** @var list<StatementImportRow> $rows */
+        $rows = $query->orderBy('row_number')->get()->all();
+
+        $byLine = $this->mode->groupsByLine();
+        $batches = $classifier->batches($rows, $byLine);
+
+        $import->startClassification($run, count($batches), $classifier->counterpartyCount($rows, $byLine));
 
         foreach ($batches as $rowIds) {
-            ProposeCategoryBatch::dispatch($import->id, $this->actorId, $run, $rowIds);
+            ProposeCategoryBatch::dispatch($import->id, $this->actorId, $run, $rowIds, $this->mode);
         }
 
         StatementImportChanged::dispatch($import->id, $import->tax_subject_id, $import->status, true);

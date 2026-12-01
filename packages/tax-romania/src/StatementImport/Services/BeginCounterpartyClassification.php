@@ -10,18 +10,18 @@ use Kern\TaxRomania\StatementImport\Jobs\ProposeRowCategories;
 use Kern\TaxRomania\StatementImport\Models\StatementImport;
 
 /**
- * Starts the model round for a staged import — or records that there is none to make, when
+ * Opens the categorization gate for a staged import — or records that there is no round to make, when
  * classification is switched off for this installation.
  *
- * Extracted from {@see \Kern\TaxRomania\StatementImport\Actions\ApplyColumnMapping} so the payee gate
- * can begin the same round a moment later. Mapping used to start it the instant the rows were staged;
- * the optional payee-cleaning pre-step now sits in front, and the round begins when the person passes
- * the gate — one spelling of "begin the calls", reached from both the clean job's end and the skip
- * path.
+ * Reached from both the clean job's end and the skip path, once the person is past the payee gate. It
+ * used to start the model round itself; now a second gate sits here, so the person chooses how the
+ * statement is put to the model — one answer per payee, or one per transaction — the way they chose
+ * whether to clean the names. The round begins from that choice, in
+ * {@see \Kern\TaxRomania\StatementImport\Actions\ChooseCategorizationMode}.
  *
- * Switched off, the round is recorded as over here rather than queued and discovered: a job that
- * would read the same setting and immediately write `TURNED_OFF` only made a person watch "waiting
- * for suggestions" until a worker picked it up, to be told what this already knew.
+ * Switched off, the round is recorded as over here rather than gated and discovered: a gate offering a
+ * choice that changes nothing, over a model that will never be asked, only made a person pick before
+ * being shown a review with no suggestions in it.
  */
 final readonly class BeginCounterpartyClassification
 {
@@ -29,7 +29,7 @@ final readonly class BeginCounterpartyClassification
     {
     }
 
-    public function __invoke(StatementImport $import, ?string $actorId): void
+    public function __invoke(StatementImport $import): void
     {
         if (! $this->config->boolean('ai.statements.classification.enabled')) {
             $import->startClassification((string) Str::uuid(), 0, 0, ProposeRowCategories::TURNED_OFF);
@@ -37,10 +37,10 @@ final readonly class BeginCounterpartyClassification
             return;
         }
 
-        // The actor travels with it: the job reads this person's tags and remembered answers, and a
-        // queue worker has no one bound until it is told who.
-        $import->queueClassification();
-
-        ProposeRowCategories::dispatch($import->id, $actorId);
+        // Hold at the gate rather than start at once: the person chooses how the statement is put to
+        // the model — one answer per payee, or one per transaction — the way they chose whether to
+        // clean the names a step earlier. The round itself begins from the choice, in
+        // {@see \Kern\TaxRomania\StatementImport\Actions\ChooseCategorizationMode}.
+        $import->awaitCategorizationChoice();
     }
 }
