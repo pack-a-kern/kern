@@ -75,3 +75,13 @@ it('does nothing for a source that is not a scheduled runner', function (): void
 
     expect(CompanyProcurement::query()->count())->toBe(0);
 });
+
+it('the watcher also advances a bulk source (SIRUTA)', function (): void {
+    Storage::fake('companies-test');
+    // sirutaFetcher() is defined in ImportSirutaTest and shared across the suite.
+    app()->instance(HttpFetcher::class, sirutaFetcher());
+
+    $this->artisan('companies:run', ['--only' => 'siruta'])->assertSuccessful();
+
+    expect(\Kern\Companies\Models\TerritorialUnit::query()->count())->toBe(3);
+});

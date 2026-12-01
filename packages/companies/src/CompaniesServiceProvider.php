@@ -37,7 +37,10 @@ use Kern\Companies\Http\AllowlistedHttpFetcher;
 use Kern\Companies\Http\Controllers\CompanyController;
 use Kern\Companies\Http\Controllers\StatusController;
 use Kern\Companies\Ingestion\IngestionLedger;
+use Kern\Companies\Scheduling\CaenScheduledRunner;
 use Kern\Companies\Scheduling\ELicitatieDailyRunner;
+use Kern\Companies\Scheduling\OnrcScheduledRunner;
+use Kern\Companies\Scheduling\SirutaScheduledRunner;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
 use Kern\Companies\Sources\Onrc\ImportCaenCodes;
@@ -121,7 +124,12 @@ final class CompaniesServiceProvider extends ServiceProvider
 
         // The scheduled sources, gathered under one tag; the watcher runs the set the configuration enables.
         // A new bulk source joins by being added here, with no change to the watcher.
-        $this->app->tag([ELicitatieDailyRunner::class], RunCommand::TAG);
+        $this->app->tag([
+            ELicitatieDailyRunner::class,
+            OnrcScheduledRunner::class,
+            CaenScheduledRunner::class,
+            SirutaScheduledRunner::class,
+        ], RunCommand::TAG);
     }
 
     public function boot(): void
