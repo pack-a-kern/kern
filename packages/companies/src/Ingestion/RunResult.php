@@ -33,7 +33,12 @@ final readonly class RunResult
     public static function skippedUnchanged(?string $resourceId, ?string $resourceModifiedAt): self
     {
         return new self(
-            RunStatus::SkippedUnchanged, 0, null, $resourceId, $resourceModifiedAt, null,
+            RunStatus::SkippedUnchanged,
+            0,
+            null,
+            $resourceId,
+            $resourceModifiedAt,
+            null,
             'The published file is unchanged since the last successful run.',
         );
     }

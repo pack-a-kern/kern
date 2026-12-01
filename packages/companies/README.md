@@ -1,10 +1,10 @@
 # kern/companies
 
-The public record of a Romanian company, keyed by **CUI** (fiscal code): its identity and standing, the
-public contracts it wins, its live VAT and activity status, and the count of its court cases — each fact
-kept beside the official source it was read from. The data is global reference data: the same for everyone,
-owned by no tenant, in `ext_` tables (the precedent is `kern/investments`, ADR 0025). A tenant's taxpayer
-*links* to a company row by CUI; it does not own it.
+The public record of a Romanian company, keyed by **CUI** (fiscal code): its identity and standing, its
+yearly accounts, the public contracts it wins, its live VAT and activity status, and the count of its court
+cases — each fact kept beside the official source it was read from. The data is global reference data: the
+same for everyone, owned by no tenant, in `ext_` tables (the precedent is `kern/investments`, ADR 0025). A
+tenant's taxpayer *links* to a company row by CUI; it does not own it.
 
 The design is recorded in **ADR 0032** (`docs/adr/0032-companies-are-a-package-of-their-own.md`).
 
@@ -12,14 +12,16 @@ The design is recorded in **ADR 0032** (`docs/adr/0032-companies-are-a-package-o
 
 | Table | What it holds | Source |
 |---|---|---|
-| `ext_companies` | one row per company: identity, legal form, status, CAEN, place (SIRUTA + names), address | ONRC / ANAF |
+| `ext_companies` | one row per company: identity, legal form, standing, principal CAEN, place (names + SIRUTA codes), address | ONRC open data / ANAF |
 | `ext_company_tax_status` | live VAT / cash-VAT / split-VAT / inactivity / e-Invoice standing, one snapshot per CUI | ANAF v9 |
-| `ext_company_procurement` | public contracts (direct acquisitions, tenders) the company took part in | SEAP / e-licitatie |
+| `ext_company_financials` | yearly accounts (bilanț): turnover, result, assets, liabilities, equity, employees | Ministry of Finance |
+| `ext_company_procurement` | public contracts (direct acquisitions, tenders) the company took part in | SEAP / e-licitație |
 | `ext_company_procurement_stats` | the per-CUI procurement roll-up a profile reads instead of scanning the millions | derived |
 | `ext_company_cases` | court cases — **non-personal facts only**: case number, court, subject, stage, party *count*, the company's own role | portal.just.ro |
-| `ext_siruta` | the territorial nomenclature (county → locality → sector) with map coordinates | INS SIRUTA + GeoNames |
-| `ext_caen_codes` | the activity nomenclature, Rev.2 and Rev.3 side by side | INS CAEN |
-| `ext_caen_correspondence` | the Rev.2 ↔ Rev.3 mapping | INS |
+| `ext_siruta` | the territorial nomenclature (county → locality → sector) | INS SIRUTA (data.gov.ro) |
+| `ext_caen_codes` | the activity nomenclature, Rev.2 and Rev.3 side by side | ONRC `N_CAEN` |
+| `ext_caen_correspondence` | the Rev.2 ↔ Rev.3 mapping | INS (loaded from a file) |
+| `ext_company_source_runs` | the ingestion ledger: every run of every source — when, outcome, rows, which file, evidence | — |
 
 **No people.** There is deliberately no table of administrators, shareholders or other natural persons.
 That data has no free, lawful public source (only the paid ONRC RECOM feed), and it is the GDPR gate. The
@@ -31,15 +33,21 @@ names, which are natural persons, are read only to resolve that role and are the
 The package depends on no concrete service. What it fetches with and what it writes raw answers to are two
 contracts:
 
-- `Kern\Companies\Contracts\HttpFetcher`
-- `Kern\Companies\Contracts\ObjectStore`
+- `Kern\Companies\Contracts\HttpFetcher` — with a streaming `download()` for large files.
+- `Kern\Companies\Contracts\ObjectStore` — with a streaming `putFile()` for large evidence.
 
 Standalone, the service provider binds them to framework-native implementations: an allow-listed fetcher
 over Laravel's HTTP client (`AllowlistedHttpFetcher`), and a disk-backed store over the filesystem
 (`DiskObjectStore`). Embedded in TaxOS, the installation rebinds them to fetch through its own allow-listed
-fetcher and store on its object storage (S3) — by pointing `COMPANIES_STORAGE_DISK` at the S3 disk, or by
-rebinding the contract. **Nothing in the package names a binding**, so `kern/legislation` and `kern/platform`
-are dev-only dependencies, never imported from `src/`.
+fetcher and store on its object storage (MinIO/S3) — by pointing `COMPANIES_STORAGE_DISK` at that disk, or
+by rebinding the contract. **Nothing in the package names a binding**, so `kern/legislation` and
+`kern/platform` are dev-only dependencies, never imported from `src/`.
+
+**Big files never sit in memory.** The ONRC company dump is ~650 MB and the Ministry of Finance file is
+tens of MB; both are streamed to a temporary file, kept verbatim as evidence (streamed into the store), and
+read a row at a time (CSV through `fgetcsv`, XLSX/ODS through OpenSpout's streaming reader). Nothing bulk
+runs inside a web request — ingestion is the one daily watcher and the artisan commands, on a worker. A web
+request only ever reads the package's own tables.
 
 Reads are built to be fast: CUI lookups hit the unique key; name search reads a `pg_trgm` trigram index on
 Postgres (and a plain case-folded `LIKE` on the SQLite test lane); a profile is assembled with one query
@@ -58,16 +66,16 @@ The monorepo wires packages with a path repository, so no registry is involved.
    }
    ```
 
-2. `composer update kern/companies` — the provider `Kern\Companies\CompaniesServiceProvider` is
-   auto-discovered.
+2. `composer update kern/companies` — the provider is auto-discovered. The package needs the PHP
+   extensions `ext-dom`, `ext-xmlreader` and `ext-zip` (OpenSpout reads XLSX through them); a standard
+   Laravel PHP image has them.
 
 3. Copy the variables from `.env.example` into the application's environment (TaxOS collects them with
    `php artisan kern:env`). **Every value is required and has no default in code**: a missing or malformed
    one fails at first use, naming the variable (ADR 0017).
 
-4. `php artisan migrate` creates the `ext_*` tables. On Postgres the trigram indexes need
-   `kern_unaccent` and `pg_trgm`, which `kern/legislation` installs; standalone, install them before
-   migrating.
+4. `php artisan migrate` creates the `ext_*` tables. On Postgres the trigram indexes need `kern_unaccent`
+   and `pg_trgm`, which `kern/legislation` installs; standalone, install them before migrating.
 
 ## Configuration
 
@@ -76,31 +84,41 @@ All configuration is environment-only; see `.env.example` for the annotated list
 - `COMPANIES_HTTP_*` — user agent, timeout, and the **allow-list of hosts** the package may fetch from. A
   request (or a redirect) to any other host is refused before it leaves.
 - `COMPANIES_STORAGE_*` — the disk and key prefix raw answers are kept under as evidence.
-- `COMPANIES_ELICITATIE_*` — the SEAP/e-licitatie API base URLs, page size and write-batch size.
-- `COMPANIES_ANAF_*` — the v9 VAT web service URL, the batch size (≤100), and how long a tax-status
-  snapshot is served before it is refetched.
-- `COMPANIES_PORTAL_*` — the courts' portal SOAP endpoint and the cap on cases kept per search.
+- `COMPANIES_DATAGOV_*` — the data.gov.ro CKAN base URL, how many datasets a discovery search scans, and
+  the rows-per-upsert batch every bulk import writes.
+- `COMPANIES_ONRC_*`, `COMPANIES_SIRUTA_*`, `COMPANIES_MFINANTE_*` — each a *discovery recipe*: the CKAN
+  search that finds the dataset, the formats to read it from in order of preference (only streamable ones —
+  never the legacy binary `.xls`), and the delimiter its text file uses. No URL or resource id is pinned;
+  the publisher re-issues the file on every update, so the search resolves the current one at run time.
+- `COMPANIES_ELICITATIE_*`, `COMPANIES_ANAF_*`, `COMPANIES_PORTAL_*` — the procurement API, the ANAF v9 VAT
+  service, and the courts' portal.
 - `COMPANIES_SEARCH_*` — the name-search result cap and how many recent contracts a profile shows.
 - `COMPANIES_SCHEDULE_*` — whether the one daily task is registered, at what time, and which sources it
   advances.
-- `COMPANIES_REFERENCE_LOAD_CHUNK` — the upsert batch size when a nomenclature is loaded from a file.
+- `COMPANIES_ENDPOINTS_*` — whether the read HTTP endpoints are registered, their URL prefix, and the
+  middleware they run behind (pipe-separated).
 
 ## Sources and how they are pulled
 
-**Scheduled (bulk, kept current by the watcher):**
-
-- *SEAP / e-licitatie procurement* — the one daily task imports the day just past. Backfill a range by hand:
-
-  ```bash
-  php artisan companies:ingest-procurement --from=2024-01-01 --to=2024-01-31
-  php artisan companies:ingest-procurement --from=2010-01-01 --to=2010-12-31 --historic
-  ```
-
-The watcher itself:
+**Bulk, from data.gov.ro, kept current by the one daily watcher.** Each import discovers its dataset's
+current file through the CKAN API, downloads it (keeping the bytes as evidence), streams it in, and records
+the run in the ledger. Each **skips itself when the published file has not changed** since its last success,
+so a ~650 MB file is re-downloaded only when ONRC actually re-issues it.
 
 ```bash
-php artisan companies:run                 # advance every enabled scheduled source (what cron calls)
-php artisan companies:run --only=elicitatie
+php artisan companies:import-onrc            # company base record + standing (OD_FIRME, OD_STARE_FIRMA)
+php artisan companies:import-onrc --only=firme
+php artisan companies:import-caen            # CAEN nomenclature, both revisions (N_CAEN)
+php artisan companies:import-siruta          # territorial nomenclature (official SIRUTA file)
+php artisan companies:import-financials      # latest year of accounts / bilanț (Ministry of Finance)
+php artisan companies:ingest-procurement --from=2024-01-01 --to=2024-01-31   # SEAP backfill by range
+```
+
+The watcher advances every enabled scheduled source:
+
+```bash
+php artisan companies:run                    # what cron calls
+php artisan companies:run --only=onrc
 ```
 
 A new bulk source becomes scheduled by implementing `Kern\Companies\Scheduling\ScheduledRunner` and being
@@ -109,59 +127,57 @@ tagged — the watcher picks it up with no change.
 **On demand (pulled when a company page is seen, then cached):**
 
 ```bash
-php artisan companies:refresh-tax 24749102          # ANAF VAT/activity standing (--force ignores the TTL)
-php artisan companies:fetch-cases 24749102 --name="EXEMPLU SRL"   # court cases, non-personal facts only
+php artisan companies:refresh-tax 43314643          # ANAF VAT/activity standing (--force ignores the TTL)
+php artisan companies:fetch-cases 43314643 --name="EXEMPLU SRL"   # court cases, non-personal facts only
 ```
 
-In code, resolve the services from the container:
-
-```php
-app(Kern\Companies\Sources\Anaf\RefreshTaxStatus::class)->refreshIfStale($cui);
-app(Kern\Companies\Sources\Portal\FetchCompanyCases::class)->fetch($cui, $name);
-```
-
-**Reference nomenclatures (loaded occasionally from a file):**
-
-```bash
-php artisan companies:load-siruta    siruta.csv
-php artisan companies:load-caen      caen-rev3.csv
-php artisan companies:load-caen-map  caen-correspondence.csv
-```
+A tax refresh also enriches the base record with ANAF's identity and **principal CAEN**, so an installation
+that holds no bulk ONRC import still gains a company the day someone looks at it.
 
 ## Reading the record
+
+Through the query classes:
 
 ```php
 use Kern\Companies\Queries\CompanySearch;
 use Kern\Companies\Queries\CompanyProfile;
 
 $search  = app(CompanySearch::class);
-$company = $search->byCui('RO24749102');       // exact, RO prefix tolerated
-$matches = $search->byName('exemplu', limit: 20);
+$company = $search->byCui('RO43314643');            // exact, RO prefix tolerated
+$matches = $search->byName('nordis', limit: 20);
+$inCaen  = $search->byCaen('4110', 'rev2');          // companies by principal activity
 
-$profile = app(CompanyProfile::class)->forCui('24749102');
-// $profile->company, ->taxStatus, ->procurement, ->caseCount, ->recentContracts
+$profile = app(CompanyProfile::class)->forCui('43314643');
+// $profile->company, ->taxStatus, ->financials, ->procurement, ->caseCount, ->recentContracts
+```
+
+Over HTTP (registered only when `COMPANIES_ENDPOINTS_ENABLED=true`, under the configured prefix/middleware):
+
+```
+GET {prefix}/companies/status            per-source ingestion state + record counts
+GET {prefix}/companies/status/{source}   a source's recent run history
+GET {prefix}/companies/{cui}             a company's profile
+GET {prefix}/companies?q=…               search by name or CUI
+GET {prefix}/companies?caen=4110&caen_revision=rev2   filter by activity
 ```
 
 From the command line:
 
 ```bash
-php artisan companies:search 24749102
-php artisan companies:search "exemplu" --limit=10
+php artisan companies:search 43314643
+php artisan companies:search "nordis" --limit=10
 ```
 
-## Reference CSV formats
+## Reference files loaded by hand (fallback)
 
-Each loader reads a CSV with a header row; column names are case-insensitive. The operator produces these
-from the official sources (the package owns the shape, not the fetch).
+The CAEN revision correspondence (Rev.2 ↔ Rev.3) has no reliable free bulk source, so it is loaded from a
+file an operator supplies; the SIRUTA and CAEN manual loaders remain as a fallback for an air-gapped load.
 
-- **SIRUTA** (`companies:load-siruta`): required `siruta_code,name,kind`; optional
-  `parent_code,county_code,county_name,county_plate,region,latitude,longitude`. `kind` is one of
-  `county, municipality, town, commune, village, sector`. Coordinates come from GeoNames, merged in during
-  ETL, at locality level.
-- **CAEN** (`companies:load-caen`): required `revision,code,kind,label`; optional `parent_code`.
-  `revision` is `rev2` or `rev3`. The same shape loads either revision.
-- **CAEN correspondence** (`companies:load-caen-map`): required
-  `from_revision,from_code,to_revision,to_code`; optional `note` (`exact`, `split` or `merge`).
+```bash
+php artisan companies:load-caen-map  caen-correspondence.csv   # from_revision,from_code,to_revision,to_code[,note]
+php artisan companies:load-siruta    siruta.csv                # package-shaped SIRUTA CSV
+php artisan companies:load-caen      caen.csv                  # package-shaped CAEN CSV
+```
 
 A row whose column count does not match the header fails loudly, naming the line; a reload updates rows in
 place (upsert on the natural key), it does not duplicate.
@@ -176,11 +192,19 @@ vendor/bin/pest
 ```
 
 Postgres-only SQL (the trigram indexes, the similarity ranking) is guarded by the driver, so the SQLite
-lane is green and the Postgres-specific behaviour is covered by the embedded suite.
+lane is green and the Postgres-specific behaviour is covered by the embedded suite. The XLSX path needs
+`ext-zip`; a test image without it cannot exercise that one reader.
 
 ## Notes
 
-- ANAF's v9 response shape could not be reached from the build environment; its field mapping is isolated
-  in `Sources\Anaf\TaxStatus` and should be reconfirmed against a live answer when first wired.
+- ANAF's v9 field mapping is **confirmed against a live response** (CUI 43314643, 2026-12-01), isolated in
+  `Sources\Anaf`. The data.gov.ro dataset structures (ONRC `OD_*`/`N_*` files, the Ministry of Finance
+  `WEB_UU_AN` file and its `I1…I20` indicators) are likewise read from the live catalogue and kept in one
+  parser each.
+- **Financials — the current-year gap.** The Ministry's yearly file covers up to the last completed year;
+  a per-CUI live lookup for a filing newer than that is a planned addition and awaits a verified endpoint.
+- **CAEN filtering** is on the *principal* activity (one per company, from ANAF). The ONRC
+  `OD_CAEN_AUTORIZAT` file lists every *authorised* activity per company (~590 MB → a large join table);
+  importing it is a deliberate, separate decision because of its size, and is not enabled by default.
 - The Monitorul Oficial Partea IV feed is deferred — it is behind a JS-solved anti-bot challenge, and the
   free sources above cover the record without it.
