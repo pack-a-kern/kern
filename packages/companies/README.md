@@ -133,9 +133,11 @@ Files in the Firme dataset we deliberately **don't** read: `OD_REPREZENTANTI_LEG
 
 **The financial-statements dataset holds many files** — the Ministry splits each year by kind of entity:
 `WEB_UU_AN{year}` is ordinary companies (SRL/SA, the one this package reads), `WEB_ONG` non-profits,
-`WEBASIG` insurers, `WEB_IFN`/`WEB_INSTIT_DE_CREDIT` lenders, and so on. Each kind ships as a tiny `.csv`
-(a data dictionary naming the `I1…I20` indicators) and a large `.txt` (the data). The import takes the
-`WEB_UU_AN` **`.txt`** by name and reads the year from the dataset title, so a dataset re-issued or
+`WEBASIG` insurers, `WEB_IFN`/`WEB_INSTIT_DE_CREDIT` lenders, and so on. Each kind ships as a pair: a large
+`.txt` (the data, headed `CUI,CAEN,I1…I20`) and a tiny `.csv` *dictionary* that says what each `I` column
+is (`Cifra de afaceri neta;i13`). The import reads **both**: it maps our columns to the right `I` column
+through the dictionary, by the Ministry's label — never a hard-coded position — because the `I` columns are
+opaque and each segment's meaning is its own. The year comes from the dataset title, so a re-issue or
 re-split does not move it off the right file.
 
 **Importing history.** Each financial year is its own dataset, and the years accumulate (the write keys by
