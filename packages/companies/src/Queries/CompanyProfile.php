@@ -7,6 +7,7 @@ namespace Kern\Companies\Queries;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyCase;
+use Kern\Companies\Models\CompanyFinancial;
 use Kern\Companies\Models\CompanyProcurement;
 use Kern\Companies\Models\CompanyProcurementStat;
 use Kern\Companies\Models\CompanyTaxStatus;
@@ -41,6 +42,7 @@ final readonly class CompanyProfile
             company: $company,
             taxStatus: CompanyTaxStatus::query()->find($normalized),
             procurement: CompanyProcurementStat::query()->find($normalized),
+            financials: CompanyFinancial::query()->where('cui', $normalized)->orderByDesc('fiscal_year')->first(),
             caseCount: CompanyCase::query()->where('cui', $normalized)->count(),
             recentContracts: CompanyProcurement::query()
                 ->where('supplier_cui', $normalized)

@@ -6,6 +6,7 @@ namespace Kern\Companies\Queries;
 
 use Illuminate\Database\Eloquent\Collection;
 use Kern\Companies\Models\Company;
+use Kern\Companies\Models\CompanyFinancial;
 use Kern\Companies\Models\CompanyProcurement;
 use Kern\Companies\Models\CompanyProcurementStat;
 use Kern\Companies\Models\CompanyTaxStatus;
@@ -23,6 +24,7 @@ final readonly class CompanyProfileData
         public Company $company,
         public ?CompanyTaxStatus $taxStatus,
         public ?CompanyProcurementStat $procurement,
+        public ?CompanyFinancial $financials,
         public int $caseCount,
         public Collection $recentContracts,
     ) {

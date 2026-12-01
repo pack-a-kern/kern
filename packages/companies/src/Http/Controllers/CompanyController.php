@@ -105,6 +105,13 @@ final class CompanyController
                 'first_finalized_at' => $data->procurement->first_finalized_at?->toDateString(),
                 'last_finalized_at' => $data->procurement->last_finalized_at?->toDateString(),
             ],
+            'financials' => $data->financials === null ? null : [
+                'fiscal_year' => $data->financials->fiscal_year,
+                'turnover_lei' => $data->financials->turnover_lei,
+                'net_profit_lei' => $data->financials->net_profit_lei,
+                'net_loss_lei' => $data->financials->net_loss_lei,
+                'employees' => $data->financials->employees,
+            ],
             'court_cases_count' => $data->caseCount,
             'recent_contracts' => $data->recentContracts->map(static fn (CompanyProcurement $c): array => [
                 'object_name' => $c->object_name,

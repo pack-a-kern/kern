@@ -34,6 +34,7 @@ function companiesConfig(array $overrides = []): Repository
             'datagov' => ['ckan_base_url' => 'https://data.gov.ro', 'search_rows' => 20, 'write_chunk' => 1000],
             'onrc' => ['dataset_query' => 'Firme', 'format_preference' => 'csv', 'delimiter' => '^'],
             'siruta' => ['dataset_query' => 'SIRUTA', 'format_preference' => 'csv,xlsx', 'delimiter' => ';'],
+            'mfinante' => ['dataset_query' => 'Situațiile financiare', 'format_preference' => 'txt', 'delimiter' => ','],
             'endpoints' => ['enabled' => true, 'prefix' => 'api', 'middleware' => 'auth:sanctum | throttle:60,1'],
         ],
     ];

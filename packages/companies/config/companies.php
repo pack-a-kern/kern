@@ -72,6 +72,12 @@ return [
         'delimiter' => env('COMPANIES_SIRUTA_DELIMITER'),
     ],
 
+    'mfinante' => [
+        'dataset_query' => env('COMPANIES_MFINANTE_DATASET_QUERY'),
+        'format_preference' => env('COMPANIES_MFINANTE_FORMAT_PREFERENCE'),
+        'delimiter' => env('COMPANIES_MFINANTE_DELIMITER'),
+    ],
+
     'endpoints' => [
         'enabled' => env('COMPANIES_ENDPOINTS_ENABLED'),
         'prefix' => env('COMPANIES_ENDPOINTS_PREFIX'),

@@ -30,6 +30,7 @@ final readonly class CompaniesConfig
         public DataGovConfig $dataGov,
         public BulkSourceConfig $onrc,
         public BulkSourceConfig $siruta,
+        public BulkSourceConfig $mfinante,
         public EndpointsConfig $endpoints,
     ) {
     }
@@ -80,6 +81,7 @@ final readonly class CompaniesConfig
             ),
             self::bulkSource($config, 'companies.onrc', 'COMPANIES_ONRC'),
             self::bulkSource($config, 'companies.siruta', 'COMPANIES_SIRUTA'),
+            self::bulkSource($config, 'companies.mfinante', 'COMPANIES_MFINANTE'),
             new EndpointsConfig(
                 enabled: self::bool($config, 'companies.endpoints.enabled', 'COMPANIES_ENDPOINTS_ENABLED'),
                 prefix: self::string($config, 'companies.endpoints.prefix', 'COMPANIES_ENDPOINTS_PREFIX'),
@@ -232,7 +234,7 @@ final readonly class CompaniesConfig
      */
     private static function formatList(ConfigRepository $config, string $key, string $var): array
     {
-        $allowed = ['csv', 'xlsx', 'ods'];
+        $allowed = ['csv', 'txt', 'xlsx', 'ods'];
         $raw = self::string($config, $key, $var);
 
         $formats = [];

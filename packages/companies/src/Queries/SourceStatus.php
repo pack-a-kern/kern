@@ -9,6 +9,7 @@ use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Models\CaenCode;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyCase;
+use Kern\Companies\Models\CompanyFinancial;
 use Kern\Companies\Models\CompanyProcurement;
 use Kern\Companies\Models\CompanyTaxStatus;
 use Kern\Companies\Models\SourceRun;
@@ -89,6 +90,7 @@ final readonly class SourceStatus
             'court_cases' => CompanyCase::query()->count(),
             'procurement' => CompanyProcurement::query()->count(),
             'tax_status' => CompanyTaxStatus::query()->count(),
+            'financials' => CompanyFinancial::query()->count(),
         ];
     }
 }
