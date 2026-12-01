@@ -30,8 +30,6 @@ final readonly class CompaniesConfig
         public DataGovConfig $dataGov,
         public BulkSourceConfig $onrc,
         public BulkSourceConfig $siruta,
-        public BulkSourceConfig $caen,
-        public BulkSourceConfig $caenMap,
     ) {
     }
 
@@ -81,8 +79,6 @@ final readonly class CompaniesConfig
             ),
             self::bulkSource($config, 'companies.onrc', 'COMPANIES_ONRC'),
             self::bulkSource($config, 'companies.siruta', 'COMPANIES_SIRUTA'),
-            self::bulkSource($config, 'companies.caen', 'COMPANIES_CAEN'),
-            self::bulkSource($config, 'companies.caen_map', 'COMPANIES_CAEN_MAP'),
         );
     }
 

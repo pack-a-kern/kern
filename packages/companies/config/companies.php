@@ -72,16 +72,4 @@ return [
         'delimiter' => env('COMPANIES_SIRUTA_DELIMITER'),
     ],
 
-    'caen' => [
-        'dataset_query' => env('COMPANIES_CAEN_DATASET_QUERY'),
-        'format_preference' => env('COMPANIES_CAEN_FORMAT_PREFERENCE'),
-        'delimiter' => env('COMPANIES_CAEN_DELIMITER'),
-    ],
-
-    'caen_map' => [
-        'dataset_query' => env('COMPANIES_CAEN_MAP_DATASET_QUERY'),
-        'format_preference' => env('COMPANIES_CAEN_MAP_FORMAT_PREFERENCE'),
-        'delimiter' => env('COMPANIES_CAEN_MAP_DELIMITER'),
-    ],
-
 ];

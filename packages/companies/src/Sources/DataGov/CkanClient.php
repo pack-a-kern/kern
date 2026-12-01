@@ -11,11 +11,11 @@ use Kern\Companies\Contracts\HttpFetcher;
 use RuntimeException;
 
 /**
- * Find the current file for a bulk source in data.gov.ro's CKAN catalogue (ADR 0032). A publisher re-issues
- * its dataset on every update — a new resource id, a new URL, the year in the title — so nothing is pinned:
- * the search runs at import time and resolves whatever is current. Among the datasets a query returns, the
- * best resource is the one in the most-preferred available format, newest first; a format the package
- * cannot stream is never considered, because the preference list only ever names streamable formats.
+ * Find a bulk source's current files in data.gov.ro's CKAN catalogue (ADR 0032). A publisher re-issues its
+ * dataset on every update — a new resource id, a new URL, the year in the title — so nothing is pinned: the
+ * search runs at import time and resolves whatever is current. {@see findDataset()} returns the newest
+ * matching dataset with all its files, for a source that reaches named files inside it; {@see findResource()}
+ * is the shorthand for a single-file source, taking the best available resource in a preferred format.
  */
 final readonly class CkanClient
 {
@@ -25,10 +25,7 @@ final readonly class CkanClient
     ) {
     }
 
-    /**
-     * @param  list<string>  $formatPreference  lower-case formats, best first
-     */
-    public function findResource(string $query, array $formatPreference): ?ResourceRef
+    public function findDataset(string $query): ?DatasetRef
     {
         $url = rtrim($this->config->ckanBaseUrl, '/') . '/api/3/action/package_search?' . http_build_query([
             'q' => $query,
@@ -54,57 +51,66 @@ final readonly class CkanClient
             return null;
         }
 
-        $bestRank = null;
-        $bestTs = null;
-        $best = null;
+        // Order newest-first ourselves rather than trust the catalogue's sort, then take the first dataset
+        // that actually carries files.
+        usort($datasets, static function ($a, $b): int {
+            $ta = is_array($a) && is_string($a['metadata_modified'] ?? null) ? (strtotime($a['metadata_modified']) ?: 0) : 0;
+            $tb = is_array($b) && is_string($b['metadata_modified'] ?? null) ? (strtotime($b['metadata_modified']) ?: 0) : 0;
+
+            return $tb <=> $ta;
+        });
 
         foreach ($datasets as $dataset) {
             if (! is_array($dataset) || ! is_array($dataset['resources'] ?? null)) {
                 continue;
             }
 
+            $resources = [];
             foreach ($dataset['resources'] as $resource) {
-                if (! is_array($resource)) {
-                    continue;
+                if (is_array($resource)) {
+                    $resources[] = self::resourceRef($resource, $dataset);
                 }
+            }
 
-                $format = strtolower(trim((string) ($resource['format'] ?? '')));
-                $rank = array_search($format, $formatPreference, true);
-                $href = trim((string) ($resource['url'] ?? ''));
-
-                if ($rank === false || $href === '') {
-                    continue;
-                }
-
-                $modified = self::modified($resource, $dataset);
-                $ts = is_string($modified) ? (strtotime($modified) ?: 0) : 0;
-
-                if ($best !== null && ! self::better($rank, $ts, $bestRank, $bestTs)) {
-                    continue;
-                }
-
-                $bestRank = $rank;
-                $bestTs = $ts;
-                $best = new ResourceRef(
-                    datasetId: (string) ($dataset['id'] ?? ''),
-                    datasetTitle: (string) ($dataset['title'] ?? ''),
-                    resourceId: (string) ($resource['id'] ?? ''),
-                    url: $href,
-                    format: $format,
-                    lastModified: $modified,
-                    sizeBytes: self::intOrNull($resource['size'] ?? null),
-                    fileName: self::fileName($resource, $href),
+            if ($resources !== []) {
+                return new DatasetRef(
+                    id: (string) ($dataset['id'] ?? ''),
+                    title: (string) ($dataset['title'] ?? ''),
+                    lastModified: is_string($dataset['metadata_modified'] ?? null) ? $dataset['metadata_modified'] : null,
+                    resources: $resources,
                 );
             }
         }
 
-        return $best;
+        return null;
     }
 
-    private static function better(int $rank, int $ts, int $bestRank, int $bestTs): bool
+    /**
+     * @param  list<string>  $formatPreference  lower-case formats, best first
+     */
+    public function findResource(string $query, array $formatPreference): ?ResourceRef
     {
-        // A more-preferred format always wins; within one format, the newer file wins.
-        return $rank !== $bestRank ? $rank < $bestRank : $ts > $bestTs;
+        return $this->findDataset($query)?->resource('', $formatPreference);
+    }
+
+    /**
+     * @param  array<string, mixed>  $resource
+     * @param  array<string, mixed>  $dataset
+     */
+    private static function resourceRef(array $resource, array $dataset): ResourceRef
+    {
+        $href = trim((string) ($resource['url'] ?? ''));
+
+        return new ResourceRef(
+            datasetId: (string) ($dataset['id'] ?? ''),
+            datasetTitle: (string) ($dataset['title'] ?? ''),
+            resourceId: (string) ($resource['id'] ?? ''),
+            url: $href,
+            format: strtolower(trim((string) ($resource['format'] ?? ''))),
+            lastModified: self::modified($resource, $dataset),
+            sizeBytes: self::intOrNull($resource['size'] ?? null),
+            fileName: self::fileName($resource, $href),
+        );
     }
 
     /**

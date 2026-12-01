@@ -64,11 +64,5 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.siruta.dataset_query', 'SIRUTA');
         $app['config']->set('companies.siruta.format_preference', 'csv');
         $app['config']->set('companies.siruta.delimiter', ';');
-        $app['config']->set('companies.caen.dataset_query', 'CAEN Clase');
-        $app['config']->set('companies.caen.format_preference', 'csv');
-        $app['config']->set('companies.caen.delimiter', ',');
-        $app['config']->set('companies.caen_map.dataset_query', 'corespondența CAEN');
-        $app['config']->set('companies.caen_map.format_preference', 'csv');
-        $app['config']->set('companies.caen_map.delimiter', ',');
     }
 }

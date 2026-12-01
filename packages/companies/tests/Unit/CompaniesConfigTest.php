@@ -33,9 +33,7 @@ function companiesConfig(array $overrides = []): Repository
             'reference' => ['load_chunk' => 1000],
             'datagov' => ['ckan_base_url' => 'https://data.gov.ro', 'search_rows' => 20, 'write_chunk' => 1000],
             'onrc' => ['dataset_query' => 'Firme', 'format_preference' => 'csv', 'delimiter' => '^'],
-            'siruta' => ['dataset_query' => 'SIRUTA', 'format_preference' => 'csv', 'delimiter' => ';'],
-            'caen' => ['dataset_query' => 'CAEN Clase', 'format_preference' => 'csv,xlsx', 'delimiter' => ','],
-            'caen_map' => ['dataset_query' => 'corespondenta CAEN', 'format_preference' => 'csv', 'delimiter' => ','],
+            'siruta' => ['dataset_query' => 'SIRUTA', 'format_preference' => 'csv,xlsx', 'delimiter' => ';'],
         ],
     ];
 
@@ -100,13 +98,13 @@ it('reads a bulk source recipe, its format preference in order', function (): vo
 
     expect($config->onrc->datasetQuery)->toBe('Firme')
         ->and($config->onrc->delimiter)->toBe('^')
-        ->and($config->caen->formatPreference)->toBe(['csv', 'xlsx'])
+        ->and($config->siruta->formatPreference)->toBe(['csv', 'xlsx'])
         ->and($config->dataGov->ckanBaseUrl)->toBe('https://data.gov.ro');
 });
 
 it('refuses a format preference that names the unstreamable .xls', function (): void {
-    expect(fn () => CompaniesConfig::read(companiesConfig(['companies.caen.format_preference' => 'csv,xls'])))
-        ->toThrow(InvalidArgumentException::class, 'COMPANIES_CAEN_FORMAT_PREFERENCE');
+    expect(fn () => CompaniesConfig::read(companiesConfig(['companies.siruta.format_preference' => 'csv,xls'])))
+        ->toThrow(InvalidArgumentException::class, 'COMPANIES_SIRUTA_FORMAT_PREFERENCE');
 });
 
 it('fails on a multi-character delimiter', function (): void {

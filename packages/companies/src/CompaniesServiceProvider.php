@@ -19,6 +19,7 @@ use Kern\Companies\Config\ReferenceConfig;
 use Kern\Companies\Config\ScheduleConfig;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Console\FetchCompanyCasesCommand;
+use Kern\Companies\Console\ImportCaenCommand;
 use Kern\Companies\Console\IngestProcurementCommand;
 use Kern\Companies\Console\LoadCaenCommand;
 use Kern\Companies\Console\LoadCaenMapCommand;
@@ -29,7 +30,11 @@ use Kern\Companies\Console\SearchCommand;
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Contracts\ObjectStore;
 use Kern\Companies\Http\AllowlistedHttpFetcher;
+use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Scheduling\ELicitatieDailyRunner;
+use Kern\Companies\Sources\DataGov\BulkFetch;
+use Kern\Companies\Sources\DataGov\CkanClient;
+use Kern\Companies\Sources\Onrc\ImportCaenCodes;
 use Kern\Companies\Storage\DiskObjectStore;
 
 /**
@@ -74,6 +79,15 @@ final class CompaniesServiceProvider extends ServiceProvider
         $this->app->singleton(ReferenceConfig::class, static fn (Application $app): ReferenceConfig => $app->make(CompaniesConfig::class)->reference);
         $this->app->singleton(DataGovConfig::class, static fn (Application $app): DataGovConfig => $app->make(CompaniesConfig::class)->dataGov);
 
+        // The bulk importers are handed their own source's discovery recipe — not the whole configuration.
+        $this->app->singleton(ImportCaenCodes::class, static fn (Application $app): ImportCaenCodes => new ImportCaenCodes(
+            $app->make(CkanClient::class),
+            $app->make(BulkFetch::class),
+            $app->make(IngestionLedger::class),
+            $app->make(DataGovConfig::class),
+            $app->make(CompaniesConfig::class)->onrc,
+        ));
+
         // The scheduled sources, gathered under one tag; the watcher runs the set the configuration enables.
         // A new bulk source joins by being added here, with no change to the watcher.
         $this->app->tag([ELicitatieDailyRunner::class], RunCommand::TAG);
@@ -93,6 +107,7 @@ final class CompaniesServiceProvider extends ServiceProvider
                 LoadSirutaCommand::class,
                 LoadCaenCommand::class,
                 LoadCaenMapCommand::class,
+                ImportCaenCommand::class,
             ]);
         }
 
