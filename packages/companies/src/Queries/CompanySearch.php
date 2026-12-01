@@ -30,6 +30,37 @@ final readonly class CompanySearch
     }
 
     /**
+     * Companies coded with a CAEN activity, optionally in a named revision and narrowed by name. Filters on
+     * the principal activity (`caen_code`), the one the record keeps per company.
+     *
+     * @return Collection<int, Company>
+     */
+    public function byCaen(string $code, ?string $revision = null, ?string $term = null): Collection
+    {
+        $code = trim($code);
+
+        if ($code === '') {
+            return new Collection();
+        }
+
+        $query = Company::query()->where('caen_code', $code);
+
+        if ($revision !== null && trim($revision) !== '') {
+            $query->where('caen_revision', trim($revision));
+        }
+
+        if ($term !== null && trim($term) !== '') {
+            $like = '%' . addcslashes(trim($term), '%_\\') . '%';
+            $column = DB::connection()->getDriverName() === 'pgsql'
+                ? 'kern_unaccent(lower(name)) like kern_unaccent(lower(?))'
+                : 'lower(name) like lower(?)';
+            $query->whereRaw($column, [$like]);
+        }
+
+        return $query->orderBy('name')->orderBy('id')->limit($this->config->maxResults)->get();
+    }
+
+    /**
      * @return Collection<int, Company>
      */
     public function byName(string $term, ?int $limit = null): Collection

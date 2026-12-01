@@ -9,11 +9,13 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\CompaniesConfig;
 use Kern\Companies\Config\DataGovConfig;
 use Kern\Companies\Config\ELicitatieConfig;
+use Kern\Companies\Config\EndpointsConfig;
 use Kern\Companies\Config\PortalConfig;
 use Kern\Companies\Config\ReferenceConfig;
 use Kern\Companies\Config\ScheduleConfig;
@@ -32,6 +34,8 @@ use Kern\Companies\Console\SearchCommand;
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Contracts\ObjectStore;
 use Kern\Companies\Http\AllowlistedHttpFetcher;
+use Kern\Companies\Http\Controllers\CompanyController;
+use Kern\Companies\Http\Controllers\StatusController;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Scheduling\ELicitatieDailyRunner;
 use Kern\Companies\Sources\DataGov\BulkFetch;
@@ -83,6 +87,7 @@ final class CompaniesServiceProvider extends ServiceProvider
         $this->app->singleton(ScheduleConfig::class, static fn (Application $app): ScheduleConfig => $app->make(CompaniesConfig::class)->schedule);
         $this->app->singleton(ReferenceConfig::class, static fn (Application $app): ReferenceConfig => $app->make(CompaniesConfig::class)->reference);
         $this->app->singleton(DataGovConfig::class, static fn (Application $app): DataGovConfig => $app->make(CompaniesConfig::class)->dataGov);
+        $this->app->singleton(EndpointsConfig::class, static fn (Application $app): EndpointsConfig => $app->make(CompaniesConfig::class)->endpoints);
 
         // The bulk importers are handed their own source's discovery recipe — not the whole configuration.
         $this->app->singleton(ImportCaenCodes::class, static fn (Application $app): ImportCaenCodes => new ImportCaenCodes(
@@ -140,6 +145,29 @@ final class CompaniesServiceProvider extends ServiceProvider
         }
 
         $this->registerSchedule();
+        $this->registerRoutes();
+    }
+
+    /**
+     * Register the read endpoints, only when the configuration enables them — a standalone install that
+     * reads the record through the query classes exposes no HTTP, and a test registers none unless it asks.
+     * The prefix and the middleware are the installation's to set; the package names neither in code.
+     */
+    private function registerRoutes(): void
+    {
+        $endpoints = $this->app->make(EndpointsConfig::class);
+
+        if (! $endpoints->enabled) {
+            return;
+        }
+
+        Route::group(['prefix' => $endpoints->prefix, 'middleware' => $endpoints->middleware], static function (): void {
+            // The literal status routes come first, so a company CUI never captures them.
+            Route::get('companies/status', [StatusController::class, 'index']);
+            Route::get('companies/status/{source}', [StatusController::class, 'show']);
+            Route::get('companies/{cui}', [CompanyController::class, 'show'])->where('cui', '[A-Za-z0-9]+');
+            Route::get('companies', [CompanyController::class, 'index']);
+        });
     }
 
     /**

@@ -34,6 +34,7 @@ function companiesConfig(array $overrides = []): Repository
             'datagov' => ['ckan_base_url' => 'https://data.gov.ro', 'search_rows' => 20, 'write_chunk' => 1000],
             'onrc' => ['dataset_query' => 'Firme', 'format_preference' => 'csv', 'delimiter' => '^'],
             'siruta' => ['dataset_query' => 'SIRUTA', 'format_preference' => 'csv,xlsx', 'delimiter' => ';'],
+            'endpoints' => ['enabled' => true, 'prefix' => 'api', 'middleware' => 'auth:sanctum | throttle:60,1'],
         ],
     ];
 
@@ -110,4 +111,15 @@ it('refuses a format preference that names the unstreamable .xls', function (): 
 it('fails on a multi-character delimiter', function (): void {
     expect(fn () => CompaniesConfig::read(companiesConfig(['companies.siruta.delimiter' => '::'])))
         ->toThrow(InvalidArgumentException::class, 'COMPANIES_SIRUTA_DELIMITER');
+});
+
+it('reads the endpoints config, its middleware as a trimmed list, empty allowed', function (): void {
+    $config = CompaniesConfig::read(companiesConfig());
+
+    expect($config->endpoints->enabled)->toBeTrue()
+        ->and($config->endpoints->prefix)->toBe('api')
+        ->and($config->endpoints->middleware)->toBe(['auth:sanctum', 'throttle:60,1']);
+
+    $none = CompaniesConfig::read(companiesConfig(['companies.endpoints.middleware' => '']));
+    expect($none->endpoints->middleware)->toBe([]);
 });

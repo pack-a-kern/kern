@@ -30,6 +30,7 @@ final readonly class CompaniesConfig
         public DataGovConfig $dataGov,
         public BulkSourceConfig $onrc,
         public BulkSourceConfig $siruta,
+        public EndpointsConfig $endpoints,
     ) {
     }
 
@@ -79,6 +80,11 @@ final readonly class CompaniesConfig
             ),
             self::bulkSource($config, 'companies.onrc', 'COMPANIES_ONRC'),
             self::bulkSource($config, 'companies.siruta', 'COMPANIES_SIRUTA'),
+            new EndpointsConfig(
+                enabled: self::bool($config, 'companies.endpoints.enabled', 'COMPANIES_ENDPOINTS_ENABLED'),
+                prefix: self::string($config, 'companies.endpoints.prefix', 'COMPANIES_ENDPOINTS_PREFIX'),
+                middleware: self::pipeList($config, 'companies.endpoints.middleware', 'COMPANIES_ENDPOINTS_MIDDLEWARE'),
+            ),
         );
     }
 
@@ -249,6 +255,27 @@ final readonly class CompaniesConfig
         }
 
         return array_values($formats);
+    }
+
+    /**
+     * A pipe-separated list of strings, trimmed, empties dropped; an empty list is allowed (the middleware
+     * stack may legitimately be none). The separator is a pipe, not a comma, because a middleware string
+     * carries its own commas — `throttle:60,1`.
+     *
+     * @return list<string>
+     */
+    private static function pipeList(ConfigRepository $config, string $key, string $var): array
+    {
+        $raw = $config->get($key);
+
+        if (! is_string($raw)) {
+            throw new InvalidArgumentException("{$var} must be a pipe-separated list.");
+        }
+
+        return array_values(array_filter(array_map(
+            static fn (string $item): string => trim($item),
+            explode('|', $raw),
+        ), static fn (string $item): bool => $item !== ''));
     }
 
     private static function delimiter(ConfigRepository $config, string $key, string $var): string

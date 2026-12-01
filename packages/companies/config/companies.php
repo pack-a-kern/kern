@@ -72,4 +72,10 @@ return [
         'delimiter' => env('COMPANIES_SIRUTA_DELIMITER'),
     ],
 
+    'endpoints' => [
+        'enabled' => env('COMPANIES_ENDPOINTS_ENABLED'),
+        'prefix' => env('COMPANIES_ENDPOINTS_PREFIX'),
+        'middleware' => env('COMPANIES_ENDPOINTS_MIDDLEWARE'),
+    ],
+
 ];

@@ -64,5 +64,8 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.siruta.dataset_query', 'SIRUTA');
         $app['config']->set('companies.siruta.format_preference', 'csv');
         $app['config']->set('companies.siruta.delimiter', ';');
+        $app['config']->set('companies.endpoints.enabled', true);
+        $app['config']->set('companies.endpoints.prefix', 'api');
+        $app['config']->set('companies.endpoints.middleware', '');
     }
 }
