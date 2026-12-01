@@ -6,6 +6,7 @@ namespace Kern\Companies;
 
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
@@ -13,14 +14,17 @@ use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\CompaniesConfig;
 use Kern\Companies\Config\ELicitatieConfig;
 use Kern\Companies\Config\PortalConfig;
+use Kern\Companies\Config\ScheduleConfig;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Console\FetchCompanyCasesCommand;
 use Kern\Companies\Console\IngestProcurementCommand;
 use Kern\Companies\Console\RefreshTaxStatusCommand;
+use Kern\Companies\Console\RunCommand;
 use Kern\Companies\Console\SearchCommand;
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Contracts\ObjectStore;
 use Kern\Companies\Http\AllowlistedHttpFetcher;
+use Kern\Companies\Scheduling\ELicitatieDailyRunner;
 use Kern\Companies\Storage\DiskObjectStore;
 
 /**
@@ -61,6 +65,11 @@ final class CompaniesServiceProvider extends ServiceProvider
         $this->app->singleton(AnafConfig::class, static fn (Application $app): AnafConfig => $app->make(CompaniesConfig::class)->anaf);
         $this->app->singleton(PortalConfig::class, static fn (Application $app): PortalConfig => $app->make(CompaniesConfig::class)->portal);
         $this->app->singleton(SearchConfig::class, static fn (Application $app): SearchConfig => $app->make(CompaniesConfig::class)->search);
+        $this->app->singleton(ScheduleConfig::class, static fn (Application $app): ScheduleConfig => $app->make(CompaniesConfig::class)->schedule);
+
+        // The scheduled sources, gathered under one tag; the watcher runs the set the configuration enables.
+        // A new bulk source joins by being added here, with no change to the watcher.
+        $this->app->tag([ELicitatieDailyRunner::class], RunCommand::TAG);
     }
 
     public function boot(): void
@@ -73,7 +82,32 @@ final class CompaniesServiceProvider extends ServiceProvider
                 RefreshTaxStatusCommand::class,
                 FetchCompanyCasesCommand::class,
                 SearchCommand::class,
+                RunCommand::class,
             ]);
         }
+
+        $this->registerSchedule();
+    }
+
+    /**
+     * Register the one daily task — only when the configuration enables it, so a standalone install or a
+     * test never schedules a fetch it did not ask for. The task is the watcher; it advances the enabled
+     * scheduled sources.
+     */
+    private function registerSchedule(): void
+    {
+        $schedule = $this->app->make(ScheduleConfig::class);
+
+        if (! $schedule->enabled || $schedule->sources === []) {
+            return;
+        }
+
+        $this->app->booted(function () use ($schedule): void {
+            $this->app->make(Schedule::class)
+                ->command(RunCommand::class)
+                ->dailyAt($schedule->time)
+                ->withoutOverlapping()
+                ->onOneServer();
+        });
     }
 }

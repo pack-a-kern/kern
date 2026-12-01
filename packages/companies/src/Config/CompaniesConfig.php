@@ -6,6 +6,7 @@ namespace Kern\Companies\Config;
 
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use InvalidArgumentException;
+use Kern\Companies\Enums\SourceName;
 
 /**
  * The package's configuration, read from the environment once and validated, so a value missing or out of
@@ -24,6 +25,7 @@ final readonly class CompaniesConfig
         public AnafConfig $anaf,
         public PortalConfig $portal,
         public SearchConfig $search,
+        public ScheduleConfig $schedule,
     ) {}
 
     public static function read(ConfigRepository $config): self
@@ -56,6 +58,11 @@ final readonly class CompaniesConfig
             new SearchConfig(
                 maxResults: self::intInRange($config, 'companies.search.max_results', 'COMPANIES_SEARCH_MAX_RESULTS', 1, 200),
                 profileContracts: self::intInRange($config, 'companies.search.profile_contracts', 'COMPANIES_SEARCH_PROFILE_CONTRACTS', 1, 100),
+            ),
+            new ScheduleConfig(
+                enabled: self::bool($config, 'companies.schedule.enabled', 'COMPANIES_SCHEDULE_ENABLED'),
+                time: self::time($config, 'companies.schedule.time', 'COMPANIES_SCHEDULE_TIME'),
+                sources: self::sourceList($config, 'companies.schedule.sources', 'COMPANIES_SCHEDULE_SOURCES'),
             ),
         );
     }
@@ -97,6 +104,67 @@ final readonly class CompaniesConfig
         }
 
         return $int;
+    }
+
+    private static function bool(ConfigRepository $config, string $key, string $var): bool
+    {
+        $value = $config->get($key);
+
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        $parsed = filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+
+        if ($parsed === null) {
+            throw new InvalidArgumentException("{$var} must be a boolean (true or false).");
+        }
+
+        return $parsed;
+    }
+
+    private static function time(ConfigRepository $config, string $key, string $var): string
+    {
+        $value = self::string($config, $key, $var);
+
+        if (preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value) !== 1) {
+            throw new InvalidArgumentException("{$var} must be a time of day as HH:MM (24-hour).");
+        }
+
+        return $value;
+    }
+
+    /**
+     * A comma-separated list of source names, each a {@see SourceName}; empty is allowed (nothing scheduled).
+     *
+     * @return list<SourceName>
+     */
+    private static function sourceList(ConfigRepository $config, string $key, string $var): array
+    {
+        $raw = $config->get($key);
+
+        if (! is_string($raw)) {
+            throw new InvalidArgumentException("{$var} must be a comma-separated list of source names.");
+        }
+
+        $sources = [];
+        foreach (explode(',', $raw) as $token) {
+            $token = trim($token);
+
+            if ($token === '') {
+                continue;
+            }
+
+            $source = SourceName::tryFrom($token);
+
+            if ($source === null) {
+                throw new InvalidArgumentException("{$var} names an unknown source: {$token}.");
+            }
+
+            $sources[$source->value] = $source;
+        }
+
+        return array_values($sources);
     }
 
     /**

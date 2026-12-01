@@ -51,5 +51,8 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.portal.max_cases', 1000);
         $app['config']->set('companies.search.max_results', 50);
         $app['config']->set('companies.search.profile_contracts', 20);
+        $app['config']->set('companies.schedule.enabled', true);
+        $app['config']->set('companies.schedule.time', '05:30');
+        $app['config']->set('companies.schedule.sources', 'elicitatie');
     }
 }

@@ -44,4 +44,10 @@ return [
         'profile_contracts' => env('COMPANIES_SEARCH_PROFILE_CONTRACTS'),
     ],
 
+    'schedule' => [
+        'enabled' => env('COMPANIES_SCHEDULE_ENABLED'),
+        'time' => env('COMPANIES_SCHEDULE_TIME'),
+        'sources' => env('COMPANIES_SCHEDULE_SOURCES'),
+    ],
+
 ];
