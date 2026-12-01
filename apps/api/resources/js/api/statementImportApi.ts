@@ -4,6 +4,7 @@ import {
     parseStatementImport,
     parseStatementImportPage,
     parseStatementImportDetail,
+    type ClassificationMode,
     type StatementImport,
     type StatementImportDetail,
     type StatementImportPage,
@@ -159,11 +160,27 @@ export async function cleanImportPayees(subjectId: string, importId: string): Pr
 }
 
 /**
- * Goes on from the gate without cleaning — or continues after a clean could not be reached. The names
- * are left as they are and the model round begins at once.
+ * Goes on from the payee gate without cleaning — or continues after a clean could not be reached. The
+ * names are left as they are and the categorization gate opens.
  */
 export async function skipPayeeClean(subjectId: string, importId: string): Promise<void> {
     await apiRequest(`${base(subjectId)}/${encodeURIComponent(importId)}/payees/skip`, { method: 'POST' });
+}
+
+/**
+ * Begins the model round in the chosen way — `payee` for one answer per counterparty (the current
+ * way), `transaction` to categorize each statement line on its own. Accepted, not awaited: the round
+ * runs on a queue and the screen follows it over the import's channel.
+ */
+export async function chooseCategorizationMode(
+    subjectId: string,
+    importId: string,
+    mode: ClassificationMode,
+): Promise<void> {
+    await apiRequest(`${base(subjectId)}/${encodeURIComponent(importId)}/categorize`, {
+        method: 'POST',
+        body: { mode },
+    });
 }
 
 /**

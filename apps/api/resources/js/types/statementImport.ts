@@ -126,14 +126,21 @@ export interface StatementClassificationBatch {
     failure: string | null;
 }
 
+/** How the statement is put to the model: one answer per payee, or one per transaction line. */
+export type ClassificationMode = 'payee' | 'transaction';
+
 export interface StatementClassification {
     /** How many calls this round will make — progress is `batches.length` of this. Null while being worked out. */
     expected: number | null;
-    /** How many distinct counterparties the calls ask about. Null while being worked out. */
+    /** How many distinct groups the calls ask about — the total the bar fills against. Null while being worked out. */
     counterparties: number | null;
     /** Set when no call was made at all, e.g. `UNAVAILABLE`. */
     failure: string | null;
     batches: StatementClassificationBatch[];
+    /** The chosen way to ask, or null before a choice is made. */
+    mode: ClassificationMode | null;
+    /** `pending` while the screen waits on the person's choice of mode; null once chosen or not offered. */
+    choice: 'pending' | null;
 }
 
 /** One transaction as the confirmed form would read it — the same builder the import itself uses. */
@@ -461,6 +468,8 @@ function parseClassification(payload: unknown): StatementClassification | null {
         return null;
     }
 
+    const mode = nullableStr(body, 'mode');
+
     return {
         expected: nullableNum(body, 'expected'),
         counterparties: nullableNum(body, 'counterparties'),
@@ -470,6 +479,8 @@ function parseClassification(payload: unknown): StatementClassification | null {
 
             return { sent: record(batch.sent), reply: record(batch.reply), failure: nullableStr(batch, 'failure') };
         }),
+        mode: mode === 'payee' || mode === 'transaction' ? mode : null,
+        choice: nullableStr(body, 'choice') === 'pending' ? 'pending' : null,
     };
 }
 

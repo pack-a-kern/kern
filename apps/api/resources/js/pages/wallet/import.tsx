@@ -36,6 +36,7 @@ import { toast } from 'sonner';
 
 import { listAccounts, listBanks, listTags } from '../../api/walletApi';
 import {
+    chooseCategorizationMode,
     cleanImportPayees,
     commitStatementImport,
     getStatementImport,
@@ -80,6 +81,7 @@ import { categoriesFor, isStreamKind, type Bank, type Tag } from '../../types/wa
 import { useImportsChannel } from '../../hooks/useImportsChannel';
 import {
     DATE_FORMATS,
+    type ClassificationMode,
     type StatementClassification,
     type StatementConversion,
     type StatementField,
@@ -389,13 +391,27 @@ export default function WalletImport(): JSX.Element {
         }
     }, [payeeGate, t]);
 
+    /**
+     * Whether the categorization gate holds the screen: the payee gate is passed, the model is on, and
+     * the person has not yet chosen how to ask. The review and the suggestions both wait behind it, the
+     * way they waited behind the payee gate a step earlier.
+     */
+    const atCategorizationChoice =
+        detail?.import.status === 'REVIEW' &&
+        !remapping &&
+        !atPayeeGate &&
+        classification !== null &&
+        classification.choice === 'pending';
+
     const suggesting =
         detail?.import.status === 'REVIEW' &&
         !remapping &&
         !atPayeeGate &&
+        !atCategorizationChoice &&
         !reviewWithoutSuggestions &&
         classification !== null &&
         classification.failure === null &&
+        classification.choice !== 'pending' &&
         (classification.expected === null || classification.batches.length < classification.expected);
 
     useEffect(() => {
@@ -629,6 +645,28 @@ export default function WalletImport(): JSX.Element {
 
         try {
             await skipPayeeClean(subjectId, importId);
+            setReloadKey((current) => current + 1);
+        } catch (cause: unknown) {
+            toast.error(
+                t((d) => d.pages.walletImports.failed),
+                { description: describeApiFailure(cause, t) },
+            );
+        } finally {
+            setWorking(false);
+        }
+    };
+
+    const chooseMode = async (mode: ClassificationMode): Promise<void> => {
+        if (importId === null) {
+            return;
+        }
+
+        setWorking(true);
+
+        try {
+            await chooseCategorizationMode(subjectId, importId, mode);
+            // The round and its progress come over the import's channel; ask once now so the screen
+            // leaves the choice for the suggestions bar without waiting on the first broadcast.
             setReloadKey((current) => current + 1);
         } catch (cause: unknown) {
             toast.error(
@@ -878,6 +916,16 @@ export default function WalletImport(): JSX.Element {
                     />
                 ) : null}
 
+                {atCategorizationChoice ? (
+                    <CategorizationChoiceStep
+                        detail={detail}
+                        busy={working}
+                        onChoose={(mode) => {
+                            void chooseMode(mode);
+                        }}
+                    />
+                ) : null}
+
                 {suggesting ? (
                     <SuggestionsProgress
                         detail={detail}
@@ -887,7 +935,12 @@ export default function WalletImport(): JSX.Element {
                     />
                 ) : null}
 
-                {status === 'REVIEW' && !remapping && !suggesting && !atPayeeGate && detail !== null ? (
+                {status === 'REVIEW' &&
+                !remapping &&
+                !suggesting &&
+                !atPayeeGate &&
+                !atCategorizationChoice &&
+                detail !== null ? (
                     <Panel
                         title={t((d) => d.pages.walletImports.review.title)}
                         shortTitle={t((d) => d.pages.walletImports.steps.review)}
@@ -1676,7 +1729,26 @@ function SuggestionsProgress({ detail, onSkip }: { detail: StatementImportDetail
     const classification = detail.preview.classification;
     const expected = classification?.expected ?? null;
     const done = classification?.batches.length ?? 0;
-    const percent = expected === null || expected === 0 ? null : Math.min(100, Math.round((done / expected) * 100));
+
+    // Progress climbs by the things answered, not by whole calls: a round is often one big call, and a
+    // bar that only moves when a call lands sits dead until it jumps to the end. Each finished call
+    // carries the count it covered, so summing those against the total fills the bar as the work lands.
+    const totalItems = classification?.counterparties ?? 0;
+    const doneItems = (classification?.batches ?? []).reduce((sum, call) => {
+        const covered = call.sent?.counterparties;
+
+        return sum + (Array.isArray(covered) ? covered.length : 0);
+    }, 0);
+    const settled = expected !== null && expected > 0 && done >= expected;
+    // Held below 100 until every call is in, so the bar reads full only when the round is truly over.
+    const percent = settled
+        ? 100
+        : totalItems > 0 && doneItems > 0
+          ? Math.min(99, Math.round((doneItems / totalItems) * 100))
+          : 0;
+    // Still planning the calls, or none have landed yet: a bar that moves on its own rather than a
+    // stuck sliver, so the screen reads as working even while the first call is in flight.
+    const indeterminate = expected === null || (!settled && doneItems === 0);
 
     // The "answered" count is the one that climbs while the screen is open — the others are settled
     // before it starts — so it is the card lit up as the live one, the momentum a person watches.
@@ -1739,7 +1811,7 @@ function SuggestionsProgress({ detail, onSkip }: { detail: StatementImportDetail
                     <p className="note mt-0.5">{t((d) => d.pages.walletImports.suggesting.hint)}</p>
                 </div>
 
-                {percent === null ? null : <div className="text-3xl font-bold tabular-nums sm:ml-auto">{percent}%</div>}
+                {indeterminate ? null : <div className="text-3xl font-bold tabular-nums sm:ml-auto">{percent}%</div>}
             </div>
 
             <div
@@ -1747,16 +1819,16 @@ function SuggestionsProgress({ detail, onSkip }: { detail: StatementImportDetail
                 aria-label={t((d) => d.pages.walletImports.suggesting.progressLabel)}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                {...(percent === null ? {} : { 'aria-valuenow': percent })}
+                {...(indeterminate ? {} : { 'aria-valuenow': percent })}
                 className="bg-secondary mt-5 h-2.5 w-full overflow-hidden rounded-full"
             >
                 <div
                     className={
-                        percent === null
-                            ? 'bg-accent h-full w-1/3 rounded-full motion-safe:animate-pulse'
-                            : 'bg-accent h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500'
+                        indeterminate
+                            ? 'bg-accent-500 h-full w-1/3 rounded-full motion-safe:animate-pulse'
+                            : 'bg-accent-500 h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500'
                     }
-                    style={percent === null ? undefined : { width: `${String(Math.max(percent, 4))}%` }}
+                    style={indeterminate ? undefined : { width: `${String(Math.max(percent, 4))}%` }}
                 />
             </div>
 
@@ -2062,8 +2134,8 @@ function PayeeCleanStep({
                             <div
                                 className={
                                     percent === null
-                                        ? 'bg-accent h-full w-1/3 rounded-full motion-safe:animate-pulse'
-                                        : 'bg-accent h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500'
+                                        ? 'bg-accent-500 h-full w-1/3 rounded-full motion-safe:animate-pulse'
+                                        : 'bg-accent-500 h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500'
                                 }
                                 style={percent === null ? undefined : { width: `${String(Math.max(percent, 4))}%` }}
                             />
@@ -2128,6 +2200,83 @@ function PayeeCleanStep({
                         </div>
                     </>
                 )}
+            </div>
+        </Panel>
+    );
+}
+
+/**
+ * The categorization gate: how the statement is put to the model. It sits where the payee gate sat a
+ * step earlier, holding the review until the person picks — one answer per payee (the way it has
+ * always worked), or one per transaction, which reads each line on its own so a payee that pays both a
+ * salary and a dividend gets each labelled for what it is. The second looks closely and costs more
+ * calls, so it is a deliberate choice, not the default.
+ */
+function CategorizationChoiceStep({
+    detail,
+    busy,
+    onChoose,
+}: {
+    detail: StatementImportDetail;
+    busy: boolean;
+    onChoose: (mode: ClassificationMode) => void;
+}): JSX.Element {
+    const { t } = useTranslation();
+
+    const options: { mode: ClassificationMode; icon: LucideIcon; label: string; hint: string }[] = [
+        {
+            mode: 'payee',
+            icon: Users,
+            label: t((d) => d.pages.walletImports.categorize.byPayee),
+            hint: t((d) => d.pages.walletImports.categorize.byPayeeHint),
+        },
+        {
+            mode: 'transaction',
+            icon: Rows3,
+            label: t((d) => d.pages.walletImports.categorize.byTransaction),
+            hint: t((d) => d.pages.walletImports.categorize.byTransactionHint),
+        },
+    ];
+
+    return (
+        <Panel
+            title={t((d) => d.pages.walletImports.categorize.title)}
+            shortTitle={t((d) => d.pages.walletImports.categorize.step)}
+            description={t((d) => d.pages.walletImports.categorize.hint)}
+            icon={<Sparkles className="size-4" />}
+            aside={<Steps status={detail.import.status} />}
+        >
+            <div className="mx-auto flex max-w-xl flex-col items-center py-6 text-center sm:py-10">
+                <span className="bg-accent text-accent-foreground shadow-float grid size-16 place-items-center rounded-full">
+                    <Sparkles className="size-7" aria-hidden="true" />
+                </span>
+
+                <div className="mt-5 text-lg font-semibold text-balance">
+                    {t((d) => d.pages.walletImports.categorize.question)}
+                </div>
+                <p className="note mt-1 max-w-md text-pretty">{t((d) => d.pages.walletImports.categorize.lead)}</p>
+
+                {/* Two tiles, equal weight, side by side where there is room and stacked where there is
+                    not — the choice is genuine, so neither is styled as the obvious one to press. */}
+                <div className="mt-6 grid w-full gap-3 sm:grid-cols-2">
+                    {options.map((option) => (
+                        <button
+                            key={option.mode}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                                onChoose(option.mode);
+                            }}
+                            className="border-border hover:border-accent focus-visible:ring-ring flex flex-col items-center gap-2 rounded-xl border p-5 text-center transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                            <span className="bg-secondary grid size-10 place-items-center rounded-full">
+                                <option.icon className="size-5" aria-hidden="true" />
+                            </span>
+                            <span className="font-semibold">{option.label}</span>
+                            <span className="note text-pretty">{option.hint}</span>
+                        </button>
+                    ))}
+                </div>
             </div>
         </Panel>
     );

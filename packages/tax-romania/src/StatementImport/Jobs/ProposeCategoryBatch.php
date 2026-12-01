@@ -11,6 +11,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Kern\Platform\Tenancy\TenantContext;
 use Kern\Platform\Tenancy\TenantScope;
+use Kern\TaxRomania\StatementImport\Enums\ClassificationMode;
 use Kern\TaxRomania\StatementImport\Enums\ImportNoticeKind;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
 use Kern\TaxRomania\StatementImport\Events\StatementImportChanged;
@@ -61,6 +62,7 @@ final class ProposeCategoryBatch implements ShouldQueue
         private readonly string $actorId,
         private readonly string $run,
         private readonly array $rowIds,
+        private readonly ClassificationMode $mode = ClassificationMode::Payee,
     ) {
         $this->timeout = config()->integer('ai.statements.timeout_seconds')
             + config()->integer('ai.providers.job_timeout_margin_seconds');
@@ -88,7 +90,10 @@ final class ProposeCategoryBatch implements ShouldQueue
             ->get()
             ->all();
 
-        $import->recordClassificationBatch($this->run, $classifier->classify($import->tax_subject_id, $rows));
+        $import->recordClassificationBatch(
+            $this->run,
+            $classifier->classify($import->tax_subject_id, $rows, $this->mode->groupsByLine()),
+        );
 
         StatementImportChanged::dispatch($import->id, $import->tax_subject_id, $import->status, true);
 

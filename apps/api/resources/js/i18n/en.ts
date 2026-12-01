@@ -1481,6 +1481,19 @@ export const en = {
                 tidiedSome: '{changed} of {total} names cleaned up — now suggesting categories.',
                 tidiedNone: 'Every name was already tidy — now suggesting categories.',
             },
+            categorize: {
+                title: 'Suggest categories',
+                step: 'Categorize',
+                hint: 'Choose how to ask the model about this statement. Only the payee names and masked descriptions leave, to the same service that read the file.',
+                question: 'How should we categorize this statement?',
+                lead: 'One label per payee is fast and reused next time. Looking at each transaction is slower but tells apart lines that share a payee.',
+                byPayee: 'By payee',
+                byPayeeHint:
+                    'One category per payee — fast, and remembered for next time. A payee that means two things gets a single label.',
+                byTransaction: 'By transaction',
+                byTransactionHint:
+                    'Reads each line on its own, so a payee that pays both a salary and a dividend gets each labelled right. Costs more and looks afresh every import.',
+            },
             done: {
                 title: 'Imported',
                 summary: '{imported} transactions imported, {duplicates} skipped as already here.',

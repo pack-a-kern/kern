@@ -1299,6 +1299,21 @@ export interface Dictionary {
                 /** Toast line when every name was already canonical. */
                 tidiedNone: string;
             };
+            categorize: {
+                title: string;
+                /** Short title for the step rail. */
+                step: string;
+                hint: string;
+                question: string;
+                /** The one-line lead above the two choices. */
+                lead: string;
+                /** The "one answer per payee" option and its note. */
+                byPayee: string;
+                byPayeeHint: string;
+                /** The "look at each transaction" option and its note. */
+                byTransaction: string;
+                byTransactionHint: string;
+            };
             done: {
                 title: string;
                 /** `{imported}` and `{duplicates}` are substituted. */

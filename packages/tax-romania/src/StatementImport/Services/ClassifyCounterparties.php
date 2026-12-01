@@ -53,18 +53,19 @@ final readonly class ClassifyCounterparties
     /**
      * The rows split into the batches that will each be one call.
      *
-     * Split by counterparty, never through one: all sixty rows for a shop travel in the same batch,
-     * so one answer covers them and no shop is asked about twice.
+     * Split by group, never through one, so one answer covers a whole group: by payee and direction
+     * in the payee way, and additionally by statement line when asking per transaction — a shop paid
+     * sixty times on the same line is still one call either way.
      *
      * @param  list<StatementImportRow>  $rows
      * @return list<list<string>> row ids, one list per call
      */
-    public function batches(array $rows): array
+    public function batches(array $rows, bool $byLine = false): array
     {
         $size = max(1, $this->config->integer('ai.statements.classification.batch'));
         $batches = [];
 
-        foreach (array_chunk($this->groups($rows), $size) as $chunk) {
+        foreach (array_chunk($this->groups($rows, $byLine), $size) as $chunk) {
             $ids = [];
 
             foreach ($chunk as $group) {
@@ -78,13 +79,15 @@ final readonly class ClassifyCounterparties
     }
 
     /**
-     * How many distinct counterparty-and-direction pairs these rows are — what the calls ask about.
+     * How many distinct groups these rows are — what the calls ask about, and the total the progress
+     * bar fills against. Counterparty-and-direction pairs the payee way; distinct lines within those
+     * when asking per transaction.
      *
      * @param  list<StatementImportRow>  $rows
      */
-    public function counterpartyCount(array $rows): int
+    public function counterpartyCount(array $rows, bool $byLine = false): int
     {
-        return count($this->groups($rows));
+        return count($this->groups($rows, $byLine));
     }
 
     /**
@@ -96,9 +99,9 @@ final readonly class ClassifyCounterparties
      * @param  list<StatementImportRow>  $rows
      * @return array{sent: array<string, mixed>, reply: array<string, mixed>|null, failure: string|null}
      */
-    public function classify(string $subjectId, array $rows): array
+    public function classify(string $subjectId, array $rows, bool $byLine = false): array
     {
-        $groups = $this->groups($rows);
+        $groups = $this->groups($rows, $byLine);
         $allowed = $this->categoriesByDirection();
 
         $sent = [
@@ -193,10 +196,15 @@ final readonly class ClassifyCounterparties
      * Direction is part of the identity: money *to* a friend is a loan and money *from* them is its
      * repayment, and one answer for both would be wrong half the time.
      *
+     * When `$byLine` is set — asking per transaction — the masked statement line joins the key, so a
+     * payee's distinct lines become distinct groups and each takes its own answer, while rows that
+     * say the same thing still collapse into one call. The masked line is the same text that leaves
+     * in the payload, so what is grouped is exactly what the model is shown.
+     *
      * @param  list<StatementImportRow>  $rows
      * @return list<array{id: string, direction: string, name: string, descriptions: list<string>, count: int, row_ids: list<string>}>
      */
-    private function groups(array $rows): array
+    private function groups(array $rows, bool $byLine = false): array
     {
         $groups = [];
 
@@ -210,7 +218,12 @@ final readonly class ClassifyCounterparties
             }
 
             $direction = MoneyDirection::ofAmount((int) $row->amount_minor);
+            $line = MaskedStatementText::mask($description);
             $key = mb_strtolower($subject) . '|' . $direction->value;
+
+            if ($byLine) {
+                $key .= '|' . mb_strtolower($line);
+            }
 
             if (! isset($groups[$key])) {
                 $groups[$key] = [
@@ -238,10 +251,9 @@ final readonly class ClassifyCounterparties
              * one sample meant choosing which of the four spoke for the other twenty-five rows.
              *
              * It costs little. Across a real statement the average counterparty has 1.2 distinct
-             * lines; the cap is for the handful with a dozen branches.
+             * lines; the cap is for the handful with a dozen branches. Asking per transaction, a group
+             * is one line by construction, so this keeps that one.
              */
-            $line = MaskedStatementText::mask($description);
-
             if ($line !== ''
                 && count($groups[$key]['descriptions']) < $this->maxDescriptions()
                 && ! in_array($line, $groups[$key]['descriptions'], true)) {

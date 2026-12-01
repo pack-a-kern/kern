@@ -13,6 +13,7 @@ use Kern\Platform\Crypto\Concerns\HasUuidPrimaryKey;
 use Kern\Platform\Crypto\Contracts\EncryptsWithSubjectDek;
 use Kern\Platform\Tenancy\ScopedToTenant;
 use Kern\Platform\Tenancy\TenantScope;
+use Kern\TaxRomania\StatementImport\Enums\ClassificationMode;
 use Kern\TaxRomania\StatementImport\Enums\MappingSource;
 use Kern\TaxRomania\StatementImport\Enums\StatementFormat;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
@@ -165,10 +166,80 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
                 'counterparties' => null,
                 'failure' => null,
                 'batches' => [],
+                // The chosen mode survives a re-queue — asking again keeps the way the person picked.
+                'mode' => self::currentMode($preview),
+                'choice' => null,
             ];
 
             return $preview;
         });
+    }
+
+    /**
+     * The categorization gate opens: the model round waits on the person choosing how to ask —
+     * one answer per payee, or one per transaction.
+     *
+     * Recorded in place of starting the calls, the way {@see openPayeeGate()} holds the screen before
+     * this one. The review stays withheld until the choice is made and the round it starts is over.
+     */
+    public function awaitCategorizationChoice(): void
+    {
+        $this->changePreview(static function (array $preview): array {
+            $preview['classification'] = [
+                'run' => null,
+                'expected' => null,
+                'counterparties' => null,
+                'failure' => null,
+                'batches' => [],
+                'mode' => null,
+                'choice' => 'pending',
+            ];
+
+            return $preview;
+        });
+    }
+
+    /**
+     * Take the gate from `pending` to the chosen mode, once, under the row lock — answering whether this
+     * call is the one that moved it, so a double-click or a race starts the round only once.
+     */
+    public function chooseCategorizationMode(ClassificationMode $mode): bool
+    {
+        return $this->withLockedPreview(static function (array $preview) use ($mode) {
+            $classification = is_array($preview['classification'] ?? null) ? $preview['classification'] : [];
+
+            if (($classification['choice'] ?? null) !== 'pending') {
+                return false;
+            }
+
+            $classification['mode'] = $mode->value;
+            $classification['choice'] = null;
+            $preview['classification'] = $classification;
+
+            return $preview;
+        });
+    }
+
+    /** The mode this import's round was asked in, or null before a choice is made. */
+    public function classificationMode(): ?ClassificationMode
+    {
+        $classification = $this->preview()['classification'];
+        $mode = is_array($classification) ? ($classification['mode'] ?? null) : null;
+
+        return is_string($mode) ? ClassificationMode::tryFrom($mode) : null;
+    }
+
+    /**
+     * The mode held in a preview blob, defaulting to null — read when a round is (re)started.
+     *
+     * @param  array<string, mixed>  $preview
+     */
+    private static function currentMode(array $preview): ?string
+    {
+        $classification = is_array($preview['classification'] ?? null) ? $preview['classification'] : null;
+        $mode = $classification === null ? null : ($classification['mode'] ?? null);
+
+        return is_string($mode) ? $mode : null;
     }
 
     /**
@@ -187,6 +258,8 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
                 'counterparties' => $counterparties,
                 'failure' => $failure,
                 'batches' => [],
+                'mode' => self::currentMode($preview),
+                'choice' => null,
             ];
 
             return $preview;

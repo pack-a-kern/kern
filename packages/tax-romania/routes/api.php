@@ -40,6 +40,7 @@ use Kern\TaxRomania\Http\Controllers\Spv\StartSpvSignInController;
 use Kern\TaxRomania\Http\Controllers\Spv\SubmitSpvChallengeCodeController;
 use Kern\TaxRomania\Http\Controllers\Spv\SubmitSpvCredentialsController;
 use Kern\TaxRomania\Http\Controllers\Spv\SyncSpvInboxController;
+use Kern\TaxRomania\Http\Controllers\StatementImport\ChooseCategorizationModeController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\CleanImportPayeesController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\CommitStatementImportController;
 use Kern\TaxRomania\Http\Controllers\StatementImport\DeleteStatementImportController;
@@ -274,6 +275,11 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
         ->where('import', '[0-9a-f-]{36}')
         ->middleware('throttle:statement-import-model-per-subject');
     Route::post('wallet/imports/{import}/payees/skip', SkipPayeeCleanController::class)
+        ->where('import', '[0-9a-f-]{36}')
+        ->middleware('throttle:statement-import-model-per-subject');
+    // The categorization gate the payee gate leads into: begin the model round by payee (the current
+    // way) or by transaction. On the same per-subject model budget — starting a round is a model call.
+    Route::post('wallet/imports/{import}/categorize', ChooseCategorizationModeController::class)
         ->where('import', '[0-9a-f-]{36}')
         ->middleware('throttle:statement-import-model-per-subject');
     Route::patch('wallet/imports/{import}/rows', UpdateStatementImportRowsController::class)
