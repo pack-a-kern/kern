@@ -22,6 +22,13 @@ function fakePortal(string $body): HttpFetcher
             throw new RuntimeException('not used');
         }
 
+        public function download(string $url, string $destPath, array $headers = []): FetchResponse
+        {
+            file_put_contents($destPath, $this->body);
+
+            return new FetchResponse(200, '');
+        }
+
         public function post(string $url, string $body, array $headers = []): FetchResponse
         {
             $this->calls++;

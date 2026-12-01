@@ -47,6 +47,25 @@ final readonly class AllowlistedHttpFetcher implements HttpFetcher
         return $this->answer($this->request($headers)->withBody($body, $contentType)->post($url));
     }
 
+    public function download(string $url, string $destPath, array $headers = []): FetchResponse
+    {
+        $this->guard($url);
+
+        // sink streams the response body to the file as it arrives; the bytes never pass through a PHP string.
+        $response = $this->request($headers)->sink($destPath)->get($url);
+
+        $landed = (string) $response->effectiveUri();
+
+        if ($landed !== '') {
+            $this->guard($landed);
+        }
+
+        /** @var array<string, string> $responseHeaders */
+        $responseHeaders = array_map(static fn (array $values): string => $values[0] ?? '', $response->headers());
+
+        return new FetchResponse($response->status(), '', $responseHeaders, $landed);
+    }
+
     /**
      * @param  array<string, string>  $headers
      */

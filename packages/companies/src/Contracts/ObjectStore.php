@@ -17,6 +17,12 @@ interface ObjectStore
     /** Write the bytes under the key, replacing what was there, and return the key stored. */
     public function put(string $key, string $contents): string;
 
+    /**
+     * Write a local file under the key by streaming it, so a large evidence file (a bulk open-data dump can
+     * be hundreds of megabytes) is never held whole in memory. Returns the key stored.
+     */
+    public function putFile(string $key, string $localPath): string;
+
     /** The bytes under the key, or null where nothing is stored there. */
     public function get(string $key): ?string;
 

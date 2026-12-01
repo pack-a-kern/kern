@@ -28,4 +28,13 @@ interface HttpFetcher
      * @param  array<string, string>  $headers
      */
     public function post(string $url, string $body, array $headers = []): FetchResponse;
+
+    /**
+     * GET a resource straight to a local file, so a large bulk dump streams to disk and is never held whole
+     * in memory. The returned {@see FetchResponse} carries the status, headers and landing URL; its body is
+     * empty — the bytes are at `$destPath`. The destination host is enforced the same as any other fetch.
+     *
+     * @param  array<string, string>  $headers
+     */
+    public function download(string $url, string $destPath, array $headers = []): FetchResponse;
 }

@@ -6,6 +6,7 @@ namespace Kern\Companies\Storage;
 
 use Illuminate\Contracts\Filesystem\Factory;
 use Kern\Companies\Contracts\ObjectStore;
+use RuntimeException;
 
 /**
  * {@see ObjectStore} over a filesystem disk the framework already knows. Which disk, and the prefix every
@@ -24,6 +25,24 @@ final readonly class DiskObjectStore implements ObjectStore
     public function put(string $key, string $contents): string
     {
         $this->filesystem->disk($this->disk)->put($this->at($key), $contents);
+
+        return $key;
+    }
+
+    public function putFile(string $key, string $localPath): string
+    {
+        $handle = @fopen($localPath, 'rb');
+
+        if ($handle === false) {
+            throw new RuntimeException("Cannot open {$localPath} to store as evidence.");
+        }
+
+        try {
+            // writeStream copies the handle through in fixed-size chunks; the whole file never sits in memory.
+            $this->filesystem->disk($this->disk)->writeStream($this->at($key), $handle);
+        } finally {
+            fclose($handle);
+        }
 
         return $key;
     }
