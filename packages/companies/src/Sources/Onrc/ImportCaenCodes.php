@@ -43,12 +43,14 @@ final readonly class ImportCaenCodes
 
     public function import(): SourceRun
     {
-        return $this->ledger->capture(SourceName::Caen, function (?SourceRun $last): RunResult {
+        return $this->ledger->capture(SourceName::Caen, function (): RunResult {
             $dataset = $this->ckan->findDataset($this->onrc->datasetQuery)
                 ?? throw new RuntimeException("No ONRC dataset found for '{$this->onrc->datasetQuery}'.");
 
             $caen = $dataset->resource('n_caen', $this->onrc->formatPreference)
                 ?? throw new RuntimeException('The ONRC dataset carries no N_CAEN file.');
+
+            $last = $this->ledger->lastSuccessForResource(SourceName::Caen, $caen->resourceId);
 
             if (Freshness::unchanged($caen, $last)) {
                 return RunResult::skippedUnchanged($caen->resourceId, $caen->lastModified);

@@ -13,7 +13,7 @@ it('records a successful run with its resource and evidence', function (): void 
 
     $run = $ledger->capture(
         SourceName::Siruta,
-        fn (?SourceRun $last): RunResult => RunResult::wrote(42, 900, 'res-1', '2026-08-11T11:42:48', 'datagov/siruta/res-1/siruta.csv'),
+        fn (): RunResult => RunResult::wrote(42, 900, 'res-1', '2026-08-11T11:42:48', 'datagov/siruta/res-1/siruta.csv'),
     );
 
     expect($run->status)->toBe(RunStatus::Success)
@@ -24,28 +24,30 @@ it('records a successful run with its resource and evidence', function (): void 
         ->and($run->finished_at)->not->toBeNull();
 });
 
-it('hands the work the last successful run so it can skip an unchanged file', function (): void {
+it('finds the last success for a given resource, not another of the same source', function (): void {
     $ledger = app(IngestionLedger::class);
 
-    $ledger->capture(SourceName::Siruta, fn (?SourceRun $last): RunResult => RunResult::wrote(10, 1, 'res-1', '2026-08-11T11:42:48', 'k'));
+    $ledger->capture(SourceName::Onrc, fn (): RunResult => RunResult::wrote(10, 1, 'res-A', '2026-08-11T11:42:48', 'k'));
+    $ledger->capture(SourceName::Onrc, fn (): RunResult => RunResult::wrote(5, 1, 'res-B', '2026-08-12T00:00:00', 'k2'));
 
-    $seen = null;
-    $run = $ledger->capture(SourceName::Siruta, function (?SourceRun $last) use (&$seen): RunResult {
-        $seen = $last;
+    expect($ledger->lastSuccessForResource(SourceName::Onrc, 'res-A')?->rows_written)->toBe(10)
+        ->and($ledger->lastSuccessForResource(SourceName::Onrc, 'res-B')?->rows_written)->toBe(5)
+        ->and($ledger->lastSuccessForResource(SourceName::Onrc, 'res-missing'))->toBeNull();
+});
 
-        return RunResult::skippedUnchanged('res-1', '2026-08-11T11:42:48');
-    });
+it('records a skipped-unchanged run', function (): void {
+    $ledger = app(IngestionLedger::class);
 
-    expect($seen)->not->toBeNull()
-        ->and($seen->resource_id)->toBe('res-1')
-        ->and($run->status)->toBe(RunStatus::SkippedUnchanged)
+    $run = $ledger->capture(SourceName::Siruta, fn (): RunResult => RunResult::skippedUnchanged('res-1', '2026-08-11T11:42:48'));
+
+    expect($run->status)->toBe(RunStatus::SkippedUnchanged)
         ->and($run->rows_written)->toBe(0);
 });
 
 it('marks a run failed, keeps the error, and re-throws', function (): void {
     $ledger = app(IngestionLedger::class);
 
-    expect(fn () => $ledger->capture(SourceName::Onrc, function (?SourceRun $last): RunResult {
+    expect(fn () => $ledger->capture(SourceName::Onrc, function (): RunResult {
         throw new RuntimeException('the download fell over');
     }))->toThrow(RuntimeException::class, 'the download fell over');
 

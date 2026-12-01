@@ -16,13 +16,14 @@ use Throwable;
  * Runs a unit of ingestion work under a ledger entry (ADR 0032): a row is opened `running`, then written
  * with the {@see RunResult} the work returns — or marked `failed`, keeping the error, if it throws. The
  * error is re-thrown so the watcher can isolate one source's failure without losing the others, while the
- * ledger still records what happened. The work is handed the last successful run so it can compare the
- * published file's timestamp and skip a download that would change nothing.
+ * ledger still records what happened. To decide whether a download would change anything, the work asks
+ * {@see lastSuccessForResource()} about the exact file it is looking at — a source that reads several files
+ * is not misled by another of its files having just succeeded.
  */
 final class IngestionLedger
 {
     /**
-     * @param  Closure(?SourceRun): RunResult  $work
+     * @param  Closure(): RunResult  $work
      */
     public function capture(SourceName $source, Closure $work): SourceRun
     {
@@ -34,7 +35,7 @@ final class IngestionLedger
         ]);
 
         try {
-            $result = $work($this->lastSuccess($source));
+            $result = $work();
 
             $run->update([
                 'status' => $result->status,
@@ -64,6 +65,16 @@ final class IngestionLedger
         return SourceRun::query()
             ->where('source', $source->value)
             ->where('status', RunStatus::Success)
+            ->orderByDesc('started_at')
+            ->first();
+    }
+
+    public function lastSuccessForResource(SourceName $source, string $resourceId): ?SourceRun
+    {
+        return SourceRun::query()
+            ->where('source', $source->value)
+            ->where('status', RunStatus::Success)
+            ->where('resource_id', $resourceId)
             ->orderByDesc('started_at')
             ->first();
     }

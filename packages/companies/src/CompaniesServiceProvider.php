@@ -20,6 +20,7 @@ use Kern\Companies\Config\ScheduleConfig;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Console\FetchCompanyCasesCommand;
 use Kern\Companies\Console\ImportCaenCommand;
+use Kern\Companies\Console\ImportOnrcCommand;
 use Kern\Companies\Console\IngestProcurementCommand;
 use Kern\Companies\Console\LoadCaenCommand;
 use Kern\Companies\Console\LoadCaenMapCommand;
@@ -35,6 +36,8 @@ use Kern\Companies\Scheduling\ELicitatieDailyRunner;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
 use Kern\Companies\Sources\Onrc\ImportCaenCodes;
+use Kern\Companies\Sources\Onrc\ImportCompanies;
+use Kern\Companies\Sources\Onrc\ImportCompanyStatus;
 use Kern\Companies\Storage\DiskObjectStore;
 
 /**
@@ -87,6 +90,20 @@ final class CompaniesServiceProvider extends ServiceProvider
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->onrc,
         ));
+        $this->app->singleton(ImportCompanies::class, static fn (Application $app): ImportCompanies => new ImportCompanies(
+            $app->make(CkanClient::class),
+            $app->make(BulkFetch::class),
+            $app->make(IngestionLedger::class),
+            $app->make(DataGovConfig::class),
+            $app->make(CompaniesConfig::class)->onrc,
+        ));
+        $this->app->singleton(ImportCompanyStatus::class, static fn (Application $app): ImportCompanyStatus => new ImportCompanyStatus(
+            $app->make(CkanClient::class),
+            $app->make(BulkFetch::class),
+            $app->make(IngestionLedger::class),
+            $app->make(DataGovConfig::class),
+            $app->make(CompaniesConfig::class)->onrc,
+        ));
 
         // The scheduled sources, gathered under one tag; the watcher runs the set the configuration enables.
         // A new bulk source joins by being added here, with no change to the watcher.
@@ -108,6 +125,7 @@ final class CompaniesServiceProvider extends ServiceProvider
                 LoadCaenCommand::class,
                 LoadCaenMapCommand::class,
                 ImportCaenCommand::class,
+                ImportOnrcCommand::class,
             ]);
         }
 
