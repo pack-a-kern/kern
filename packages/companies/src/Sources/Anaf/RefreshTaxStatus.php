@@ -6,6 +6,7 @@ namespace Kern\Companies\Sources\Anaf;
 
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use JsonException;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Contracts\ObjectStore;
 use Kern\Companies\Enums\SourceName;
@@ -49,8 +50,16 @@ final readonly class RefreshTaxStatus
 
         $key = $this->store->put("anaf/tva/{$cui}/{$date}.json", $response->body);
 
-        /** @var array<string, mixed> $data */
-        $data = $response->json();
+        try {
+            /** @var array<string, mixed> $data */
+            $data = $response->json();
+        } catch (JsonException) {
+            // A 2xx whose body is not the JSON we expect — an ANAF maintenance page served with status 200,
+            // say. The raw bytes are already in the store above, so nothing is lost and the answer can be
+            // re-parsed later; degrade to "no snapshot this time" rather than failing the page that asked.
+            return null;
+        }
+
         $found = Arr::get($data, 'found');
 
         if (! is_array($found) || $found === [] || ! is_array($found[0] ?? null)) {

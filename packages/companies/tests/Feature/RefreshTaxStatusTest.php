@@ -91,6 +91,17 @@ it('refetches a snapshot older than the configured life', function (): void {
         ->and($status->vat_payer)->toBeTrue();
 });
 
+it('degrades to no snapshot when a 200 answer is not JSON, keeping the raw body', function (): void {
+    Storage::fake('companies-test');
+    app()->instance(HttpFetcher::class, fakeAnaf('<html><body>Serviciu indisponibil</body></html>'));
+
+    $status = app(RefreshTaxStatus::class)->refresh('24749102');
+
+    expect($status)->toBeNull()
+        ->and(CompanyTaxStatus::query()->count())->toBe(0)
+        ->and(Storage::disk('companies-test')->allFiles('companies/anaf/tva/24749102'))->not->toBeEmpty();
+});
+
 it('writes nothing when ANAF does not find the CUI', function (): void {
     Storage::fake('companies-test');
     app()->instance(HttpFetcher::class, fakeAnaf(json_encode(['found' => [], 'notFound' => ['999']], JSON_THROW_ON_ERROR)));

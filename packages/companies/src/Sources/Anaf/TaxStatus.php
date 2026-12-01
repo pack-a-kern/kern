@@ -8,11 +8,9 @@ use Illuminate\Support\Arr;
 
 /**
  * One company's tax standing, reduced from a `found` entry of ANAF's v9 VAT web service to the flags the
- * record keeps. The field paths below are ANAF's documented v9 shape; they are read defensively through
- * one place, so if ANAF renames a field only this parser changes.
- *
- * Note: the live v9 response could not be reached from the build environment; confirm these paths against
- * a real answer when the source is first wired, and adjust here alone.
+ * record keeps. The field paths below are confirmed against a live v9 response (CUI 43314643, 2026-12-01);
+ * they are still read defensively through this one place, so if ANAF renames a field only this parser
+ * changes — nothing downstream does.
  */
 final readonly class TaxStatus
 {
