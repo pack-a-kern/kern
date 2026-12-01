@@ -1,0 +1,36 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kern\Companies\Tests;
+
+use Kern\Companies\CompaniesServiceProvider;
+use Orchestra\Testbench\TestCase as Testbench;
+
+/**
+ * The package on its own — the standalone binding, nothing of the stack. It runs on SQLite in memory, so
+ * the record's schema and models are shown to stand up with no platform, no legislation and no Postgres.
+ * The Postgres-only trigram indexes are guarded off here; the embedded suite, which runs on Postgres,
+ * covers those.
+ */
+abstract class TestCase extends Testbench
+{
+    /** @return list<class-string> */
+    protected function getPackageProviders($app): array
+    {
+        return [CompaniesServiceProvider::class];
+    }
+
+    protected function defineEnvironment($app): void
+    {
+        $app['config']->set('database.default', 'testing');
+        $app['config']->set('database.connections.testing', [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ]);
+        $app['config']->set('cache.default', 'array');
+        $app['config']->set('queue.default', 'sync');
+    }
+}

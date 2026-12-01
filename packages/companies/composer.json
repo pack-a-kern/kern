@@ -1,0 +1,56 @@
+{
+    "name": "kern/companies",
+    "description": "The public record of a Romanian company, keyed by CUI: identity and status from ONRC, yearly accounts from the Ministry of Finance and ANAF, VAT and activity standing from ANAF, the public contracts it wins through SEAP, its insolvency and the count of its court cases — each fact kept with the official source it was read from, the same for everyone and owned by no tenant.",
+    "type": "library",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.4",
+        "ext-bcmath": "*",
+        "illuminate/contracts": "^13.0",
+        "illuminate/database": "^13.0",
+        "illuminate/support": "^13.0"
+    },
+    "require-dev": {
+        "kern/legislation": "@dev",
+        "kern/platform": "@dev",
+        "orchestra/testbench": "^11.0",
+        "pestphp/pest": "^5.1"
+    },
+    "suggest": {
+        "kern/legislation": "The embedded binding: fetches sources through the installation's allow-listed fetcher and keeps raw responses as evidence.",
+        "kern/platform": "The embedded binding: object storage, scheduled-task runner and package routing."
+    },
+    "autoload": {
+        "psr-4": {
+            "Kern\\Companies\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Kern\\Companies\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Kern\\Companies\\CompaniesServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../*",
+            "options": {
+                "symlink": true
+            }
+        }
+    ]
+}
