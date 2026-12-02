@@ -269,17 +269,18 @@ it('splits a payee into a group per line when asking by transaction', function (
 
     app(ClassifyCounterparties::class)->classify($subjectId, $rows, byLine: true);
 
-    /** @var list<array<string, mixed>> $counterparties */
+    /** @var list<array{descriptions: list<string>, rows: int}> $counterparties */
     $counterparties = data_get(sentPayload(), 'counterparties', []);
 
     // Two groups, not one — salary apart from dividends — while the repeated salary line folds in.
     expect($counterparties)->toHaveCount(2);
 
-    $byLine = collect($counterparties)->keyBy(fn (array $c): string => (string) data_get($c, 'descriptions.0'));
+    $rowsByLine = collect($counterparties)
+        ->mapWithKeys(fn (array $c): array => [$c['descriptions'][0] => $c['rows']])
+        ->sortKeys()
+        ->all();
 
-    expect($byLine->keys()->sort()->values()->all())->toBe(['DIVIDENDE', 'SALARIU'])
-        ->and($byLine['SALARIU']['rows'])->toBe(2)
-        ->and($byLine['DIVIDENDE']['rows'])->toBe(1);
+    expect($rowsByLine)->toBe(['DIVIDENDE' => 1, 'SALARIU' => 2]);
 });
 
 it('keeps one group per payee the normal way, whatever the lines say', function (): void {
