@@ -217,12 +217,12 @@ it('cleans the names and then begins the round, with the model switched off', fu
 it('goes on without cleaning and begins the round', function (): void {
     config(['ai.statements.classification.enabled' => false]);
 
-    [$subjectId, $userId] = payeeBoundSubject();
+    [$subjectId] = payeeBoundSubject();
     $import = payeeImport($subjectId);
     payeeRow($import, $subjectId, 1, 'Auchan');
     $import->openPayeeGate();
 
-    app(SkipPayeeClean::class)($import, $userId);
+    app(SkipPayeeClean::class)($import);
 
     $import->refresh();
 
