@@ -78,7 +78,10 @@ COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 # curl, and with it libcurl and brotli-libs, which only libcurl needs: the base image ships them and
 # nothing here uses them — the healthcheck is busybox's wget. All three had HIGH/CRITICAL
 # advisories in CI's Trivy scan on 2026-11-03; a package that is not there needs no fix.
-RUN apk del --no-cache curl
+#
+# `apk upgrade` takes the fixes Alpine publishes between Caddy's base releases — OpenSSL 3.5.10
+# (CVE-2026-107494, CVE-2026-124709) and BusyBox 1.37.0-r31 (CVE-2026-140044), flagged on 2026-12-02.
+RUN apk del --no-cache curl && apk upgrade --no-cache
 
 RUN addgroup -g 10001 -S caddy \
     && adduser -u 10001 -S -G caddy -H -D -s /sbin/nologin caddy \
