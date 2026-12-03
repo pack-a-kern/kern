@@ -32,10 +32,17 @@ final readonly class TaskRunRecorder
 
     /**
      * @param  array<string, int|string>  $arguments
+     * @param  string|null  $id  the row's id when the caller chose it beforehand — a queued job carries its
+     *     run's id, so whatever cleans up after the job fails that run and no other
      */
-    public function start(OperationTask $task, TaskRunTrigger $trigger, ?string $actorId, array $arguments = []): TaskRun
+    public function start(OperationTask $task, TaskRunTrigger $trigger, ?string $actorId, array $arguments = [], ?string $id = null): TaskRun
     {
         $run = new TaskRun();
+
+        if ($id !== null) {
+            $run->id = $id;
+        }
+
         $run->task_key = $task->value;
         $run->trigger = $trigger;
         $run->status = TaskRunStatus::RUNNING;
