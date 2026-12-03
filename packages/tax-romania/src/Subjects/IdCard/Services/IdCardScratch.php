@@ -6,7 +6,7 @@ namespace Kern\TaxRomania\Subjects\IdCard\Services;
 
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
-use Illuminate\Contracts\Encryption\Encrypter;
+use Illuminate\Contracts\Encryption\StringEncrypter;
 use JsonException;
 
 /**
@@ -27,7 +27,7 @@ final readonly class IdCardScratch
 {
     public function __construct(
         private CacheRepository $cache,
-        private Encrypter $encrypter,
+        private StringEncrypter $encrypter,
         private ConfigRepository $config,
     ) {
     }
