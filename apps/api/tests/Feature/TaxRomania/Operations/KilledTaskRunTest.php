@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\TaxRomania\Operations\KilledTaskRunTest;
 
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Queue\TimeoutExceededException;
 use Kern\TaxRomania\Operations\Enums\OperationTask;
 use Kern\TaxRomania\Operations\Enums\TaskRunStatus;
@@ -11,6 +12,8 @@ use Kern\TaxRomania\Operations\Enums\TaskRunTrigger;
 use Kern\TaxRomania\Operations\Jobs\RunOperationTask;
 use Kern\TaxRomania\Operations\Models\TaskRun;
 use Kern\TaxRomania\Operations\Services\OperationRunLock;
+use Kern\TaxRomania\Operations\Services\TaskRunRecorder;
+use Mockery;
 
 /**
  * A task whose job the worker killed leaves a failure, not a run that never ends.
@@ -25,15 +28,16 @@ use Kern\TaxRomania\Operations\Services\OperationRunLock;
  * task was wrong to be there and has moved; the stuck row was this job's to prevent, and would have
  * happened to any task slow enough.
  */
-it('records a failure when the worker kills the job', function (): void {
-    $run = TaskRun::create([
-        'task_key' => OperationTask::FX_IMPORT_DAILY->value,
-        'trigger' => TaskRunTrigger::SCHEDULED,
-        'status' => TaskRunStatus::RUNNING,
-        'started_at' => now('UTC'),
-    ]);
+/** A run of the daily FX import still in flight, written under `$id` as a job writes its own. */
+function runningRun(?string $id = null): TaskRun
+{
+    return app(TaskRunRecorder::class)->start(OperationTask::FX_IMPORT_DAILY, TaskRunTrigger::SCHEDULED, null, [], $id);
+}
 
+it('records a failure when the worker kills the job', function (): void {
     $job = new RunOperationTask(OperationTask::FX_IMPORT_DAILY, TaskRunTrigger::SCHEDULED, null);
+    $run = runningRun($job->runId);
+
     $job->failed(new TimeoutExceededException());
 
     $run->refresh();
@@ -77,4 +81,46 @@ it('does nothing when there is no run to fail', function (): void {
     $job->failed(new TimeoutExceededException());
 
     expect(TaskRun::query()->count())->toBe(0);
+});
+
+it('fails only its own run, not another run of the task still in flight', function (): void {
+    $job = new RunOperationTask(OperationTask::FX_IMPORT_DAILY, TaskRunTrigger::SCHEDULED, null);
+    $killed = runningRun($job->runId);
+    $later = runningRun();   // started after, by another job, and working
+
+    $job->failed(new TimeoutExceededException());
+
+    expect($killed->refresh()->status)->toBe(TaskRunStatus::FAILED)
+        ->and($later->refresh()->status)->toBe(TaskRunStatus::RUNNING);
+});
+
+it('fails the run and frees its lock the moment the worker dies mid-task', function (): void {
+    $lock = app(OperationRunLock::class);
+    $seen = [];
+
+    // The command "dies": the worker's shutdown runs while the task is still executing.
+    /** @var Kernel&Mockery\MockInterface $artisan */
+    $artisan = Mockery::mock(Kernel::class);
+    $artisan->shouldReceive('call')->andReturnUsing(function () use ($lock, &$seen): int {
+        RunOperationTask::recordDeath();
+        $run = TaskRun::query()->sole();
+        $seen = ['status' => $run->status, 'output' => (string) $run->output, 'lockFree' => $lock->acquire(OperationTask::FX_IMPORT_DAILY) !== null];
+
+        return 0;
+    });
+
+    (new RunOperationTask(OperationTask::FX_IMPORT_DAILY, TaskRunTrigger::SCHEDULED, null))
+        ->handle($artisan, app(TaskRunRecorder::class), $lock);
+
+    expect($seen['status'])->toBe(TaskRunStatus::FAILED)
+        ->and($seen['output'])->toStartWith('Worker died:')
+        ->and($seen['lockFree'])->toBeTrue();
+});
+
+it('does nothing at shutdown when no task is executing', function (): void {
+    $run = runningRun();
+
+    RunOperationTask::recordDeath();
+
+    expect($run->refresh()->status)->toBe(TaskRunStatus::RUNNING);
 });

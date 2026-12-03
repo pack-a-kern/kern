@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Str;
 use Kern\TaxRomania\Operations\Enums\OperationTask;
 use Kern\TaxRomania\Operations\Enums\TaskRunStatus;
 use Kern\TaxRomania\Operations\Enums\TaskRunTrigger;
@@ -52,6 +53,23 @@ final class RunOperationTask implements ShouldQueue
     public ?int $timeout = null;
 
     /**
+     * The ledger row this job writes, chosen when it is queued so it travels in the payload: whatever
+     * cleans up after the job — {@see failed()}, in this process or a later one — fails this run, never
+     * another run of the same task that happens to be in flight.
+     */
+    public readonly string $runId;
+
+    /**
+     * The run this worker is executing and the lock owner it holds, while a task executes — what
+     * {@see recordDeath()} closes if the process ends before `handle()` does.
+     *
+     * @var array{0: TaskRun, 1: string}|null
+     */
+    private static ?array $inFlight = null;
+
+    private static bool $deathRecorderRegistered = false;
+
+    /**
      * @param  array<string, int|string>  $arguments  Already validated against {@see OperationTask::arguments()}.
      * @param  string|null  $lockOwner  Token from {@see OperationRunLock::acquire()} when the caller
      *                                    already holds the lock; `null` to take it here.
@@ -63,6 +81,8 @@ final class RunOperationTask implements ShouldQueue
         private readonly array $arguments = [],
         private readonly ?string $lockOwner = null,
     ) {
+        $this->runId = (string) Str::orderedUuid();
+
         if ($task->isLong()) {
             $this->timeout = config()->integer('operations.long_tasks.timeout_seconds');
             $this->onQueue(config()->string('operations.long_tasks.queue'));
@@ -116,9 +136,8 @@ final class RunOperationTask implements ShouldQueue
     {
         $recorder = app(TaskRunRecorder::class);
         $run = TaskRun::query()
-            ->where('task_key', $this->task->value)
+            ->whereKey($this->runId)
             ->where('status', TaskRunStatus::RUNNING)
-            ->orderByDesc('started_at')
             ->first();
 
         if ($run !== null) {
@@ -144,8 +163,10 @@ final class RunOperationTask implements ShouldQueue
             return;
         }
 
-        $run = $recorder->start($this->task, $this->trigger, $this->actorId, $this->arguments);
+        $run = $recorder->start($this->task, $this->trigger, $this->actorId, $this->arguments, $this->runId);
         $output = new BufferedOutput();
+        self::$inFlight = [$run, $owner];
+        self::registerDeathRecorder();
 
         try {
             $exitCode = $artisan->call($this->task->command(), $this->commandArguments(), $output);
@@ -157,7 +178,53 @@ final class RunOperationTask implements ShouldQueue
             report($exception);
             $recorder->fail($run, $output->fetch() . "\n" . class_basename($exception));
         } finally {
+            self::$inFlight = null;
             $lock->release($this->task, $owner);
         }
+    }
+
+    /**
+     * Close the run a dying worker was executing, as it dies.
+     *
+     * A process that runs out of memory, or that the worker's timeout ends, never returns into
+     * `handle()`: the `catch` and the `finally` do not run, and until the queue gives up on the job —
+     * its whole timeout later — the run reads as in flight and its lock stands. PHP still runs its
+     * shutdown functions on such a death, so the run is failed then, naming the error, and the lock
+     * released with the owner token only this process held.
+     *
+     * Public for the test; nothing else calls it. Returns at once when no task is executing (the
+     * worker ending normally) or when the run was already closed ({@see failed()}, on a timeout).
+     */
+    public static function recordDeath(): void
+    {
+        if (self::$inFlight === null) {
+            return;
+        }
+
+        [$run, $owner] = self::$inFlight;
+        self::$inFlight = null;
+
+        // Out of memory is the common death: let the process write one row on its way out.
+        ini_set('memory_limit', '-1');
+
+        $run->refresh();
+
+        if ($run->status === TaskRunStatus::RUNNING) {
+            $error = error_get_last();
+            app(TaskRunRecorder::class)->fail($run, 'Worker died: ' . ($error['message'] ?? 'the process ended mid-task'));
+        }
+
+        app(OperationRunLock::class)->release(OperationTask::from($run->task_key), $owner);
+    }
+
+    /** Once per worker process — a worker runs many jobs, and each must not add another. */
+    private static function registerDeathRecorder(): void
+    {
+        if (self::$deathRecorderRegistered) {
+            return;
+        }
+
+        self::$deathRecorderRegistered = true;
+        register_shutdown_function(self::recordDeath(...));
     }
 }
