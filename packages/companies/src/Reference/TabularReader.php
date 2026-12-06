@@ -20,12 +20,13 @@ use InvalidArgumentException;
 final class TabularReader
 {
     /**
+     * @param  bool  $quoted  whether a delimited file quotes its values; see {@see CsvReader::rows()}
      * @return Generator<int, array<string, string>>
      */
-    public static function rows(string $path, string $format, string $delimiter): Generator
+    public static function rows(string $path, string $format, string $delimiter, bool $quoted = true): Generator
     {
         return match (strtolower(trim($format))) {
-            'csv', 'txt' => CsvReader::rows($path, $delimiter),
+            'csv', 'txt' => CsvReader::rows($path, $delimiter, $quoted),
             'xlsx', 'ods' => SpreadsheetReader::rows($path, $format),
             default => throw new InvalidArgumentException(
                 "Cannot stream a '{$format}' file; prefer a CSV, XLSX or ODS resource for this source.",

@@ -8,7 +8,8 @@
 # sodium (XChaCha20-Poly1305) and --with-password-argon2 (Argon2id) already
 # ship enabled in php:8.5-fpm-trixie — see verified-versions.md. Do not
 # recompile PHP or add libsodium; only pdo_pgsql, redis, bcmath, intl are
-# added here (BLUEPRINT.md §1.2 scope for this image).
+# added here (BLUEPRINT.md §1.2 scope for this image) — plus pcntl, gd and zip, each
+# explained where it is built below.
 #
 # apps/api is built by a parallel agent in this same repo. Every stage below
 # has been built and boot-tested end to end against the real
@@ -31,6 +32,7 @@ RUN apt-get update \
         libjpeg62-turbo-dev=1:2.1.5-4 \
         libpng-dev=1.6.48-1+deb13u6 \
         libwebp-dev=1.5.0-0.1 \
+        libzip-dev=1.11.3-2 \
     && rm -rf /var/lib/apt/lists/*
 
 # pecl redis pinned to the latest stable release verified 2026-09-07
@@ -50,8 +52,12 @@ RUN apt-get update \
 #
 # No --with-freetype: that is for rendering text into an image, which nothing here does. Avatar
 # processing decodes, crops, resamples and re-encodes — the font stack would be surface for nothing.
+#
+# zip: an .xlsx file is a zip archive, and OpenSpout — the streaming reader kern/companies reads the SEAP
+# procurement reports with — opens it through ZipArchive; GeoNames ships its country file as RO.zip. Without
+# it the procurement import fails on its first file ("Class ZipArchive not found").
 RUN docker-php-ext-configure gd --with-jpeg --with-webp \
-    && docker-php-ext-install -j"$(nproc)" pdo_pgsql bcmath intl pcntl gd \
+    && docker-php-ext-install -j"$(nproc)" pdo_pgsql bcmath intl pcntl gd zip \
     && pecl install redis-6.3.0 \
     && docker-php-ext-enable redis
 
@@ -98,7 +104,7 @@ COPY --from=ext-builder /usr/local/lib/php/extensions /usr/local/lib/php/extensi
 COPY --from=ext-builder /usr/local/etc/php/conf.d /usr/local/etc/php/conf.d
 
 # Runtime shared libraries the compiled extensions above link against
-# (libpq.so.5 for pdo_pgsql, libicuio.so.76/friends for intl) — ext-builder
+# (libpq.so.5 for pdo_pgsql, libicuio.so.76/friends for intl, libzip.so.5 for zip) — ext-builder
 # only produced the .so extension files, not their own native dependencies.
 # Confirmed necessary by a real boot test: without these, php-fpm starts but
 # logs "Unable to load dynamic library" for both extensions.
@@ -135,6 +141,7 @@ RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
         libjpeg62-turbo=1:2.1.5-4 \
         libpng16-16t64=1.6.48-1+deb13u6 \
         libwebp7=1.5.0-0.1 \
+        libzip5=1.11.3-2 \
         libfcgi-bin=2.4.5-0.1 \
         zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
         libzstd1=1.5.7+dfsg-1+deb13u1 \

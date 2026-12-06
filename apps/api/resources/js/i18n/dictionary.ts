@@ -36,6 +36,7 @@ export interface Dictionary {
         adminUsers: string;
         adminOperations: string;
         adminJobs: string;
+        adminCompanies: string;
         adminAudit: string;
         /** The bands the sidebar groups its destinations into. */
         sections: { records: string; law: string; connections: string; system: string };
@@ -2802,6 +2803,8 @@ export interface Dictionary {
                 exitCode: string;
                 output: string;
                 noOutput: string;
+                /** Shown in place of the output to an account that may read the tasks but not run them. */
+                outputWithheld: string;
                 statuses: Record<string, string | undefined>;
                 triggers: Record<string, string | undefined>;
             };
@@ -2811,6 +2814,44 @@ export interface Dictionary {
          * The queue, read from Horizon — a different population from `adminOperations`, which is
          * the six maintenance tasks. Neither ever contains the other.
          */
+        /**
+         * The company register (kern/companies): what it holds and how fresh each source is. Read-only —
+         * running an import is a task on `adminOperations`.
+         */
+        adminCompanies: {
+            title: string;
+            description: string;
+            forbidden: string;
+            loadFailed: string;
+            /** Keyed by the table names the status route reports. */
+            tables: Record<string, string | undefined>;
+            /** Keyed by the package's source names (`SourceName`). */
+            sources: Record<string, string | undefined>;
+            /** Keyed by the run ledger's statuses (`RunStatus`). */
+            statuses: Record<string, string | undefined>;
+            /** The one card the reference data's sources share. */
+            referencesTitle: string;
+            referencesDescription: string;
+            sourcesHelp: string;
+            empty: string;
+            emptyHint: string;
+            /** The latest run's facts, on each source's card. */
+            lastRun: string;
+            lastImport: string;
+            never: string;
+            rows: string;
+            file: string;
+            size: string;
+            published: string;
+            original: string;
+            openOriginal: string;
+            evidence: string;
+            downloadEvidence: string;
+            noEvidence: string;
+            recentRuns: string;
+            referenceTitle: string;
+            referenceDescription: string;
+        };
         adminJobs: {
             /** The screen's own heading and the line under it. */
             title: string;

@@ -59,6 +59,8 @@ export interface TaskRun {
     durationSeconds: number | null;
     exitCode: number | null;
     output: string | null;
+    /** The output exists but is not shown to this account: it is for those who may run tasks. */
+    outputWithheld: boolean;
 }
 
 /**
@@ -189,6 +191,7 @@ function parseTaskRun(payload: unknown): TaskRun {
         durationSeconds: nullableNum(row, 'duration_seconds'),
         exitCode: nullableNum(row, 'exit_code'),
         output: nullableStr(row, 'output'),
+        outputWithheld: bool(row, 'output_withheld'),
     };
 }
 

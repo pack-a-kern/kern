@@ -23,6 +23,18 @@ final readonly class DatasetRef
     ) {
     }
 
+    /** The year a yearly dataset is for, as its title names it ("Achiziții publice 2026"), or null. */
+    public function year(): ?int
+    {
+        return self::yearOf($this->title);
+    }
+
+    /** The first year (2000–2099) written in `$text`, or null. */
+    public static function yearOf(string $text): ?int
+    {
+        return preg_match('/(20\d{2})/', $text, $matches) === 1 ? (int) $matches[1] : null;
+    }
+
     /**
      * The resource whose file name contains `$nameNeedle` (case-insensitive) in the most-preferred available
      * format; the needle empty matches any file, so a single-file dataset is reached without naming it.
@@ -32,11 +44,46 @@ final readonly class DatasetRef
     public function resource(string $nameNeedle, array $formatPreference): ?ResourceRef
     {
         $needle = mb_strtolower(trim($nameNeedle));
+
+        return $this->preferred(
+            static fn (ResourceRef $resource): bool => $needle === '' || str_contains(mb_strtolower($resource->fileName), $needle),
+            $formatPreference,
+        );
+    }
+
+    /**
+     * The resource for `$year` whose file name contains `$nameNeedle`, underscores aside, in the most-preferred
+     * available format. For a publisher whose names drift and whose datasets are not always what their title
+     * says: the Ministry's `web_uu_an2024.txt` was `webuuan2018.txt`, and its "2020" dataset is an archive of
+     * 2011–2020 — so a file is taken by the year its own name carries, never by the dataset's title. Of two that
+     * match in one format, the more recently updated: 2015's `webiran2015.txt` (2019) re-issues `webir2015.txt` (2018).
+     *
+     * @param  list<string>  $formatPreference  lower-case formats, best first
+     */
+    public function resourceFor(string $nameNeedle, int $year, array $formatPreference): ?ResourceRef
+    {
+        $needle = self::bare($nameNeedle);
+
+        return $this->preferred(
+            static fn (ResourceRef $resource): bool => str_contains(self::bare($resource->fileName), $needle)
+                && self::yearOf($resource->fileName) === $year,
+            $formatPreference,
+            newerWins: true,
+        );
+    }
+
+    /**
+     * @param  callable(ResourceRef): bool  $matches
+     * @param  list<string>  $formatPreference
+     * @param  bool  $newerWins  of two in one format, the more recently updated; else the first listed
+     */
+    private function preferred(callable $matches, array $formatPreference, bool $newerWins = false): ?ResourceRef
+    {
         $bestRank = null;
         $best = null;
 
         foreach ($this->resources as $resource) {
-            if ($needle !== '' && ! str_contains(mb_strtolower($resource->fileName), $needle)) {
+            if (! $matches($resource)) {
                 continue;
             }
 
@@ -46,12 +93,19 @@ final readonly class DatasetRef
                 continue;
             }
 
-            if ($best === null || $rank < $bestRank) {
+            if ($best === null || $rank < $bestRank
+                || ($newerWins && $rank === $bestRank && (string) $resource->lastModified > (string) $best->lastModified)) {
                 $bestRank = $rank;
                 $best = $resource;
             }
         }
 
         return $best;
+    }
+
+    /** A file name lower-cased with its underscores dropped: `web_uu_an2024` and `webuuan2018` read alike. */
+    private static function bare(string $name): string
+    {
+        return str_replace('_', '', mb_strtolower(trim($name)));
     }
 }

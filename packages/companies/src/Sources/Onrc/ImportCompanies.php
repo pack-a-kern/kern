@@ -5,180 +5,150 @@ declare(strict_types=1);
 namespace Kern\Companies\Sources\Onrc;
 
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Str;
 use Kern\Companies\Config\BulkSourceConfig;
 use Kern\Companies\Config\DataGovConfig;
-use Kern\Companies\Enums\CompanyStatus;
 use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Ingestion\RunResult;
-use Kern\Companies\Models\Company;
+use Kern\Companies\Ingestion\StagingTable;
 use Kern\Companies\Models\SourceRun;
+use Kern\Companies\Reference\PlaceNames;
+use Kern\Companies\Reference\ReferenceData;
 use Kern\Companies\Reference\TabularReader;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
 use Kern\Companies\Sources\DataGov\FetchedResource;
 use Kern\Companies\Sources\DataGov\Freshness;
 use Kern\Companies\Support\FiscalCode;
+use Kern\Companies\Support\RegisterField;
 use RuntimeException;
 
 /**
  * Load the company base record from the ONRC open dataset's `OD_FIRME` file (ADR 0032): one row per company
  * — its name, registration number, legal form and registered office. The file is ~650 MB, so it is streamed
- * and written in batches; it never sits in memory. A row with no fiscal code (CUI 0 — a sole trader) is
- * skipped: the record is keyed by CUI.
+ * into the database in batches; it never sits in memory. A row with no fiscal code (CUI 0 — a sole trader)
+ * is skipped: the record is keyed by CUI.
  *
- * This import owns identity and address. It does not touch `status` (the firm-state import owns that) or
- * `caen_code` (ANAF's principal activity, or the authorised-activity import, owns that): on a re-run those
- * columns are left as they were, while identity, address and `last_seen_at` are refreshed. `status` is set
- * to `unknown` only when the row is first inserted, an honest placeholder until the state import fills it.
+ * The file is merged, not upserted ({@see CompanyMerge}): only new and changed companies are written, and
+ * those the file no longer lists are marked `missing_since`. This import owns identity and address. It does
+ * not touch `status` on an existing company (the state import owns that — run it first, and a company added
+ * here takes its standing as it is inserted) or `caen_code` (ANAF's, or the authorised-activity import's).
  */
 final readonly class ImportCompanies
 {
-    /** The columns a re-import refreshes; identity's first sighting, its status and its activity are not among them. */
-    private const UPDATE_COLUMNS = [
-        'reg_com', 'name', 'legal_form', 'county_name', 'locality_name',
-        'address', 'postal_code', 'registered_at', 'source', 'raw_object_key', 'last_seen_at', 'updated_at',
-    ];
-
     public function __construct(
         private CkanClient $ckan,
         private BulkFetch $fetch,
         private IngestionLedger $ledger,
+        private CompanyMerge $merge,
         private DataGovConfig $dataGov,
         private BulkSourceConfig $onrc,
+        private PlaceNames $places,
+        private ReferenceData $references,
     ) {
     }
 
-    public function import(): SourceRun
+    /**
+     * @param  int|null  $maxMissingPercent  this run only: the largest share of the companies the file may leave
+     *     unlisted, for an edition known to drop many; null keeps the configured guard
+     * @param  bool  $force  read the file even when it is the one already read — after the companies were cleared,
+     *     or the way it is read changed
+     */
+    public function import(?int $maxMissingPercent = null, bool $force = false): SourceRun
     {
-        return $this->ledger->capture(SourceName::Onrc, function (): RunResult {
-            $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_firme', $this->onrc->formatPreference)
+        $this->references->require(SourceName::Onrc);
+
+        return $this->ledger->capture(SourceName::Onrc, function () use ($maxMissingPercent, $force): RunResult {
+            $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_firme', $this->onrc->formatPreference, $this->onrc->publishers)
                 ?? throw new RuntimeException("No ONRC dataset with an OD_FIRME file found for '{$this->onrc->datasetQuery}'.");
 
             [, $firme] = $found;
             $last = $this->ledger->lastSuccessForResource(SourceName::Onrc, $firme->resourceId);
 
-            if (Freshness::unchanged($firme, $last)) {
-                return RunResult::skippedUnchanged($firme->resourceId, $firme->lastModified);
+            if (! $force && Freshness::unchanged($firme, $last)) {
+                return RunResult::skippedUnchanged($firme);
             }
 
-            $fetched = $this->fetch->fetch($firme, 'onrc');
+            $fetched = $this->fetch->fetch($firme, 'datagov/onrc');
 
             try {
-                $written = $this->load($fetched);
+                $changes = $this->merge->merge(
+                    $this->companies($fetched),
+                    $fetched->evidenceKey,
+                    Carbon::now()->toDateTimeString(),
+                    $maxMissingPercent ?? $this->dataGov->snapshotMaxRemovedPercent,
+                );
             } finally {
                 $this->fetch->cleanup($fetched);
             }
 
-            return RunResult::wrote($written, $firme->sizeBytes, $firme->resourceId, $firme->lastModified, $fetched->evidenceKey);
+            // A company's place may have moved, and a SEAP party takes its place from its company's.
+            $this->places->placeParties();
+
+            return RunResult::merged($changes, $firme, $fetched->evidenceKey);
         });
     }
 
-    private function load(FetchedResource $fetched): int
+    /**
+     * The file's companies, each a row of {@see CompanyMerge::COLUMNS} and its place in the file, a batch at a
+     * time — its county and locality, as the file spells them, turned into their spelling's id.
+     *
+     * @return iterable<list<array<string, scalar|null>>>
+     */
+    private function companies(FetchedResource $fetched): iterable
     {
-        $now = Carbon::now();
-        $stamp = $now->toDateTimeString();
-        $buffer = [];
-        $written = 0;
+        $batch = [];
+        $line = 0;
 
         foreach (TabularReader::rows($fetched->localPath, $fetched->ref->format, $this->onrc->delimiter) as $row) {
             $cui = FiscalCode::normalize($row['cui'] ?? null);
 
-            if ($cui === null || $cui === '0') {
+            if ($cui === null) {
                 continue;
             }
 
-            $buffer[] = [
-                'id' => (string) Str::orderedUuid(),
+            $batch[] = [
                 'cui' => $cui,
-                'reg_com' => self::text($row['cod_inmatriculare'] ?? '', 24),
-                'name' => self::text($row['denumire'] ?? '', 255) ?? '',
-                'legal_form' => self::text($row['forma_juridica'] ?? '', 32),
-                'status' => CompanyStatus::Unknown->value,
-                'county_name' => self::text($row['adr_judet'] ?? '', 64),
-                'locality_name' => self::text($row['adr_localitate'] ?? '', 120),
+                'reg_com' => RegisterField::text($row['cod_inmatriculare'] ?? '', 24),
+                'name' => RegisterField::text($row['denumire'] ?? '', 255) ?? '',
+                'legal_form' => RegisterField::text($row['forma_juridica'] ?? '', 32),
+                'county_name' => RegisterField::text($row['adr_judet'] ?? '', 64),
+                'locality_name' => RegisterField::text($row['adr_localitate'] ?? '', 120),
                 'address' => self::address($row),
-                'postal_code' => self::postalCode($row['adr_cod_postal'] ?? ''),
+                'postal_code' => RegisterField::postalCode($row['adr_cod_postal'] ?? ''),
                 'registered_at' => self::date($row['data_inmatriculare'] ?? ''),
-                'source' => SourceName::Onrc->value,
-                'raw_object_key' => $fetched->evidenceKey,
-                'first_seen_at' => $stamp,
-                'last_seen_at' => $stamp,
-                'created_at' => $stamp,
-                'updated_at' => $stamp,
+                StagingTable::LINE => ++$line,
             ];
 
-            if (count($buffer) >= $this->dataGov->writeChunk) {
-                $written += $this->flush($buffer);
-                $buffer = [];
+            if (count($batch) >= $this->dataGov->writeChunk) {
+                yield $this->places->pointAtPlaces($batch);
+                $batch = [];
             }
         }
 
-        return $written + $this->flush($buffer);
-    }
-
-    /**
-     * @param  list<array<string, mixed>>  $rows
-     */
-    private function flush(array $rows): int
-    {
-        if ($rows === []) {
-            return 0;
+        if ($batch !== []) {
+            yield $this->places->pointAtPlaces($batch);
         }
-
-        Company::query()->upsert($rows, ['cui'], self::UPDATE_COLUMNS);
-
-        return count($rows);
     }
 
-    /**
-     * The registered office, assembled from the address parts into one readable line, each labelled as the
-     * register does, the empties dropped.
-     *
-     * @param  array<string, string>  $row
-     */
+    /** @param  array<string, string>  $row */
     private static function address(array $row): ?string
     {
         $parts = array_filter([
             trim($row['adr_den_strada'] ?? ''),
-            self::labelled('nr.', $row['adr_den_nr_strada'] ?? ''),
-            self::labelled('bl.', $row['adr_bloc'] ?? ''),
-            self::labelled('sc.', $row['adr_scara'] ?? ''),
-            self::labelled('et.', $row['adr_etaj'] ?? ''),
-            self::labelled('ap.', $row['adr_apartament'] ?? ''),
-            self::labelled('sector', $row['adr_sector'] ?? ''),
+            RegisterField::labelled('nr.', $row['adr_den_nr_strada'] ?? ''),
+            RegisterField::labelled('bl.', $row['adr_bloc'] ?? ''),
+            RegisterField::labelled('sc.', $row['adr_scara'] ?? ''),
+            RegisterField::labelled('et.', $row['adr_etaj'] ?? ''),
+            RegisterField::labelled('ap.', $row['adr_apartament'] ?? ''),
+            RegisterField::labelled('sector', $row['adr_sector'] ?? ''),
             trim($row['adr_completare'] ?? ''),
         ], static fn (string $part): bool => $part !== '');
 
-        return self::text(implode(', ', $parts), 255);
+        return RegisterField::text(implode(', ', $parts), 255);
     }
 
-    private static function labelled(string $label, string $value): string
-    {
-        $value = trim($value);
 
-        return $value === '' ? '' : "{$label} {$value}";
-    }
-
-    private static function text(string $value, int $max): ?string
-    {
-        $value = trim($value);
-
-        if ($value === '') {
-            return null;
-        }
-
-        return mb_substr($value, 0, $max);
-    }
-
-    private static function postalCode(string $value): ?string
-    {
-        $value = trim($value);
-
-        // A register writes '0' for "none"; keep only a real code.
-        return ($value === '' || $value === '0') ? null : mb_substr($value, 0, 12);
-    }
 
     private static function date(string $value): ?string
     {
@@ -194,6 +164,6 @@ final readonly class ImportCompanies
             return null;
         }
 
-        return $date === false ? null : $date->format('Y-m-d');
+        return $date?->format('Y-m-d');
     }
 }

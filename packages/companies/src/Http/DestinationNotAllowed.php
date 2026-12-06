@@ -21,4 +21,14 @@ final class DestinationNotAllowed extends RuntimeException
     {
         return new self("The URL {$url} has no host to check against the allow-list.");
     }
+
+    public static function tooManyRedirects(string $url, int $limit): self
+    {
+        return new self("{$url} redirects again after {$limit} redirects (COMPANIES_HTTP_MAX_REDIRECTS); not followed.");
+    }
+
+    public static function downgrade(string $from, string $to): self
+    {
+        return new self("{$from} redirects to {$to}, from https down to plain http; not followed.");
+    }
 }

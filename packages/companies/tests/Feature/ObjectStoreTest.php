@@ -5,20 +5,22 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Storage;
 use Kern\Companies\Contracts\ObjectStore;
 
-it('writes and reads raw evidence under the configured disk and prefix', function (): void {
-    Storage::fake('companies-test');
+/** What the store holds under the key, read back through its stream. */
+function readBack(string $key): ?string
+{
+    $stream = app(ObjectStore::class)->readStream($key);
 
-    $store = app(ObjectStore::class);
-    $key = $store->put('elicitatie/2020/day-1.json', '{"items":[]}');
+    if ($stream === null) {
+        return null;
+    }
 
-    expect($key)->toBe('elicitatie/2020/day-1.json')
-        ->and($store->exists('elicitatie/2020/day-1.json'))->toBeTrue()
-        ->and($store->get('elicitatie/2020/day-1.json'))->toBe('{"items":[]}');
+    $bytes = (string) stream_get_contents($stream);
+    fclose($stream);
 
-    Storage::disk('companies-test')->assertExists('companies/elicitatie/2020/day-1.json');
-});
+    return $bytes;
+}
 
-it('streams a local file into the store as evidence', function (): void {
+it('streams a local file into the store as evidence, under the configured disk and prefix', function (): void {
     Storage::fake('companies-test');
 
     $local = tempnam(sys_get_temp_dir(), 'cmp');
@@ -28,7 +30,7 @@ it('streams a local file into the store as evidence', function (): void {
     $key = $store->putFile('datagov/siruta/res-1/siruta.csv', $local);
 
     expect($key)->toBe('datagov/siruta/res-1/siruta.csv')
-        ->and($store->get('datagov/siruta/res-1/siruta.csv'))->toBe('SIRUTA;DENLOC\n10;JUDETUL ALBA');
+        ->and(readBack('datagov/siruta/res-1/siruta.csv'))->toBe('SIRUTA;DENLOC\n10;JUDETUL ALBA');
 
     Storage::disk('companies-test')->assertExists('companies/datagov/siruta/res-1/siruta.csv');
     @unlink($local);
@@ -44,5 +46,5 @@ it('fails clearly when the local evidence file cannot be opened', function (): v
 it('returns null for a key it does not hold', function (): void {
     Storage::fake('companies-test');
 
-    expect(app(ObjectStore::class)->get('nothing/here.json'))->toBeNull();
+    expect(app(ObjectStore::class)->readStream('nothing/here.json'))->toBeNull();
 });

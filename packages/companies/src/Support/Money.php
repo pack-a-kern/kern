@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Kern\Companies\Support;
 
 /**
- * Money is kept as an integer of its minor unit — bani for the leu — never a float on a column. The
- * procurement APIs answer values as JSON numbers; this turns one into bani once, at the edge.
+ * Money is kept as an integer of its minor unit — bani for the leu — never a float on a column. A source
+ * writes an amount in lei; this turns it into bani once, at the edge.
  */
 final class Money
 {

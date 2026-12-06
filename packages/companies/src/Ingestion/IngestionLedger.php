@@ -23,7 +23,7 @@ use Throwable;
 final class IngestionLedger
 {
     /**
-     * @param  Closure(): RunResult  $work
+     * @param  Closure(SourceRun): RunResult  $work  handed its own run, so what it writes can name the run it came from
      */
     public function capture(SourceName $source, Closure $work): SourceRun
     {
@@ -35,12 +35,14 @@ final class IngestionLedger
         ]);
 
         try {
-            $result = $work();
+            $result = $work($run);
 
             $run->update([
                 'status' => $result->status,
-                'resource_id' => $result->resourceId,
-                'resource_modified_at' => $result->resourceModifiedAt,
+                'resource_id' => $result->resource?->resourceId,
+                'resource_name' => $result->resource?->fileName,
+                'resource_url' => $result->resource?->url,
+                'resource_modified_at' => $result->resource?->lastModified,
                 'evidence_key' => $result->evidenceKey,
                 'rows_written' => $result->rowsWritten,
                 'bytes' => $result->bytes,
@@ -58,6 +60,26 @@ final class IngestionLedger
 
             throw $e;
         }
+    }
+
+    /**
+     * Record a run that could not start — the source offers nothing to read — as failed, so the miss shows on
+     * the screen and not only in a log, and stop with it.
+     */
+    public function refuse(SourceName $source, string $message): never
+    {
+        $now = Carbon::now();
+
+        SourceRun::query()->create([
+            'id' => (string) Str::orderedUuid(),
+            'source' => $source->value,
+            'status' => RunStatus::Failed,
+            'message' => $message,
+            'started_at' => $now,
+            'finished_at' => $now,
+        ]);
+
+        throw new ImportRefused($message);
     }
 
     public function lastSuccess(SourceName $source): ?SourceRun

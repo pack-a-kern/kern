@@ -8,8 +8,9 @@ use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Sources\Mfinante\ImportFinancials;
 
 /**
- * The scheduled slice of the Ministry of Finance: refresh the latest year of company accounts. The yearly
- * file changes once a year, so the daily check almost always finds it unchanged and does nothing.
+ * The scheduled slice of the Ministry of Finance: refresh the latest year of company accounts, each kind
+ * of filer its own file. The files change once a year, so the daily check almost always finds them
+ * unchanged and does nothing.
  */
 final readonly class MfinanteScheduledRunner implements ScheduledRunner
 {
@@ -24,6 +25,6 @@ final readonly class MfinanteScheduledRunner implements ScheduledRunner
 
     public function runIncremental(): int
     {
-        return $this->import->import()->rows_written;
+        return array_sum(array_map(static fn ($run): int => $run->rows_written, $this->import->import()));
     }
 }

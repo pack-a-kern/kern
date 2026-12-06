@@ -49,6 +49,18 @@ final class ConfiguredRateLimit
     }
 
     /**
+     * One budget per visitor's address, for routes open to anyone. The address is the one the edge vouches
+     * for (`REMOTE_ADDR`, which it sets from the connection or a trusted proxy's header) — a forged
+     * `X-Forwarded-For` from the visitor changes nothing.
+     *
+     * @return callable(Request): string
+     */
+    public static function perIp(): callable
+    {
+        return static fn (Request $request): string => (string) $request->ip();
+    }
+
+    /**
      * One budget per tenant the request acts for, read from the bound context rather than from a
      * route parameter whose name is the application's. That needs the tenant middleware to run before
      * the throttle, which the framework does not do on its own — it sorts its throttle ahead of route

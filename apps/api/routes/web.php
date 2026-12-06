@@ -168,4 +168,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/audit', fn () => Inertia::render('audit'))->name('audit');
     Route::get('/admin/jobs', fn () => Inertia::render('admin/jobs'))->name('admin.jobs');
     Route::get('/admin/tasks', fn () => Inertia::render('admin/tasks'))->name('admin.tasks');
+    // Super administrators only: `operations.run` is the one operations permission ADMIN does not hold.
+    Route::get('/admin/companies', fn () => Inertia::render('admin/companies'))
+        ->middleware('permission:operations.run')->name('admin.companies');
 });

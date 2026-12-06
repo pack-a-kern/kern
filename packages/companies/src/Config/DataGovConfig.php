@@ -11,10 +11,12 @@ namespace Kern\Companies\Config;
  */
 final readonly class DataGovConfig
 {
+    /** @param positive-int $writeChunk */
     public function __construct(
         public string $ckanBaseUrl,
         public int $searchRows,
         public int $writeChunk,
+        public int $snapshotMaxRemovedPercent,
     ) {
     }
 }

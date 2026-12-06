@@ -12,6 +12,7 @@ import {
     CheckCheck,
     ChevronDown,
     CloudOff,
+    Factory,
     Files,
     FileSpreadsheet,
     Gavel,
@@ -233,6 +234,12 @@ const ADMIN_GROUP: NavLink = {
             label: (d) => d.nav.adminOperations,
             icon: CalendarClock,
             permission: 'operations.view',
+        },
+        {
+            href: '/admin/companies',
+            label: (d) => d.nav.adminCompanies,
+            icon: Factory,
+            permission: 'operations.run',
         },
     ],
 };

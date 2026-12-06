@@ -22,13 +22,6 @@ final readonly class DiskObjectStore implements ObjectStore
     ) {
     }
 
-    public function put(string $key, string $contents): string
-    {
-        $this->filesystem->disk($this->disk)->put($this->at($key), $contents);
-
-        return $key;
-    }
-
     public function putFile(string $key, string $localPath): string
     {
         $handle = @fopen($localPath, 'rb');
@@ -47,17 +40,12 @@ final readonly class DiskObjectStore implements ObjectStore
         return $key;
     }
 
-    public function get(string $key): ?string
+    public function readStream(string $key)
     {
         $disk = $this->filesystem->disk($this->disk);
         $path = $this->at($key);
 
-        return $disk->exists($path) ? $disk->get($path) : null;
-    }
-
-    public function exists(string $key): bool
-    {
-        return $this->filesystem->disk($this->disk)->exists($this->at($key));
+        return $disk->exists($path) ? $disk->readStream($path) : null;
     }
 
     private function at(string $key): string

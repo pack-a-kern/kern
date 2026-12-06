@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -46,6 +47,28 @@ it('refuses the operations console to a user with no platform role', function ()
     $this->actingAs($user)
         ->getJson('/api/v1/operations/tasks/' . OperationTask::ACCESS_SYNC->value . '/runs')
         ->assertForbidden();
+});
+
+it('shows a run\'s console output only to someone who may run tasks', function (): void {
+    // A failed import writes its raw error there — a storage path, an SQL statement, an internal host.
+    $recorder = app(TaskRunRecorder::class);
+    $run = $recorder->start(OperationTask::ACCESS_SYNC, TaskRunTrigger::MANUAL, null);
+    $recorder->fail($run, 'SQLSTATE[42P01]: relation "secret_table" does not exist at /var/www/html/storage/x');
+    $url = '/api/v1/operations/tasks/' . OperationTask::ACCESS_SYNC->value . '/runs';
+
+    $this->actingAs(operationsUser('ADMIN'))->getJson($url)
+        ->assertOk()
+        ->assertJsonPath('runs.0.status', 'FAILED')
+        ->assertJsonPath('runs.0.output', null)
+        ->assertJsonPath('runs.0.output_withheld', true);
+
+    $this->actingAs(operationsUser('ADMIN'))->getJson('/api/v1/operations')
+        ->assertOk()
+        ->assertJsonMissing(['output' => 'SQLSTATE[42P01]: relation "secret_table" does not exist at /var/www/html/storage/x']);
+
+    $this->actingAs(operationsUser('SUPER_ADMIN'))->getJson($url)
+        ->assertJsonPath('runs.0.output_withheld', false)
+        ->assertJsonPath('runs.0.output', 'SQLSTATE[42P01]: relation "secret_table" does not exist at /var/www/html/storage/x');
 });
 
 it('separates reading operations from acting on them', function (): void {
@@ -145,6 +168,24 @@ it('dispatches a manual run, records it in the audit chain and refuses a second 
     $this->actingAs($actor)
         ->postJson("/api/v1/operations/tasks/{$task->value}/run")
         ->assertStatus(409);
+});
+
+it('runs a long task on its own queue, and any other on the manual-runs queue', function (): void {
+    Queue::fake();
+
+    $actor = operationsUser('SUPER_ADMIN');
+    $long = OperationTask::COMPANIES_IMPORT_AUTHORIZED_CAEN;
+    $short = OperationTask::ACCESS_SYNC;
+
+    expect($long->isLong())->toBeTrue()
+        ->and($short->isLong())->toBeFalse();
+
+    $this->actingAs($actor)->postJson("/api/v1/operations/tasks/{$long->value}/run")->assertStatus(202);
+    $this->actingAs($actor)->postJson("/api/v1/operations/tasks/{$short->value}/run")->assertStatus(202);
+
+    // Not `default`: its 90-second `retry_after` handed a minutes-long download out again mid-run.
+    Queue::assertPushedOn(Config::string('operations.long_tasks.queue'), RunOperationTask::class);
+    Queue::assertPushedOn(Config::string('operations.runs.queue'), RunOperationTask::class);
 });
 
 it('refuses a task the enum does not declare', function (): void {
@@ -446,6 +487,15 @@ it('refuses the activity indicator to a user with no platform role, and serves i
         ->assertJsonPath('running.0.key', OperationTask::LEGISLATION_INGEST->value);
 
     expect($run->status)->toBe(TaskRunStatus::RUNNING);
+});
+
+it('reports the cached failure total as a number, as the Redis store hands it back as a string', function (): void {
+    // What the Redis store returns for a cached int: the number as a numeric string.
+    Cache::put('operations.activity.failed-total', '3', 60);
+
+    $this->actingAs(operationsUser('ADMIN'))->getJson('/api/v1/operations/activity')
+        ->assertOk()
+        ->assertJsonPath('failed', 3);
 });
 
 it('sends a poll cadence only while work is in flight, and none when the queue is idle', function (): void {

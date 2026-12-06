@@ -13,13 +13,13 @@ enum SourceName: string
 {
     case Onrc = 'onrc';
     case MinisterulFinantelor = 'mf';
+    case MfPayers = 'mf_payers';
     case Anaf = 'anaf';
-    case ELicitatie = 'elicitatie';
     case SeapOpenData = 'seap_od';
     case Bpi = 'bpi';
     case Portal = 'portal';
     case Siruta = 'siruta';
+    case GeoNames = 'geonames';
     case Caen = 'caen';
     case CaenAuthorized = 'caen_authorized';
-    case CaenCorrespondence = 'caen_map';
 }

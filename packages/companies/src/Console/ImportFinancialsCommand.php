@@ -13,24 +13,41 @@ use Kern\Companies\Sources\Mfinante\ImportFinancials;
  */
 final class ImportFinancialsCommand extends Command
 {
-    protected $signature = 'companies:import-financials {--year= : A past year to backfill; omit for the latest}';
+    use PrintsRefusals;
+
+    protected $signature = 'companies:import-financials
+        {--year= : One past year to backfill; omit for the latest}
+        {--from= : Every year from this one to the latest, oldest first}';
 
     protected $description = 'Load a year of company accounts (bilanț) from the Ministry of Finance.';
 
     public function handle(ImportFinancials $import): int
     {
         $year = $this->option('year');
+        $from = $this->option('from');
 
-        if ($year !== null && ! ctype_digit((string) $year)) {
-            $this->error('--year must be a four-digit year.');
+        foreach (['year' => $year, 'from' => $from] as $option => $value) {
+            if ($value !== null && ! ctype_digit((string) $value)) {
+                $this->error("--{$option} must be a four-digit year.");
+
+                return self::INVALID;
+            }
+        }
+
+        if ($year !== null && $from !== null) {
+            $this->error('Give --year or --from, not both.');
 
             return self::INVALID;
         }
 
-        $run = $import->import($year === null ? null : (int) $year);
+        return $this->printingRefusals(function () use ($import, $year, $from): int {
+            $runs = $from !== null ? $import->importSince((int) $from) : $import->import($year === null ? null : (int) $year);
 
-        $this->info("Financials: {$run->status->value} — {$run->rows_written} companies (resource {$run->resource_id}).");
+            foreach ($runs as $run) {
+                $this->info("Financials {$run->resource_name}: {$run->status->value} — {$run->rows_written} companies.");
+            }
 
-        return self::SUCCESS;
+            return self::SUCCESS;
+        });
     }
 }

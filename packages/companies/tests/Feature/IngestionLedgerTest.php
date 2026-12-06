@@ -7,19 +7,28 @@ use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Ingestion\RunResult;
 use Kern\Companies\Models\SourceRun;
+use Kern\Companies\Sources\DataGov\ResourceRef;
+
+/** A published file as the catalogue describes it. */
+function publishedFile(string $id, string $modified, ?int $size = 900, string $name = 'siruta.csv'): ResourceRef
+{
+    return new ResourceRef('ds', 'Dataset', $id, "https://data.gov.ro/dataset/ds/resource/{$id}/download/{$name}", 'csv', $modified, $size, $name, $name);
+}
 
 it('records a successful run with its resource and evidence', function (): void {
     $ledger = app(IngestionLedger::class);
 
     $run = $ledger->capture(
         SourceName::Siruta,
-        fn (): RunResult => RunResult::wrote(42, 900, 'res-1', '2026-08-11T11:42:48', 'datagov/siruta/res-1/siruta.csv'),
+        fn (): RunResult => RunResult::wrote(42, publishedFile('res-1', '2026-08-11T11:42:48'), 'datagov/siruta/res-1/siruta.csv'),
     );
 
     expect($run->status)->toBe(RunStatus::Success)
         ->and($run->rows_written)->toBe(42)
         ->and($run->bytes)->toBe(900)
         ->and($run->resource_id)->toBe('res-1')
+        ->and($run->resource_name)->toBe('siruta.csv')
+        ->and($run->resource_url)->toBe('https://data.gov.ro/dataset/ds/resource/res-1/download/siruta.csv')
         ->and($run->evidence_key)->toBe('datagov/siruta/res-1/siruta.csv')
         ->and($run->finished_at)->not->toBeNull();
 });
@@ -27,8 +36,8 @@ it('records a successful run with its resource and evidence', function (): void 
 it('finds the last success for a given resource, not another of the same source', function (): void {
     $ledger = app(IngestionLedger::class);
 
-    $ledger->capture(SourceName::Onrc, fn (): RunResult => RunResult::wrote(10, 1, 'res-A', '2026-08-11T11:42:48', 'k'));
-    $ledger->capture(SourceName::Onrc, fn (): RunResult => RunResult::wrote(5, 1, 'res-B', '2026-08-12T00:00:00', 'k2'));
+    $ledger->capture(SourceName::Onrc, fn (): RunResult => RunResult::wrote(10, publishedFile('res-A', '2026-08-11T11:42:48'), 'k'));
+    $ledger->capture(SourceName::Onrc, fn (): RunResult => RunResult::wrote(5, publishedFile('res-B', '2026-08-12T00:00:00'), 'k2'));
 
     expect($ledger->lastSuccessForResource(SourceName::Onrc, 'res-A')?->rows_written)->toBe(10)
         ->and($ledger->lastSuccessForResource(SourceName::Onrc, 'res-B')?->rows_written)->toBe(5)
@@ -38,7 +47,7 @@ it('finds the last success for a given resource, not another of the same source'
 it('records a skipped-unchanged run', function (): void {
     $ledger = app(IngestionLedger::class);
 
-    $run = $ledger->capture(SourceName::Siruta, fn (): RunResult => RunResult::skippedUnchanged('res-1', '2026-08-11T11:42:48'));
+    $run = $ledger->capture(SourceName::Siruta, fn (): RunResult => RunResult::skippedUnchanged(publishedFile('res-1', '2026-08-11T11:42:48')));
 
     expect($run->status)->toBe(RunStatus::SkippedUnchanged)
         ->and($run->rows_written)->toBe(0);

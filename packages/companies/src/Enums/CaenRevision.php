@@ -27,4 +27,16 @@ enum CaenRevision: string
             self::Rev3 => '3',
         };
     }
+
+    /** The revision an ONRC edition code is, or null for an edition outside the record (1998, 2003). */
+    public static function fromDatagovVersion(string $version): ?self
+    {
+        foreach (self::cases() as $revision) {
+            if ($revision->datagovVersion() === trim($version)) {
+                return $revision;
+            }
+        }
+
+        return null;
+    }
 }

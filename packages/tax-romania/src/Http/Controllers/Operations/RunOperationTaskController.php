@@ -60,10 +60,17 @@ final class RunOperationTaskController
         $actorKey = $request->user()?->getKey();
         $actorId = is_scalar($actorKey) ? (string) $actorKey : null;
 
-        $queue = $config->get('operations.runs.queue');
+        $job = new RunOperationTask($operation, TaskRunTrigger::MANUAL, $actorId, $arguments, $owner);
 
-        RunOperationTask::dispatch($operation, TaskRunTrigger::MANUAL, $actorId, $arguments, $owner)
-            ->onQueue(is_string($queue) && $queue !== '' ? $queue : 'default');
+        // A long task has already chosen its own queue (`RunOperationTask`'s constructor), whose worker
+        // and `retry_after` allow it minutes. Overriding that sent it to `default`, where Redis handed the
+        // still-running job out again at ninety seconds and the second pickup failed the run.
+        if (! $operation->isLong()) {
+            $queue = $config->get('operations.runs.queue');
+            $job->onQueue(is_string($queue) && $queue !== '' ? $queue : 'default');
+        }
+
+        dispatch($job);
 
         $audit->record(AuditEventInput::occurringNow(
             subjectId: null,

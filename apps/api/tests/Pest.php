@@ -85,6 +85,7 @@ uses(RefreshDatabase::class)->in('Feature/TaxRomania/Declarations');
 uses(RefreshDatabase::class)->in('Feature/TaxRomania/Spv');
 uses(RefreshDatabase::class)->in('Feature/Platform/Settings');
 uses(RefreshDatabase::class)->in('Feature/Platform/Notifications');
+uses(RefreshDatabase::class)->in('Feature/Companies');
 uses(RefreshDatabase::class)->in('Feature/TaxRomania/Operations');
 uses(RefreshDatabase::class)->in('Feature/TaxRomania/StatementImport');
 uses(RefreshDatabase::class)->in('Feature/Setup');

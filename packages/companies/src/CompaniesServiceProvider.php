@@ -8,61 +8,66 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Database\DatabaseManager;
 use Illuminate\Http\Client\Factory as HttpFactory;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\CompaniesConfig;
 use Kern\Companies\Config\DataGovConfig;
-use Kern\Companies\Config\ELicitatieConfig;
-use Kern\Companies\Config\EndpointsConfig;
+use Kern\Companies\Config\GeoNamesConfig;
+use Kern\Companies\Config\HttpConfig;
 use Kern\Companies\Config\PortalConfig;
-use Kern\Companies\Config\ReferenceConfig;
+use Kern\Companies\Config\ProcurementChecksConfig;
 use Kern\Companies\Config\ScheduleConfig;
 use Kern\Companies\Config\SearchConfig;
+use Kern\Companies\Config\StatusConfig;
 use Kern\Companies\Console\FetchCompanyCasesCommand;
 use Kern\Companies\Console\ImportAuthorizedCaenCommand;
-use Kern\Companies\Console\ImportCaenCommand;
 use Kern\Companies\Console\ImportFinancialsCommand;
 use Kern\Companies\Console\ImportOnrcCommand;
 use Kern\Companies\Console\ImportProcurementReportsCommand;
-use Kern\Companies\Console\ImportSirutaCommand;
-use Kern\Companies\Console\IngestProcurementCommand;
-use Kern\Companies\Console\LoadCaenCommand;
-use Kern\Companies\Console\LoadCaenMapCommand;
-use Kern\Companies\Console\LoadSirutaCommand;
+use Kern\Companies\Console\ImportReferencesCommand;
 use Kern\Companies\Console\RefreshTaxStatusCommand;
+use Kern\Companies\Console\RefreshTaxStatusesCommand;
 use Kern\Companies\Console\RunCommand;
 use Kern\Companies\Console\SearchCommand;
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Contracts\ObjectStore;
 use Kern\Companies\Http\AllowlistedHttpFetcher;
-use Kern\Companies\Http\Controllers\CompanyController;
-use Kern\Companies\Http\Controllers\ProcurementController;
-use Kern\Companies\Http\Controllers\StatusController;
+use Kern\Companies\Ingestion\BulkUpsert;
 use Kern\Companies\Ingestion\IngestionLedger;
+use Kern\Companies\Ingestion\SnapshotSync;
+use Kern\Companies\Reference\PlaceNames;
+use Kern\Companies\Reference\ReferenceData;
 use Kern\Companies\Scheduling\AuthorizedCaenScheduledRunner;
 use Kern\Companies\Scheduling\CaenScheduledRunner;
-use Kern\Companies\Scheduling\ELicitatieDailyRunner;
 use Kern\Companies\Scheduling\MfinanteScheduledRunner;
 use Kern\Companies\Scheduling\OnrcScheduledRunner;
+use Kern\Companies\Scheduling\PayersScheduledRunner;
 use Kern\Companies\Scheduling\ProcurementReportsScheduledRunner;
 use Kern\Companies\Scheduling\SirutaScheduledRunner;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
-use Kern\Companies\Sources\ELicitatie\ImportProcurementReports;
-use Kern\Companies\Sources\ELicitatie\ProcurementStatsRefresher;
+use Kern\Companies\Sources\GeoNames\ImportCoordinates;
 use Kern\Companies\Sources\Mfinante\ImportFinancials;
+use Kern\Companies\Sources\Mfinante\ImportPayers;
+use Kern\Companies\Sources\Onrc\CompanyMerge;
 use Kern\Companies\Sources\Onrc\ImportAuthorizedCaen;
 use Kern\Companies\Sources\Onrc\ImportCaenCodes;
 use Kern\Companies\Sources\Onrc\ImportCompanies;
 use Kern\Companies\Sources\Onrc\ImportCompanyStatus;
+use Kern\Companies\Sources\Seap\DirectAcquisitionValues;
+use Kern\Companies\Sources\Seap\ImportSeapReports;
+use Kern\Companies\Sources\Seap\ProcurementStats;
+use Kern\Companies\Sources\Seap\SeapContractAssembly;
+use Kern\Companies\Sources\Seap\SeapReportLoader;
 use Kern\Companies\Sources\Siruta\ImportSiruta;
 use Kern\Companies\Storage\DiskObjectStore;
 
 /**
  * The public record of a Romanian company (ADR 0032): its configuration, its tables, and — as the package
- * grows — its sources, its one scheduled task, its on-demand services and its read endpoints.
+ * grows — its sources, its one scheduled task and its on-demand services. Its HTTP endpoints are not
+ * registered here: the installing application mounts them, see {@see \Kern\Companies\Http\CompaniesRoutes}.
  *
  * The package depends on no concrete service: what it fetches with and stores raw answers in are the
  * {@see HttpFetcher} and {@see ObjectStore} contracts, bound here to the standalone implementations. An
@@ -84,7 +89,20 @@ final class CompaniesServiceProvider extends ServiceProvider
         $this->app->singleton(HttpFetcher::class, static function (Application $app): HttpFetcher {
             $http = $app->make(CompaniesConfig::class)->http;
 
-            return new AllowlistedHttpFetcher($app->make(HttpFactory::class), $http->allowedHosts, $http->userAgent, $http->timeoutSeconds);
+            return new AllowlistedHttpFetcher($app->make(HttpFactory::class), $http->allowedHosts, $http->userAgent, $http->timeoutSeconds, $http->downloadTimeoutSeconds, $http->maxRedirects, $http->maxDownloadBytes);
+        });
+
+        // A relative download directory sits under the application's storage directory — on disk, where the
+        // installation keeps its files — and an absolute one is taken as given.
+        $this->app->singleton(BulkFetch::class, static function (Application $app): BulkFetch {
+            $storage = $app->make(CompaniesConfig::class)->storage;
+
+            return new BulkFetch(
+                $app->make(HttpFetcher::class),
+                $app->make(ObjectStore::class),
+                str_starts_with($storage->downloadDir, DIRECTORY_SEPARATOR) ? $storage->downloadDir : $app->storagePath($storage->downloadDir),
+                $storage->downloadOrphanHours * 3600,
+            );
         });
 
         $this->app->singleton(ObjectStore::class, static function (Application $app): ObjectStore {
@@ -94,20 +112,22 @@ final class CompaniesServiceProvider extends ServiceProvider
         });
 
         // A source adapter is handed only the section of configuration it needs, not the whole object.
-        $this->app->singleton(ELicitatieConfig::class, static fn (Application $app): ELicitatieConfig => $app->make(CompaniesConfig::class)->elicitatie);
+        $this->app->singleton(HttpConfig::class, static fn (Application $app): HttpConfig => $app->make(CompaniesConfig::class)->http);
+        $this->app->singleton(GeoNamesConfig::class, static fn (Application $app): GeoNamesConfig => $app->make(CompaniesConfig::class)->geoNames);
         $this->app->singleton(AnafConfig::class, static fn (Application $app): AnafConfig => $app->make(CompaniesConfig::class)->anaf);
         $this->app->singleton(PortalConfig::class, static fn (Application $app): PortalConfig => $app->make(CompaniesConfig::class)->portal);
+        $this->app->singleton(StatusConfig::class, static fn (Application $app): StatusConfig => $app->make(CompaniesConfig::class)->status);
         $this->app->singleton(SearchConfig::class, static fn (Application $app): SearchConfig => $app->make(CompaniesConfig::class)->search);
         $this->app->singleton(ScheduleConfig::class, static fn (Application $app): ScheduleConfig => $app->make(CompaniesConfig::class)->schedule);
-        $this->app->singleton(ReferenceConfig::class, static fn (Application $app): ReferenceConfig => $app->make(CompaniesConfig::class)->reference);
         $this->app->singleton(DataGovConfig::class, static fn (Application $app): DataGovConfig => $app->make(CompaniesConfig::class)->dataGov);
-        $this->app->singleton(EndpointsConfig::class, static fn (Application $app): EndpointsConfig => $app->make(CompaniesConfig::class)->endpoints);
+        $this->app->singleton(ProcurementChecksConfig::class, static fn (Application $app): ProcurementChecksConfig => $app->make(CompaniesConfig::class)->procurementChecks);
 
         // The bulk importers are handed their own source's discovery recipe — not the whole configuration.
         $this->app->singleton(ImportCaenCodes::class, static fn (Application $app): ImportCaenCodes => new ImportCaenCodes(
             $app->make(CkanClient::class),
             $app->make(BulkFetch::class),
             $app->make(IngestionLedger::class),
+            $app->make(BulkUpsert::class),
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->onrc,
         ));
@@ -115,55 +135,89 @@ final class CompaniesServiceProvider extends ServiceProvider
             $app->make(CkanClient::class),
             $app->make(BulkFetch::class),
             $app->make(IngestionLedger::class),
+            $app->make(CompanyMerge::class),
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->onrc,
+            $app->make(PlaceNames::class),
+            $app->make(ReferenceData::class),
         ));
         $this->app->singleton(ImportCompanyStatus::class, static fn (Application $app): ImportCompanyStatus => new ImportCompanyStatus(
             $app->make(CkanClient::class),
             $app->make(BulkFetch::class),
             $app->make(IngestionLedger::class),
+            $app->make(SnapshotSync::class),
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->onrc,
+            $app->make(ReferenceData::class),
         ));
         $this->app->singleton(ImportSiruta::class, static fn (Application $app): ImportSiruta => new ImportSiruta(
             $app->make(CkanClient::class),
             $app->make(BulkFetch::class),
             $app->make(IngestionLedger::class),
+            $app->make(BulkUpsert::class),
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->siruta,
+            $app->make(ImportCoordinates::class),
+            $app->make(PlaceNames::class),
         ));
         $this->app->singleton(ImportFinancials::class, static fn (Application $app): ImportFinancials => new ImportFinancials(
             $app->make(CkanClient::class),
             $app->make(BulkFetch::class),
             $app->make(IngestionLedger::class),
+            $app->make(BulkUpsert::class),
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->mfinante,
+            $app->make(CompaniesConfig::class)->financialFiles,
+            $app->make(ReferenceData::class),
+        ));
+        $this->app->singleton(ImportPayers::class, static fn (Application $app): ImportPayers => new ImportPayers(
+            $app->make(CkanClient::class),
+            $app->make(BulkFetch::class),
+            $app->make(IngestionLedger::class),
+            $app->make(BulkUpsert::class),
+            $app->make(DataGovConfig::class),
+            $app->make(CompaniesConfig::class)->payers,
+            $app->make(PlaceNames::class),
         ));
         $this->app->singleton(ImportAuthorizedCaen::class, static fn (Application $app): ImportAuthorizedCaen => new ImportAuthorizedCaen(
             $app->make(CkanClient::class),
             $app->make(BulkFetch::class),
             $app->make(IngestionLedger::class),
+            $app->make(SnapshotSync::class),
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->onrc,
+            $app->make(ReferenceData::class),
         ));
-        $this->app->singleton(ImportProcurementReports::class, static fn (Application $app): ImportProcurementReports => new ImportProcurementReports(
+        $this->app->singleton(SeapReportLoader::class, static fn (Application $app): SeapReportLoader => new SeapReportLoader(
+            $app->make(DatabaseManager::class),
+            $app->make(BulkUpsert::class),
+            $app->make(DataGovConfig::class),
+            $app->make(CompaniesConfig::class)->procurement,
+            $app->make(SeapContractAssembly::class),
+        ));
+        $this->app->singleton(ImportSeapReports::class, static fn (Application $app): ImportSeapReports => new ImportSeapReports(
             $app->make(CkanClient::class),
             $app->make(BulkFetch::class),
             $app->make(IngestionLedger::class),
-            $app->make(DataGovConfig::class),
-            $app->make(ProcurementStatsRefresher::class),
+            $app->make(BulkUpsert::class),
+            $app->make(SeapReportLoader::class),
+            $app->make(DirectAcquisitionValues::class),
+            $app->make(ProcurementStats::class),
+            $app->make(PlaceNames::class),
+            $app->make(DatabaseManager::class),
             $app->make(CompaniesConfig::class)->procurement,
+            $app->make(ReferenceData::class),
         ));
 
         // The scheduled sources, gathered under one tag; the watcher runs the set the configuration enables.
         // A new bulk source joins by being added here, with no change to the watcher.
         $this->app->tag([
-            ELicitatieDailyRunner::class,
-            OnrcScheduledRunner::class,
-            CaenScheduledRunner::class,
             SirutaScheduledRunner::class,
-            MfinanteScheduledRunner::class,
+            CaenScheduledRunner::class,
+            PayersScheduledRunner::class,
+            OnrcScheduledRunner::class,
             AuthorizedCaenScheduledRunner::class,
+            MfinanteScheduledRunner::class,
             ProcurementReportsScheduledRunner::class,
         ], RunCommand::TAG);
     }
@@ -174,17 +228,13 @@ final class CompaniesServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
-                IngestProcurementCommand::class,
                 RefreshTaxStatusCommand::class,
+                RefreshTaxStatusesCommand::class,
                 FetchCompanyCasesCommand::class,
                 SearchCommand::class,
                 RunCommand::class,
-                LoadSirutaCommand::class,
-                LoadCaenCommand::class,
-                LoadCaenMapCommand::class,
-                ImportCaenCommand::class,
                 ImportOnrcCommand::class,
-                ImportSirutaCommand::class,
+                ImportReferencesCommand::class,
                 ImportFinancialsCommand::class,
                 ImportAuthorizedCaenCommand::class,
                 ImportProcurementReportsCommand::class,
@@ -192,30 +242,6 @@ final class CompaniesServiceProvider extends ServiceProvider
         }
 
         $this->registerSchedule();
-        $this->registerRoutes();
-    }
-
-    /**
-     * Register the read endpoints, only when the configuration enables them — a standalone install that
-     * reads the record through the query classes exposes no HTTP, and a test registers none unless it asks.
-     * The prefix and the middleware are the installation's to set; the package names neither in code.
-     */
-    private function registerRoutes(): void
-    {
-        $endpoints = $this->app->make(EndpointsConfig::class);
-
-        if (! $endpoints->enabled) {
-            return;
-        }
-
-        Route::group(['prefix' => $endpoints->prefix, 'middleware' => $endpoints->middleware], static function (): void {
-            // The literal routes come first, so a company CUI never captures them.
-            Route::get('companies/status', [StatusController::class, 'index']);
-            Route::get('companies/status/{source}', [StatusController::class, 'show']);
-            Route::get('companies/procurement', [ProcurementController::class, 'index']);
-            Route::get('companies/{cui}', [CompanyController::class, 'show'])->where('cui', '[A-Za-z0-9]+');
-            Route::get('companies', [CompanyController::class, 'index']);
-        });
     }
 
     /**
@@ -225,15 +251,16 @@ final class CompaniesServiceProvider extends ServiceProvider
      */
     private function registerSchedule(): void
     {
-        $schedule = $this->app->make(ScheduleConfig::class);
+        // When the schedule is built, not at boot: only `schedule:*` resolves it, so only they read and
+        // validate the schedule's configuration.
+        $this->callAfterResolving(Schedule::class, function (Schedule $scheduler): void {
+            $schedule = $this->app->make(ScheduleConfig::class);
 
-        if (! $schedule->enabled || $schedule->sources === []) {
-            return;
-        }
+            if (! $schedule->enabled || $schedule->sources === []) {
+                return;
+            }
 
-        $this->app->booted(function () use ($schedule): void {
-            $this->app->make(Schedule::class)
-                ->command(RunCommand::class)
+            $scheduler->command(RunCommand::class)
                 ->dailyAt($schedule->time)
                 ->withoutOverlapping()
                 ->onOneServer();

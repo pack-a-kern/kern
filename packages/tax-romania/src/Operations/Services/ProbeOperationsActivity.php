@@ -97,7 +97,10 @@ final readonly class ProbeOperationsActivity
     private function failedTotal(): int
     {
         try {
-            return Cache::remember(
+            // Read back as an int, not trusted to keep its type: the Redis store keeps a number raw and
+            // returns it as a numeric string, so every poll inside the TTL failed the return type and
+            // the topbar reported no failures while there were some.
+            return (int) Cache::remember(
                 'operations.activity.failed-total',
                 self::FAILED_TOTAL_TTL_SECONDS,
                 fn (): int => $this->jobs->retrievableTotal('failed'),

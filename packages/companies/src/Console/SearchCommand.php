@@ -32,7 +32,7 @@ final class SearchCommand extends Command
                 return self::SUCCESS;
             }
 
-            $this->line("{$company->cui}  {$company->name}  [{$company->status->value}]");
+            $this->line("{$company->cui}  {$company->name}  [{$company->status?->value}]");
 
             return self::SUCCESS;
         }
@@ -46,7 +46,7 @@ final class SearchCommand extends Command
         }
 
         foreach ($matches as $company) {
-            $this->line("{$company->cui}  {$company->name}  [{$company->status->value}]");
+            $this->line("{$company->cui}  {$company->name}  [{$company->status?->value}]");
         }
 
         return self::SUCCESS;

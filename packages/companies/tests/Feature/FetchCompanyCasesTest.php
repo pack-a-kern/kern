@@ -4,39 +4,8 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Storage;
 use Kern\Companies\Contracts\HttpFetcher;
-use Kern\Companies\Http\FetchResponse;
 use Kern\Companies\Models\CompanyCase;
 use Kern\Companies\Sources\Portal\FetchCompanyCases;
-
-function fakePortal(string $body): HttpFetcher
-{
-    return new class ($body) implements HttpFetcher {
-        public int $calls = 0;
-
-        public function __construct(private string $body)
-        {
-        }
-
-        public function get(string $url, array $headers = []): FetchResponse
-        {
-            throw new RuntimeException('not used');
-        }
-
-        public function download(string $url, string $destPath, array $headers = []): FetchResponse
-        {
-            file_put_contents($destPath, $this->body);
-
-            return new FetchResponse(200, '');
-        }
-
-        public function post(string $url, string $body, array $headers = []): FetchResponse
-        {
-            $this->calls++;
-
-            return new FetchResponse(200, $this->body);
-        }
-    };
-}
 
 it('fetches, stores and attributes a company court cases without keeping party names', function (): void {
     Storage::fake('companies-test');
@@ -54,7 +23,8 @@ it('fetches, stores and attributes a company court cases without keeping party n
         ->and($case->party_count)->toBe(2)
         ->and($case->source)->toBe('portal');
 
-    Storage::disk('companies-test')->assertExists('companies/portal/12345678.xml');
+    // The portal's answer itself is not kept: it names every party, private persons among them.
+    expect(Storage::disk('companies-test')->allFiles())->toBe([]);
 });
 
 it('re-fetches a company without duplicating its cases', function (): void {

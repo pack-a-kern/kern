@@ -719,7 +719,9 @@ function RunOutput({ run }: { run: TaskRun | null }): JSX.Element | null {
             </DetailList>
 
             <p className="eyebrow mt-3">{t((d) => d.pages.adminOperations.tasks.output)}</p>
-            {run.output === null || run.output === '' ? (
+            {run.outputWithheld ? (
+                <p className="note">{t((d) => d.pages.adminOperations.tasks.outputWithheld)}</p>
+            ) : run.output === null || run.output === '' ? (
                 <p className="note">{t((d) => d.pages.adminOperations.tasks.noOutput)}</p>
             ) : (
                 <pre className="ctl-code mt-1 max-h-64 overflow-auto whitespace-pre-wrap">{run.output}</pre>

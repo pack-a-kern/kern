@@ -13,16 +13,20 @@ use Kern\Companies\Sources\Onrc\ImportAuthorizedCaen;
  */
 final class ImportAuthorizedCaenCommand extends Command
 {
+    use PrintsRefusals;
+
     protected $signature = 'companies:import-authorized-caen';
 
     protected $description = 'Load every company authorised activity from ONRC OD_CAEN_AUTORIZAT.';
 
     public function handle(ImportAuthorizedCaen $import): int
     {
-        $run = $import->import();
+        return $this->printingRefusals(function () use ($import): int {
+            $run = $import->import();
 
-        $this->info("Authorized CAEN: {$run->status->value} — {$run->rows_written} rows (resource {$run->resource_id}).");
+            $this->info("Authorized CAEN: {$run->status->value} — {$run->rows_written} rows (resource {$run->resource_id}).");
 
-        return self::SUCCESS;
+            return self::SUCCESS;
+        });
     }
 }

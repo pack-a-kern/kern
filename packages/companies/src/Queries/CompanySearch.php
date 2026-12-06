@@ -29,7 +29,7 @@ final readonly class CompanySearch
     {
         $normalized = FiscalCode::normalize($cui);
 
-        return $normalized === null ? null : Company::query()->where('cui', $normalized)->first();
+        return $normalized === null ? null : Company::query()->withStatus()->where('cui', $normalized)->first();
     }
 
     /**
@@ -39,6 +39,16 @@ final readonly class CompanySearch
      * one only. The revision narrows the principal match, which the record keeps per revision; the
      * authorised set carries the edition as ONRC's `VER_CAEN_AUTORIZAT` code, so a revision narrows it there
      * too (Rev.2 = edition "2", Rev.3 = edition "3").
+     *
+     * ## Ordered by registration number, unless a name narrows it
+     *
+     * A common code has tens of thousands of companies (6201: 76 000). Sorted by name, every one of them would
+     * be fetched to keep the first page — seconds. By registration number, both sides come off their indexes
+     * alone (`ext_companies_by_caen`, `ext_company_caen_by_code`), already in that order, and companies are
+     * fetched only until the page is full — a number with no company row is passed over, not a gap in the
+     * page: tens of milliseconds. With a name, the name's trigram
+     * index narrows it first and the result is by name; the activity is then checked per company, off the
+     * unique key that leads with `reg_com`.
      *
      * @return Collection<int, Company>
      */
@@ -51,37 +61,37 @@ final readonly class CompanySearch
         }
 
         $revision = $revision !== null && trim($revision) !== '' ? trim($revision) : null;
+        $version = $revision === null ? null : CaenRevision::tryFrom($revision)?->datagovVersion();
+        $limit = $this->config->maxResults;
 
-        $query = Company::query()->where(function (Builder $outer) use ($code, $revision, $includeAuthorized): void {
-            $outer->where(function (Builder $principal) use ($code, $revision): void {
-                $principal->where('caen_code', $code);
-
-                if ($revision !== null) {
-                    $principal->where('caen_revision', $revision);
-                }
-            });
-
-            if ($includeAuthorized) {
-                $authorized = CompanyCaen::query()->where('caen_code', $code);
-
-                $version = $revision === null ? null : CaenRevision::tryFrom($revision)?->datagovVersion();
-                if ($version !== null) {
-                    $authorized->where('caen_version', $version);
-                }
-
-                $outer->orWhereIn('reg_com', $authorized->select('reg_com'));
-            }
-        });
+        $principal = Company::query()->toBase()->select('reg_com')->where('caen_code', $code)->whereNotNull('reg_com')
+            ->when($revision !== null, static fn ($q) => $q->where('caen_revision', $revision));
+        $authorized = CompanyCaen::query()->toBase()->select('reg_com')->where('caen_code', $code)
+            ->when($version !== null, static fn ($q) => $q->where('caen_version', $version));
 
         if ($term !== null && trim($term) !== '') {
             $like = '%' . addcslashes(trim($term), '%_\\') . '%';
             $column = DB::connection()->getDriverName() === 'pgsql'
                 ? 'kern_unaccent(lower(name)) like kern_unaccent(lower(?))'
                 : 'lower(name) like lower(?)';
-            $query->whereRaw($column, [$like]);
+
+            return Company::query()->withStatus()
+                ->whereRaw($column, [$like])
+                ->where(static function (Builder $match) use ($principal, $authorized, $includeAuthorized): void {
+                    $match->whereIn('reg_com', $principal);
+
+                    if ($includeAuthorized) {
+                        $match->orWhereIn('reg_com', $authorized);
+                    }
+                })
+                ->orderBy('name')->orderBy('cui')->limit($limit)->get();
         }
 
-        return $query->orderBy('name')->orderBy('id')->limit($this->config->maxResults)->get();
+        $companies = (new Company())->getTable();
+
+        return Company::query()->withStatus()
+            ->joinSub($includeAuthorized ? $principal->union($authorized) : $principal, 'matched', 'matched.reg_com', '=', "{$companies}.reg_com")
+            ->orderBy("{$companies}.reg_com")->orderBy("{$companies}.cui")->limit($limit)->get();
     }
 
     /**
@@ -97,17 +107,17 @@ final readonly class CompanySearch
 
         $limit = max(1, min($limit ?? $this->config->maxResults, $this->config->maxResults));
         $like = '%' . addcslashes($term, '%_\\') . '%';
-        $query = Company::query();
+        $query = Company::query()->withStatus();
 
         if (DB::connection()->getDriverName() === 'pgsql') {
             $query->whereRaw('kern_unaccent(lower(name)) like kern_unaccent(lower(?))', [$like])
                 ->orderByRaw('similarity(kern_unaccent(lower(name)), kern_unaccent(lower(?))) desc', [$term])
                 ->orderBy('name')
-                ->orderBy('id');
+                ->orderBy('cui');
         } else {
             $query->whereRaw('lower(name) like lower(?)', [$like])
                 ->orderBy('name')
-                ->orderBy('id');
+                ->orderBy('cui');
         }
 
         return $query->limit($limit)->get();

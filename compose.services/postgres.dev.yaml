@@ -23,3 +23,8 @@ services:
       - dev_net
     ports:
       - "127.0.0.1:${POSTGRES_DEV_PORT:-5432}:5432"
+    # Room for the companies register (≈ 3 GB of table and index on the full ONRC import) to stay in memory.
+    deploy:
+      resources:
+        limits:
+          memory: 4096M

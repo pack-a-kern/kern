@@ -7,7 +7,6 @@ namespace Kern\Companies\Sources\Portal;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Kern\Companies\Config\PortalConfig;
-use Kern\Companies\Contracts\ObjectStore;
 use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Models\CompanyCase;
 use Kern\Companies\Support\CompanyName;
@@ -18,17 +17,19 @@ use RuntimeException;
  * someone opens its cases. Searched by the company's normalised name (the portal carries no CUI), kept as
  * non-personal facts only, and written in one upsert keyed by (cui, case_number) so a re-fetch updates
  * rather than duplicates. Capped at the configured most-cases.
+ *
+ * The portal's answer itself is not kept: it names every party to every case, private persons among them,
+ * and the record holds no one. What is kept is what was read from it; the lookup can be repeated at any time.
  */
 final readonly class FetchCompanyCases
 {
     private const UPDATE_COLUMNS = [
         'institution', 'object', 'stage', 'category', 'case_date', 'modified_at',
-        'party_count', 'company_role', 'raw_object_key', 'updated_at',
+        'party_count', 'company_role', 'updated_at',
     ];
 
     public function __construct(
         private PortalClient $client,
-        private ObjectStore $store,
         private PortalConfig $config,
     ) {
     }
@@ -48,7 +49,6 @@ final readonly class FetchCompanyCases
             throw new RuntimeException("The courts' portal answered {$response->status} for {$normalized}.");
         }
 
-        $key = $this->store->put("portal/{$cui}.xml", $response->body);
         $cases = array_slice(CourtCaseParser::parse($response->body, $normalized), 0, $this->config->maxCases);
 
         $now = Carbon::now()->toDateTimeString();
@@ -69,7 +69,6 @@ final readonly class FetchCompanyCases
                 'party_count' => $case->partyCount,
                 'company_role' => $case->companyRole,
                 'source' => SourceName::Portal->value,
-                'raw_object_key' => $key,
                 'created_at' => $now,
                 'updated_at' => $now,
             ];

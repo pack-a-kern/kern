@@ -29,7 +29,7 @@ final readonly class FetchResponse
     }
 
     /**
-     * The body decoded as JSON, as an associative array.
+     * The body decoded as JSON, as an array — empty when the JSON is a bare value (a number, a string, null).
      *
      * @return array<mixed>
      *
@@ -37,9 +37,8 @@ final readonly class FetchResponse
      */
     public function json(): array
     {
-        /** @var array<mixed> $decoded */
         $decoded = json_decode($this->body, true, 512, JSON_THROW_ON_ERROR);
 
-        return $decoded;
+        return is_array($decoded) ? $decoded : [];
     }
 }

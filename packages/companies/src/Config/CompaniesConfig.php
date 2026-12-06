@@ -13,26 +13,29 @@ use Kern\Companies\Enums\SourceName;
  * range fails here by name rather than deep in a run (ADR 0017: no default lives in code). The provider
  * binds this as a singleton; everything else is handed the validated object.
  *
- * It grows a section per concern as the package does — the sources, the schedule, the read endpoints —
- * each validated the same way.
+ * It grows a section per concern as the package does — the sources, the schedule, the searches — each
+ * validated the same way.
  */
 final readonly class CompaniesConfig
 {
     public function __construct(
         public HttpConfig $http,
         public StorageConfig $storage,
-        public ELicitatieConfig $elicitatie,
         public AnafConfig $anaf,
         public PortalConfig $portal,
         public SearchConfig $search,
+        public StatusConfig $status,
         public ScheduleConfig $schedule,
-        public ReferenceConfig $reference,
         public DataGovConfig $dataGov,
         public BulkSourceConfig $onrc,
         public BulkSourceConfig $siruta,
+        public GeoNamesConfig $geoNames,
         public BulkSourceConfig $mfinante,
         public BulkSourceConfig $procurement,
-        public EndpointsConfig $endpoints,
+        public ProcurementChecksConfig $procurementChecks,
+        public BulkSourceConfig $payers,
+        /** @var list<FinancialFile> the kinds of filer read from each year's accounts, the first choosing the year */
+        public array $financialFiles,
     ) {
     }
 
@@ -42,54 +45,95 @@ final readonly class CompaniesConfig
             new HttpConfig(
                 userAgent: self::string($config, 'companies.http.user_agent', 'COMPANIES_HTTP_USER_AGENT'),
                 timeoutSeconds: self::intInRange($config, 'companies.http.timeout_seconds', 'COMPANIES_HTTP_TIMEOUT_SECONDS', 1, 600),
+                downloadTimeoutSeconds: self::intInRange($config, 'companies.http.download_timeout_seconds', 'COMPANIES_HTTP_DOWNLOAD_TIMEOUT_SECONDS', 1, 7200),
+                maxRedirects: self::intInRange($config, 'companies.http.max_redirects', 'COMPANIES_HTTP_MAX_REDIRECTS', 0, 10),
+                maxDownloadBytes: self::intInRange($config, 'companies.http.max_download_bytes', 'COMPANIES_HTTP_MAX_DOWNLOAD_BYTES', 1, PHP_INT_MAX),
                 allowedHosts: self::hostList($config, 'companies.http.allowed_hosts', 'COMPANIES_HTTP_ALLOWED_HOSTS'),
             ),
             new StorageConfig(
                 disk: self::string($config, 'companies.storage.disk', 'COMPANIES_STORAGE_DISK'),
                 prefix: self::string($config, 'companies.storage.prefix', 'COMPANIES_STORAGE_PREFIX'),
-            ),
-            new ELicitatieConfig(
-                baseUrl: self::url($config, 'companies.elicitatie.base_url', 'COMPANIES_ELICITATIE_BASE_URL'),
-                historicBaseUrl: self::url($config, 'companies.elicitatie.historic_base_url', 'COMPANIES_ELICITATIE_HISTORIC_BASE_URL'),
-                pageSize: self::intInRange($config, 'companies.elicitatie.page_size', 'COMPANIES_ELICITATIE_PAGE_SIZE', 1, 2000),
-                writeChunk: self::intInRange($config, 'companies.elicitatie.write_chunk', 'COMPANIES_ELICITATIE_WRITE_CHUNK', 1, 5000),
+                downloadDir: self::string($config, 'companies.storage.download_dir', 'COMPANIES_STORAGE_DOWNLOAD_DIR'),
+                downloadOrphanHours: self::intInRange($config, 'companies.storage.download_orphan_hours', 'COMPANIES_STORAGE_DOWNLOAD_ORPHAN_HOURS', 1, 720),
             ),
             new AnafConfig(
                 tvaUrl: self::url($config, 'companies.anaf.tva_url', 'COMPANIES_ANAF_TVA_URL'),
-                batchSize: self::intInRange($config, 'companies.anaf.batch_size', 'COMPANIES_ANAF_BATCH_SIZE', 1, 100),
+                batchSize: self::positiveInt($config, 'companies.anaf.batch_size', 'COMPANIES_ANAF_BATCH_SIZE', 100),
                 statusTtlDays: self::intInRange($config, 'companies.anaf.status_ttl_days', 'COMPANIES_ANAF_STATUS_TTL_DAYS', 1, 365),
+                refreshPerRun: self::intInRange($config, 'companies.anaf.refresh_per_run', 'COMPANIES_ANAF_REFRESH_PER_RUN', 1, 100000),
+                requestIntervalSeconds: self::intInRange($config, 'companies.anaf.request_interval_seconds', 'COMPANIES_ANAF_REQUEST_INTERVAL_SECONDS', 1, 60),
             ),
             new PortalConfig(
                 queryUrl: self::url($config, 'companies.portal.query_url', 'COMPANIES_PORTAL_QUERY_URL'),
                 maxCases: self::intInRange($config, 'companies.portal.max_cases', 'COMPANIES_PORTAL_MAX_CASES', 1, 1000),
+                refreshHours: self::intInRange($config, 'companies.portal.refresh_hours', 'COMPANIES_PORTAL_REFRESH_HOURS', 1, 720),
             ),
             new SearchConfig(
                 maxResults: self::intInRange($config, 'companies.search.max_results', 'COMPANIES_SEARCH_MAX_RESULTS', 1, 200),
+                minTermLength: self::intInRange($config, 'companies.search.min_term_length', 'COMPANIES_SEARCH_MIN_TERM_LENGTH', 1, 20),
                 profileContracts: self::intInRange($config, 'companies.search.profile_contracts', 'COMPANIES_SEARCH_PROFILE_CONTRACTS', 1, 100),
+            ),
+            new StatusConfig(
+                recentRuns: self::intInRange($config, 'companies.status.recent_runs', 'COMPANIES_STATUS_RECENT_RUNS', 1, 50),
             ),
             new ScheduleConfig(
                 enabled: self::bool($config, 'companies.schedule.enabled', 'COMPANIES_SCHEDULE_ENABLED'),
                 time: self::time($config, 'companies.schedule.time', 'COMPANIES_SCHEDULE_TIME'),
                 sources: self::sourceList($config, 'companies.schedule.sources', 'COMPANIES_SCHEDULE_SOURCES'),
             ),
-            new ReferenceConfig(
-                loadChunk: self::intInRange($config, 'companies.reference.load_chunk', 'COMPANIES_REFERENCE_LOAD_CHUNK', 1, 10000),
-            ),
             new DataGovConfig(
                 ckanBaseUrl: self::url($config, 'companies.datagov.ckan_base_url', 'COMPANIES_DATAGOV_CKAN_BASE_URL'),
                 searchRows: self::intInRange($config, 'companies.datagov.search_rows', 'COMPANIES_DATAGOV_SEARCH_ROWS', 1, 100),
-                writeChunk: self::intInRange($config, 'companies.datagov.write_chunk', 'COMPANIES_DATAGOV_WRITE_CHUNK', 1, 10000),
+                writeChunk: self::positiveInt($config, 'companies.datagov.write_chunk', 'COMPANIES_DATAGOV_WRITE_CHUNK', 100000),
+                snapshotMaxRemovedPercent: self::intInRange($config, 'companies.datagov.snapshot_max_removed_percent', 'COMPANIES_DATAGOV_SNAPSHOT_MAX_REMOVED_PERCENT', 0, 100),
             ),
             self::bulkSource($config, 'companies.onrc', 'COMPANIES_ONRC'),
             self::bulkSource($config, 'companies.siruta', 'COMPANIES_SIRUTA'),
+            new GeoNamesConfig(
+                countryFileUrl: self::url($config, 'companies.geonames.country_file_url', 'COMPANIES_GEONAMES_COUNTRY_FILE_URL'),
+                minLocatedPercent: self::intInRange($config, 'companies.geonames.min_located_percent', 'COMPANIES_GEONAMES_MIN_LOCATED_PERCENT', 0, 100),
+            ),
             self::bulkSource($config, 'companies.mfinante', 'COMPANIES_MFINANTE'),
             self::bulkSource($config, 'companies.procurement', 'COMPANIES_PROCUREMENT'),
-            new EndpointsConfig(
-                enabled: self::bool($config, 'companies.endpoints.enabled', 'COMPANIES_ENDPOINTS_ENABLED'),
-                prefix: self::string($config, 'companies.endpoints.prefix', 'COMPANIES_ENDPOINTS_PREFIX'),
-                middleware: self::pipeList($config, 'companies.endpoints.middleware', 'COMPANIES_ENDPOINTS_MIDDLEWARE'),
+            new ProcurementChecksConfig(
+                suspectAboveLei: self::intInRange($config, 'companies.procurement.suspect_above_lei', 'COMPANIES_PROCUREMENT_SUSPECT_ABOVE_LEI', 1, 1_000_000_000_000),
+                correctionDays: self::intInRange($config, 'companies.procurement.correction_days', 'COMPANIES_PROCUREMENT_CORRECTION_DAYS', 1, 365),
             ),
+            self::bulkSource($config, 'companies.payers', 'COMPANIES_PAYERS'),
+            self::financialFiles($config, 'companies.mfinante.files', 'COMPANIES_MFINANTE_FILES'),
         );
+    }
+
+    /**
+     * The Ministry of Finance files to read, as comma-separated `data:dictionary` name pairs
+     * (`web_uu_an:web_uu_an,web_ir_an:web_ir_`). At least one; each half non-empty and plain — letters,
+     * digits and `_` — since it is matched inside a file name.
+     *
+     * @return list<FinancialFile>
+     */
+    private static function financialFiles(ConfigRepository $config, string $key, string $var): array
+    {
+        $files = [];
+
+        foreach (explode(',', self::string($config, $key, $var)) as $pair) {
+            if (trim($pair) === '') {
+                continue;
+            }
+
+            $parts = array_map(static fn (string $part): string => strtolower(trim($part)), explode(':', $pair));
+
+            if (count($parts) !== 2 || preg_match('/^[a-z0-9_]+$/', $parts[0]) !== 1 || preg_match('/^[a-z0-9_]+$/', $parts[1]) !== 1) {
+                throw new InvalidArgumentException("{$var} must be comma-separated data:dictionary name pairs (letters, digits, _); got '" . trim($pair) . "'.");
+            }
+
+            $files[$parts[0]] = new FinancialFile($parts[0], $parts[1]);
+        }
+
+        if ($files === []) {
+            throw new InvalidArgumentException("{$var} must name at least one data:dictionary pair.");
+        }
+
+        return array_values($files);
     }
 
     private static function bulkSource(ConfigRepository $config, string $key, string $var): BulkSourceConfig
@@ -100,7 +144,9 @@ final readonly class CompaniesConfig
             datasetQuery: self::string($config, "{$key}.dataset_query", "{$var}_DATASET_QUERY"),
             formatPreference: self::formatList($config, "{$key}.format_preference", "{$var}_FORMAT_PREFERENCE"),
             delimiter: self::delimiter($config, "{$key}.delimiter", "{$var}_DELIMITER"),
+            publishers: self::nameList($config, "{$key}.publishers", "{$var}_PUBLISHERS", 'publisher'),
             nomenclatureQuery: is_string($nomenclature) && trim($nomenclature) !== '' ? $nomenclature : null,
+            writeChunk: $config->get("{$key}.write_chunk") === null ? null : self::positiveInt($config, "{$key}.write_chunk", "{$var}_WRITE_CHUNK", 100000),
         );
     }
 
@@ -124,6 +170,16 @@ final readonly class CompaniesConfig
         }
 
         return $value;
+    }
+
+    /**
+     * A count — at least one — no larger than `$max`.
+     *
+     * @return positive-int
+     */
+    private static function positiveInt(ConfigRepository $config, string $key, string $var, int $max): int
+    {
+        return max(1, self::intInRange($config, $key, $var, 1, $max));
     }
 
     private static function intInRange(ConfigRepository $config, string $key, string $var, int $min, int $max): int
@@ -213,22 +269,28 @@ final readonly class CompaniesConfig
      */
     private static function hostList(ConfigRepository $config, string $key, string $var): array
     {
+        return self::nameList($config, $key, $var, 'host');
+    }
+
+    /**
+     * A comma-separated list of names — hosts, catalogue organizations — lower-cased, trimmed, de-duplicated;
+     * at least one required, since an empty list would allow nothing and fail every fetch further on.
+     *
+     * @return list<string>
+     */
+    private static function nameList(ConfigRepository $config, string $key, string $var, string $noun): array
+    {
         $raw = $config->get($key);
-
-        if (! is_string($raw) || trim($raw) === '') {
-            throw new InvalidArgumentException("{$var} must name at least one host.");
-        }
-
-        $hosts = array_values(array_unique(array_filter(array_map(
-            static fn (string $host): string => strtolower(trim($host)),
+        $names = is_string($raw) ? array_values(array_unique(array_filter(array_map(
+            static fn (string $name): string => strtolower(trim($name)),
             explode(',', $raw),
-        ), static fn (string $host): bool => $host !== '')));
+        ), static fn (string $name): bool => $name !== ''))) : [];
 
-        if ($hosts === []) {
-            throw new InvalidArgumentException("{$var} must name at least one host.");
+        if ($names === []) {
+            throw new InvalidArgumentException("{$var} must name at least one {$noun}.");
         }
 
-        return $hosts;
+        return $names;
     }
 
     /**
@@ -264,27 +326,7 @@ final readonly class CompaniesConfig
         return array_values($formats);
     }
 
-    /**
-     * A pipe-separated list of strings, trimmed, empties dropped; an empty list is allowed (the middleware
-     * stack may legitimately be none). The separator is a pipe, not a comma, because a middleware string
-     * carries its own commas — `throttle:60,1`.
-     *
-     * @return list<string>
-     */
-    private static function pipeList(ConfigRepository $config, string $key, string $var): array
-    {
-        $raw = $config->get($key);
-
-        if (! is_string($raw)) {
-            throw new InvalidArgumentException("{$var} must be a pipe-separated list.");
-        }
-
-        return array_values(array_filter(array_map(
-            static fn (string $item): string => trim($item),
-            explode('|', $raw),
-        ), static fn (string $item): bool => $item !== ''));
-    }
-
+    /** @return non-empty-string */
     private static function delimiter(ConfigRepository $config, string $key, string $var): string
     {
         $value = self::string($config, $key, $var);

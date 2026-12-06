@@ -14,8 +14,16 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $cui
  * @property int $fiscal_year
  * @property string|null $caen_code
+ * @property int|null $fixed_assets_lei
+ * @property int|null $current_assets_lei
+ * @property int|null $liabilities_lei
+ * @property int|null $equity_lei
  * @property int|null $turnover_lei
+ * @property int|null $total_revenue_lei
+ * @property int|null $total_expenses_lei
+ * @property int|null $gross_profit_lei
  * @property int|null $net_profit_lei
+ * @property int|null $net_loss_lei
  * @property int|null $employees
  */
 final class CompanyFinancial extends Model

@@ -100,6 +100,9 @@ in each case alongside it.
 6. **CAEN is a versioned reference, not a string.** A reference table holds each class with its revision and
    its correspondence to the other; every stored code carries which revision it is in; a normaliser resolves
    a query in one revision against companies coded in the other.
+   *Amended 2026-12-04:* the correspondence table and the cross-revision normaliser are not built — the
+   correspondence has no clean open source, and nothing read it. A company's principal code takes its revision
+   from the company's own ONRC list of authorised activities (which states it), else from the nomenclature.
 
 7. **The courts' portal, first version, stores only what is not personal.** For a company's cases table we
    keep the case number, its date, the *count* of parties and the company's own standing in the case —

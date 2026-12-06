@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use Kern\Platform\Routing\ConfiguredRateLimit;
 use Laravel\Horizon\Horizon;
 
 final class AppServiceProvider extends ServiceProvider
@@ -19,6 +20,11 @@ final class AppServiceProvider extends ServiceProvider
     {
         $this->closeHorizonsDashboard();
         $this->keepScriptsAsBuilt();
+
+        // kern/companies' lookups, mounted in routes/api.php: one budget per account (config/company_lookups.php).
+        ConfiguredRateLimit::register('company-lookups-per-user', 'company_lookups.rate_limits.per_user', ConfiguredRateLimit::perUser());
+        // The same lookups, public: one budget per visitor's address.
+        ConfiguredRateLimit::register('company-lookups-public', 'company_lookups.rate_limits.public_per_ip', ConfiguredRateLimit::perIp());
     }
 
     /**

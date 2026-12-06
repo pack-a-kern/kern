@@ -9,7 +9,7 @@ use Kern\Companies\Models\CaenCode;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\TerritorialUnit;
 
-it('migrates and places a company in its locality, by SIRUTA code', function (): void {
+it('migrates, and places a company by its place names, through the dictionary of spellings', function (): void {
     $county = TerritorialUnit::create([
         'siruta_code' => 10, 'name' => 'Example County', 'kind' => TerritorialKind::County,
         'county_code' => 10, 'county_name' => 'Example County', 'county_plate' => 'EX',
@@ -25,33 +25,26 @@ it('migrates and places a company in its locality, by SIRUTA code', function ():
         'reg_com' => 'J10/100/2020',
         'name' => 'Example Construct SRL',
         'legal_form' => 'SRL',
-        'status' => CompanyStatus::Active,
-        'status_label' => 'înregistrată',
         'caen_code' => '4120',
         'caen_revision' => CaenRevision::Rev3,
-        'county_siruta_code' => 10,
-        'locality_siruta_code' => 1011,
-        'county_name' => 'Example County',
-        'locality_name' => 'Example City',
+        'place_name_id' => placeId('Example County', 'Example City'),
         'source' => 'onrc',
     ]);
 
-    $fresh = Company::query()->where('cui', '12345678')->sole();
+    holdsState('J10/100/2020', CompanyStatus::Active);
+    $place = $company->place ?? throw new RuntimeException('The company has no place.');
+    $fresh = Company::query()->withStatus()->where('cui', '12345678')->sole();
 
     expect($fresh->status)->toBe(CompanyStatus::Active)
         ->and($fresh->status->isLive())->toBeTrue()
         ->and($fresh->caen_revision)->toBe(CaenRevision::Rev3)
-        ->and($fresh->locality->is($locality))->toBeTrue()
-        ->and($fresh->county->is($county))->toBeTrue()
-        ->and($fresh->locality->latitude)->toBe('45.123456')
-        ->and($locality->parent->is($county))->toBeTrue()
-        ->and($county->companies()->count())->toBe(0)
-        ->and($locality->companies()->first()->is($company))->toBeTrue();
+        ->and([$place->county_siruta_code, $place->locality_siruta_code])->toBe([$county->siruta_code, $locality->siruta_code])
+        ->and($locality->parent->is($county))->toBeTrue();
 });
 
 it('keeps a company CUI unique', function (): void {
     $make = fn (): Company => Company::create([
-        'cui' => '87654321', 'name' => 'Example Trade SRL', 'status' => CompanyStatus::Active, 'source' => 'onrc',
+        'cui' => '87654321', 'name' => 'Example Trade SRL', 'source' => 'onrc',
     ]);
 
     $make();

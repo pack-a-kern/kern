@@ -16,6 +16,8 @@ use Kern\Companies\Enums\RunStatus;
  * @property string $source
  * @property RunStatus $status
  * @property string|null $resource_id
+ * @property string|null $resource_name
+ * @property string|null $resource_url
  * @property Carbon|null $resource_modified_at
  * @property string|null $evidence_key
  * @property int $rows_written
@@ -32,7 +34,7 @@ final class SourceRun extends Model
 
     /** @var list<string> */
     protected $fillable = [
-        'id', 'source', 'status', 'resource_id', 'resource_modified_at', 'evidence_key',
+        'id', 'source', 'status', 'resource_id', 'resource_name', 'resource_url', 'resource_modified_at', 'evidence_key',
         'rows_written', 'bytes', 'message', 'started_at', 'finished_at',
     ];
 

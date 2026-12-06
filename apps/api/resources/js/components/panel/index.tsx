@@ -1736,3 +1736,32 @@ export function PanelNote({ children }: { children: ReactNode }): JSX.Element {
         </p>
     );
 }
+
+/**
+ * A card's facts as a grid — a mark, a label, a value — one column on a phone, the value at its far edge; two,
+ * then three as the card widens, the value under its label; each set off from the next by a hairline. A fact
+ * the subject does not have is passed as null and left out. An instrument's terms, a source's latest file.
+ */
+export function Facts({
+    items,
+}: {
+    items: ({ icon: LucideIcon; label: string; value: ReactNode; mono?: boolean } | null)[];
+}): JSX.Element {
+    return (
+        <dl className="facts">
+            {items
+                .filter((item) => item !== null)
+                .map((item) => (
+                    <div key={item.label} className="fact">
+                        <span className="fact-mark">
+                            <item.icon className="size-3.5" aria-hidden="true" />
+                        </span>
+                        <div className="fact-text">
+                            <dt className="note">{item.label}</dt>
+                            <dd className={cn('fact-figure', item.mono === true && 'mono')}>{item.value}</dd>
+                        </div>
+                    </div>
+                ))}
+        </dl>
+    );
+}

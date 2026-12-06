@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Kern\Companies\Enums\SourceName;
+use Kern\Companies\Models\SourceRun;
+use Kern\Companies\Queries\SourceStatus;
+
+/** A success, then a later failure, for each of `$sources` — so latest attempt and latest success differ. */
+function seedRuns(array $sources): void
+{
+    foreach ($sources as $index => $source) {
+        $day = Carbon::parse('2026-11-01')->addDays($index);
+
+        SourceRun::query()->create([
+            'source' => $source->value, 'status' => 'success', 'rows_written' => 100 + $index,
+            'evidence_key' => "evidence/{$source->value}.csv",
+            'started_at' => $day, 'finished_at' => $day->copy()->addMinute(),
+        ]);
+        SourceRun::query()->create([
+            'source' => $source->value, 'status' => 'failed', 'message' => 'timed out',
+            'started_at' => $day->copy()->addHour(), 'finished_at' => $day->copy()->addHours(2),
+        ]);
+    }
+}
+
+/** How many queries `overview()` runs. */
+function overviewQueries(): int
+{
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    app(SourceStatus::class)->overview();
+
+    return count(DB::getQueryLog());
+}
+
+it('reads each source with its latest attempt and its latest success, which may differ', function (): void {
+    seedRuns([SourceName::Onrc, SourceName::Siruta]);
+
+    $overview = app(SourceStatus::class)->overview();
+    $onrc = collect($overview['sources'])->firstWhere('source', 'onrc');
+
+    expect($overview['sources'])->toHaveCount(2)
+        ->and($onrc['group'])->toBeNull()
+        ->and(collect($overview['sources'])->firstWhere('source', 'siruta')['group'])->toBe('references')
+        ->and($onrc['latest']['status'])->toBe('failed')
+        ->and($onrc['latest']['message'])->toBe('timed out')
+        ->and($onrc['latest']['duration_seconds'])->toBe(3600)
+        ->and($onrc['latest']['has_evidence'])->toBeFalse()
+        ->and($onrc['last_success']['rows_written'])->toBe(100)
+        ->and($onrc['last_success']['has_evidence'])->toBeTrue()
+        // The storage key itself is never sent: the copy is fetched by its run.
+        ->and($onrc['last_success'])->not->toHaveKey('evidence_key')
+        ->and(array_column($onrc['recent'], 'status'))->toBe(['failed', 'success']);
+});
+
+it('lists each source\'s newest runs up to the configured number, and its last success even when older', function (): void {
+    config(['companies.status.recent_runs' => 2]);
+    app()->forgetInstance(Kern\Companies\Config\CompaniesConfig::class);
+    app()->forgetInstance(Kern\Companies\Config\StatusConfig::class);
+    app()->forgetInstance(SourceStatus::class);
+
+    seedRuns([SourceName::Onrc]);
+    foreach ([3, 4] as $hour) {
+        SourceRun::query()->create(['source' => 'onrc', 'status' => 'failed', 'message' => "try {$hour}",
+            'started_at' => Carbon::parse('2026-11-01')->addHours($hour), 'finished_at' => Carbon::parse('2026-11-01')->addHours($hour)]);
+    }
+
+    $onrc = app(SourceStatus::class)->overview()['sources'][0];
+
+    expect(array_column($onrc['recent'], 'message'))->toBe(['try 4', 'try 3'])
+        ->and($onrc['last_success']['rows_written'])->toBe(100);   // older than the two listed, still shown
+});
+
+it('runs the same number of queries however many sources have run', function (): void {
+    seedRuns([SourceName::Onrc]);
+    $one = overviewQueries();
+
+    seedRuns([SourceName::Siruta, SourceName::Caen, SourceName::CaenAuthorized, SourceName::MinisterulFinantelor]);
+    $five = overviewQueries();
+
+    expect($five)->toBe($one);
+});
+
+it('counts exactly where there is no planner estimate to read', function (): void {
+    expect(app(SourceStatus::class)->overview())
+        ->tables_estimated->toBeFalse()
+        ->tables->companies->toBe(0);
+});

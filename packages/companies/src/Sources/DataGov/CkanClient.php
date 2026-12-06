@@ -8,6 +8,7 @@ use Illuminate\Support\Arr;
 use JsonException;
 use Kern\Companies\Config\DataGovConfig;
 use Kern\Companies\Contracts\HttpFetcher;
+use Kern\Companies\Support\Value;
 use RuntimeException;
 
 /**
@@ -15,13 +16,18 @@ use RuntimeException;
  * dataset on every update — a new resource id, a new URL, the year in the title — so nothing is pinned: the
  * search runs at import time and resolves whatever is current.
  *
- * A full-text query is loose — an unrelated newer dataset can out-rank the one wanted — so discovery is by
- * the file, not by rank: {@see locate()} walks the matches, newest first, and returns the first dataset that
- * actually carries the named file. {@see datasets()} returns them all for a source (the Ministry of Finance)
+ * A full-text query is loose — another institution's newer dataset can out-rank the one wanted (APIA's farm
+ * parcels for "SIRUTA", a ministry's own procurement list for "Achiziții publice") — so only the datasets of
+ * the source's own publishers are considered, by the catalogue organization's `name` (stable, where its
+ * title is renamed), and discovery is by the file, not by rank: {@see locate()} walks those, newest first, and
+ * returns the first that actually carries the named file. {@see datasets()} returns them all for a source (the Ministry of Finance)
  * that must choose by something other than recency, such as the latest financial year.
  */
 final readonly class CkanClient
 {
+    /** Extensions that name a data format outright, trusted over the catalogue's label. */
+    private const DATA_EXTENSIONS = ['csv', 'txt', 'tsv', 'xlsx', 'xls', 'ods', 'json', 'xml', 'zip'];
+
     public function __construct(
         private HttpFetcher $fetcher,
         private DataGovConfig $config,
@@ -29,11 +35,12 @@ final readonly class CkanClient
     }
 
     /**
-     * Every dataset matching the query, newest-first, each with its files.
+     * Every dataset matching the query that one of `$publishers` published, newest-first, each with its files.
      *
+     * @param  list<string>  $publishers  catalogue organization names, lower-case
      * @return list<DatasetRef>
      */
-    public function datasets(string $query): array
+    public function datasets(string $query, array $publishers): array
     {
         $url = rtrim($this->config->ckanBaseUrl, '/') . '/api/3/action/package_search?' . http_build_query([
             'q' => $query,
@@ -73,6 +80,12 @@ final readonly class CkanClient
                 continue;
             }
 
+            $publisher = Arr::get($dataset, 'organization.name');
+
+            if (! is_string($publisher) || ! in_array(strtolower($publisher), $publishers, true)) {
+                continue;
+            }
+
             $resources = [];
             foreach ($dataset['resources'] as $resource) {
                 if (is_array($resource)) {
@@ -82,8 +95,8 @@ final readonly class CkanClient
 
             if ($resources !== []) {
                 $out[] = new DatasetRef(
-                    id: (string) ($dataset['id'] ?? ''),
-                    title: (string) ($dataset['title'] ?? ''),
+                    id: Value::text($dataset['id'] ?? null),
+                    title: Value::text($dataset['title'] ?? null),
                     lastModified: is_string($dataset['metadata_modified'] ?? null) ? $dataset['metadata_modified'] : null,
                     resources: $resources,
                 );
@@ -98,11 +111,12 @@ final readonly class CkanClient
      * file. Returns the dataset too, so a source that reads several sibling files reaches them from it.
      *
      * @param  list<string>  $formatPreference  lower-case formats, best first
+     * @param  list<string>  $publishers  catalogue organization names, lower-case
      * @return array{0: DatasetRef, 1: ResourceRef}|null
      */
-    public function locate(string $query, string $needle, array $formatPreference): ?array
+    public function locate(string $query, string $needle, array $formatPreference, array $publishers): ?array
     {
-        foreach ($this->datasets($query) as $dataset) {
+        foreach ($this->datasets($query, $publishers) as $dataset) {
             $resource = $dataset->resource($needle, $formatPreference);
 
             if ($resource !== null) {
@@ -114,28 +128,30 @@ final readonly class CkanClient
     }
 
     /**
-     * @param  array<string, mixed>  $resource
-     * @param  array<string, mixed>  $dataset
+     * @param  array<mixed>  $resource
+     * @param  array<mixed>  $dataset
      */
     private static function resourceRef(array $resource, array $dataset): ResourceRef
     {
-        $href = trim((string) ($resource['url'] ?? ''));
+        $href = Value::text($resource['url'] ?? null);
+        $fileName = self::fileName($resource, $href);
 
         return new ResourceRef(
-            datasetId: (string) ($dataset['id'] ?? ''),
-            datasetTitle: (string) ($dataset['title'] ?? ''),
-            resourceId: (string) ($resource['id'] ?? ''),
+            datasetId: Value::text($dataset['id'] ?? null),
+            datasetTitle: Value::text($dataset['title'] ?? null),
+            resourceId: Value::text($resource['id'] ?? null),
             url: $href,
-            format: strtolower(trim((string) ($resource['format'] ?? ''))),
+            format: self::format($fileName, Value::text($resource['format'] ?? null)),
             lastModified: self::modified($resource, $dataset),
-            sizeBytes: self::intOrNull($resource['size'] ?? null),
-            fileName: self::fileName($resource, $href),
+            sizeBytes: Value::intOrNull($resource['size'] ?? null),
+            fileName: $fileName,
+            title: Value::text($resource['name'] ?? null),
         );
     }
 
     /**
-     * @param  array<string, mixed>  $resource
-     * @param  array<string, mixed>  $dataset
+     * @param  array<mixed>  $resource
+     * @param  array<mixed>  $dataset
      */
     private static function modified(array $resource, array $dataset): ?string
     {
@@ -149,7 +165,7 @@ final readonly class CkanClient
     }
 
     /**
-     * @param  array<string, mixed>  $resource
+     * @param  array<mixed>  $resource
      */
     private static function fileName(array $resource, string $url): string
     {
@@ -160,13 +176,23 @@ final readonly class CkanClient
             return $base;
         }
 
-        $name = trim((string) ($resource['name'] ?? ''));
+        $name = Value::text($resource['name'] ?? null);
 
         return $name !== '' ? $name : ($base !== '' ? $base : 'resource');
     }
 
-    private static function intOrNull(mixed $value): ?int
+    /**
+     * What the file is, by its own extension when that names a data format — the catalogue's label is typed by
+     * hand and often wrong: `.xlsx` with a dot, `xls` on an `.xlsx` file, `.xlsx` on an `.ods` one. A file with
+     * no such extension falls back to the label, its dot dropped.
+     */
+    private static function format(string $fileName, string $label): string
     {
-        return is_numeric($value) ? (int) $value : null;
+        $extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+
+        return in_array($extension, self::DATA_EXTENSIONS, true)
+            ? $extension
+            : ltrim(strtolower(trim($label)), '.');
     }
+
 }

@@ -158,29 +158,29 @@ enum OperationTask: string
      */
     case COMPANIES_IMPORT_ONRC = 'companies.import_onrc';
 
+    /**
+     * The reference data every other companies import needs (`kern/companies`): SIRUTA with its GeoNames
+     * coordinates, the CAEN nomenclature and the Ministry of Finance taxpayer register. Weekly, before the
+     * others; until it has loaded once they refuse to run.
+     */
+    case COMPANIES_IMPORT_REFERENCES = 'companies.import_references';
+
     /** The authorised-CAEN activities a company holds (`kern/companies`, ONRC OD_CAEN_AUTORIZAT). Daily, after the base record. */
     case COMPANIES_IMPORT_AUTHORIZED_CAEN = 'companies.import_authorized_caen';
-
-    /** The CAEN activity-code nomenclature (`kern/companies`). Weekly: it changes only when a new revision is issued. */
-    case COMPANIES_IMPORT_CAEN = 'companies.import_caen';
-
-    /** The SIRUTA territorial nomenclature — counties and localities (`kern/companies`). Weekly: it rarely changes. */
-    case COMPANIES_IMPORT_SIRUTA = 'companies.import_siruta';
 
     /** The Ministry of Finance yearly company accounts — bilanț (`kern/companies`). Weekly; it takes the latest published year. */
     case COMPANIES_IMPORT_FINANCIALS = 'companies.import_financials';
 
-    /** One past year of company accounts (`kern/companies`). Manual: a backfill, run once per older year. */
+    /** Company accounts from a past year to the latest (`kern/companies`). Manual: a backfill, years already read are skipped. */
     case COMPANIES_BACKFILL_FINANCIALS = 'companies.backfill_financials';
 
-    /** SEAP procurement history from ADR's quarterly open-data reports — direct acquisitions and tenders (`kern/companies`). Daily. */
+    /** SEAP procurement from ADR's quarterly open-data reports — procedures, contracts, changes, direct acquisitions (`kern/companies`). Daily. */
     case COMPANIES_IMPORT_PROCUREMENT_REPORTS = 'companies.import_procurement_reports';
 
     /** One past year of SEAP procurement reports (`kern/companies`). Manual: a backfill, run once per older year. */
     case COMPANIES_BACKFILL_PROCUREMENT_REPORTS = 'companies.backfill_procurement_reports';
 
-    /** Current-quarter procurement from the live e-licitație API, filling the gap the quarterly reports have not covered yet (`kern/companies`). Daily. */
-    case COMPANIES_INGEST_PROCUREMENT = 'companies.ingest_procurement';
+    case COMPANIES_REFRESH_TAX_STATUSES = 'companies.refresh_tax_statuses';
 
     /** The artisan command this task executes. Never read from configuration or a database row. */
     public function command(): string
@@ -207,11 +207,10 @@ enum OperationTask: string
             self::SOURCES_USER_AGENTS => 'kern:sources:user-agents',
             self::COMPANIES_IMPORT_ONRC => 'companies:import-onrc',
             self::COMPANIES_IMPORT_AUTHORIZED_CAEN => 'companies:import-authorized-caen',
-            self::COMPANIES_IMPORT_CAEN => 'companies:import-caen',
-            self::COMPANIES_IMPORT_SIRUTA => 'companies:import-siruta',
+            self::COMPANIES_IMPORT_REFERENCES => 'companies:import-references',
             self::COMPANIES_IMPORT_FINANCIALS, self::COMPANIES_BACKFILL_FINANCIALS => 'companies:import-financials',
             self::COMPANIES_IMPORT_PROCUREMENT_REPORTS, self::COMPANIES_BACKFILL_PROCUREMENT_REPORTS => 'companies:import-procurement-reports',
-            self::COMPANIES_INGEST_PROCUREMENT => 'companies:ingest-procurement',
+            self::COMPANIES_REFRESH_TAX_STATUSES => 'companies:refresh-tax-statuses',
         };
     }
 
@@ -241,11 +240,10 @@ enum OperationTask: string
             self::SOURCES_USER_AGENTS,
             self::COMPANIES_IMPORT_ONRC,
             self::COMPANIES_IMPORT_AUTHORIZED_CAEN,
-            self::COMPANIES_IMPORT_CAEN,
-            self::COMPANIES_IMPORT_SIRUTA,
+            self::COMPANIES_IMPORT_REFERENCES,
             self::COMPANIES_IMPORT_FINANCIALS,
             self::COMPANIES_IMPORT_PROCUREMENT_REPORTS,
-            self::COMPANIES_INGEST_PROCUREMENT,
+            self::COMPANIES_REFRESH_TAX_STATUSES,
         ], true);
     }
 
@@ -268,8 +266,13 @@ enum OperationTask: string
                 // Where several acts share the type and number that year: the one a search result named.
                 TaskArgument::integer('portal_id', '--portal-id', 1, 99_999_999, required: false),
             ],
-            self::COMPANIES_BACKFILL_FINANCIALS, self::COMPANIES_BACKFILL_PROCUREMENT_REPORTS => [
-                TaskArgument::integer('year', '--year', 2000, (int) date('Y')),
+            // From that year to the latest published, oldest first; a year already read is skipped.
+            self::COMPANIES_BACKFILL_FINANCIALS => [TaskArgument::integer('year', '--from', 2000, (int) date('Y'))],
+            self::COMPANIES_BACKFILL_PROCUREMENT_REPORTS => [TaskArgument::integer('year', '--year', 2000, (int) date('Y'))],
+            // Left empty, the configured guard holds. Set only after checking that an ONRC edition really
+            // changes that much — a re-coding of the states — since a broken file looks the same.
+            self::COMPANIES_IMPORT_ONRC => [
+                TaskArgument::integer('max_removed_percent', '--max-removed-percent', 0, 100, required: false),
             ],
             default => [],
         };
@@ -309,15 +312,17 @@ enum OperationTask: string
             self::BANKS_BACKFILL,
             self::FX_BACKFILL_YEAR,
             // Each reads a national open-data export — ONRC's ~650 MB firm register, the Ministry's
-            // yearly accounts, SEAP's quarterly reports, the e-licitație history — too much for the
-            // sixty-second default queue.
+            // yearly accounts, the reference data with its ~870 MB taxpayer register, SEAP's quarterly reports — too much for
+            // the sixty-second default queue.
             self::COMPANIES_IMPORT_ONRC,
             self::COMPANIES_IMPORT_AUTHORIZED_CAEN,
             self::COMPANIES_IMPORT_FINANCIALS,
             self::COMPANIES_BACKFILL_FINANCIALS,
+            self::COMPANIES_IMPORT_REFERENCES,
             self::COMPANIES_IMPORT_PROCUREMENT_REPORTS,
             self::COMPANIES_BACKFILL_PROCUREMENT_REPORTS,
-            self::COMPANIES_INGEST_PROCUREMENT,
+            // A round is 50 requests, the configured interval apart: minutes, past the default queue's limit.
+            self::COMPANIES_REFRESH_TAX_STATUSES,
         ], true);
     }
 }

@@ -37,3 +37,33 @@ it('treats a LIKE wildcard in the term as a literal character', function (): voi
 
     expect(app(CompanySearch::class)->byName('%'))->toHaveCount(0);
 });
+
+/** A company with a registration number and a principal activity. */
+function seedCoded(string $cui, string $name, string $regCom, ?string $caen): Company
+{
+    return Company::create(['cui' => $cui, 'name' => $name, 'source' => 'onrc',
+        'reg_com' => $regCom, 'caen_code' => $caen, 'caen_revision' => $caen === null ? null : 'rev2']);
+}
+
+it('pages a code\'s companies by registration number, principal and authorised once each, past a number with no company', function (): void {
+    config(['companies.search.max_results' => 2]);
+    app()->forgetInstance(Kern\Companies\Config\CompaniesConfig::class);
+    app()->forgetInstance(Kern\Companies\Config\SearchConfig::class);
+    app()->forgetInstance(CompanySearch::class);
+
+    seedCoded('3', 'ALFA SRL', 'J40/3/2020', '6201');                       // principal, and authorised too
+    seedCoded('1', 'ZETA SRL', 'J40/1/2020', null);                         // authorised only
+    seedCoded('5', 'BETA SRL', 'J40/5/2020', '6201');
+    foreach ([['J40/1/2020', '6201'], ['J40/2/2020', '6201'], ['J40/3/2020', '6201']] as [$regCom, $code]) {
+        // J40/2/2020 is authorised but has no company row: passed over, not a gap in the page.
+        Kern\Companies\Models\CompanyCaen::query()->create(['reg_com' => $regCom, 'caen_code' => $code,
+            'caen_version' => '2', 'source' => 'onrc']);
+    }
+
+    $search = app(CompanySearch::class);
+
+    expect($search->byCaen('6201')->pluck('reg_com')->all())->toBe(['J40/1/2020', 'J40/3/2020'])
+        ->and($search->byCaen('6201', includeAuthorized: false)->pluck('reg_com')->all())->toBe(['J40/3/2020', 'J40/5/2020'])
+        // A name narrows it, and the result is then by name.
+        ->and($search->byCaen('6201', term: 'a srl')->pluck('name')->all())->toBe(['ALFA SRL', 'BETA SRL']);
+});

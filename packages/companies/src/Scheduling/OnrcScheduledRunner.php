@@ -28,6 +28,7 @@ final readonly class OnrcScheduledRunner implements ScheduledRunner
 
     public function runIncremental(): int
     {
-        return $this->firme->import()->rows_written + $this->status->import()->rows_written;
+        // States first: a company the firm register adds then takes its standing as it is inserted.
+        return $this->status->import()->rows_written + $this->firme->import()->rows_written;
     }
 }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Kern\Companies\Scheduling;
 
 use Kern\Companies\Enums\SourceName;
-use Kern\Companies\Sources\ELicitatie\ImportProcurementReports;
+use Kern\Companies\Sources\Seap\ImportSeapReports;
 
 /**
  * The scheduled slice of the SEAP open-data procurement history: refresh the latest year's quarterly
@@ -14,7 +14,7 @@ use Kern\Companies\Sources\ELicitatie\ImportProcurementReports;
  */
 final readonly class ProcurementReportsScheduledRunner implements ScheduledRunner
 {
-    public function __construct(private ImportProcurementReports $import)
+    public function __construct(private ImportSeapReports $import)
     {
     }
 

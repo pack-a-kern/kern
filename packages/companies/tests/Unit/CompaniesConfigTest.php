@@ -13,30 +13,31 @@ function companiesConfig(array $overrides = []): Repository
             'http' => [
                 'user_agent' => 'TaxOS-Companies/1.0',
                 'timeout_seconds' => 30,
-                'allowed_hosts' => 'E-licitatie.ro, e-licitatie.ro ,Istoric.e-licitatie.ro',
+                'download_timeout_seconds' => 1500,
+                'max_redirects' => 3,
+                'max_download_bytes' => 2147483648,
+                'allowed_hosts' => 'Data.gov.ro, data.gov.ro ,WebServicesP.anaf.ro',
             ],
-            'storage' => ['disk' => 'companies', 'prefix' => 'companies'],
-            'elicitatie' => [
-                'base_url' => 'http://e-licitatie.ro',
-                'historic_base_url' => 'http://istoric.e-licitatie.ro',
-                'page_size' => 2000,
-                'write_chunk' => 500,
-            ],
+            'storage' => ['disk' => 'companies', 'prefix' => 'companies', 'download_dir' => 'app/companies-downloads', 'download_orphan_hours' => 24],
             'anaf' => [
                 'tva_url' => 'https://webservicesp.anaf.ro/api/PlatitorTvaRest/v9/tva',
                 'batch_size' => 100,
-                'status_ttl_days' => 7,
+                'status_ttl_days' => 60,
+                'refresh_per_run' => 5000,
+                'request_interval_seconds' => 3,
             ],
-            'portal' => ['query_url' => 'http://portalquery.just.ro/Query.asmx', 'max_cases' => 1000],
-            'search' => ['max_results' => 50, 'profile_contracts' => 20],
-            'schedule' => ['enabled' => true, 'time' => '05:30', 'sources' => 'elicitatie'],
+            'portal' => ['query_url' => 'http://portalquery.just.ro/Query.asmx', 'max_cases' => 1000, 'refresh_hours' => 24],
+            'search' => ['max_results' => 50, 'profile_contracts' => 20, 'min_term_length' => 3],
+            'status' => ['recent_runs' => 5],
+            'schedule' => ['enabled' => true, 'time' => '05:30', 'sources' => 'seap_od'],
             'reference' => ['load_chunk' => 1000],
-            'datagov' => ['ckan_base_url' => 'https://data.gov.ro', 'search_rows' => 20, 'write_chunk' => 1000],
-            'onrc' => ['dataset_query' => 'Firme', 'nomenclature_query' => 'Nomenclatoare', 'format_preference' => 'csv', 'delimiter' => '^'],
-            'siruta' => ['dataset_query' => 'SIRUTA', 'format_preference' => 'csv,xlsx', 'delimiter' => ';'],
-            'mfinante' => ['dataset_query' => 'Situațiile financiare', 'format_preference' => 'txt', 'delimiter' => ','],
-            'procurement' => ['dataset_query' => 'Achiziții publice', 'format_preference' => 'xlsx', 'delimiter' => ','],
-            'endpoints' => ['enabled' => true, 'prefix' => 'api', 'middleware' => 'auth:sanctum | throttle:60,1'],
+            'datagov' => ['ckan_base_url' => 'https://data.gov.ro', 'search_rows' => 20, 'write_chunk' => 1000, 'snapshot_max_removed_percent' => 10],
+            'onrc' => ['dataset_query' => 'Firme', 'nomenclature_query' => 'Nomenclatoare', 'format_preference' => 'csv', 'delimiter' => '^', 'publishers' => 'onrc'],
+            'siruta' => ['dataset_query' => 'SIRUTA', 'format_preference' => 'csv,xlsx', 'delimiter' => ';', 'publishers' => 'institutul-national-de-statistica'],
+            'geonames' => ['country_file_url' => 'https://download.geonames.org/export/dump/RO.zip', 'min_located_percent' => 90],
+            'payers' => ['dataset_query' => 'Date de identificare plătitori', 'format_preference' => 'txt,csv', 'delimiter' => '^', 'publishers' => 'mfp'],
+            'mfinante' => ['dataset_query' => 'Situațiile financiare', 'format_preference' => 'txt', 'delimiter' => ',', 'publishers' => ' MFP , mfp,', 'files' => ' WEB_UU_AN:web_uu_an , web_ir_an:web_ir_,'],
+            'procurement' => ['dataset_query' => 'Achiziții publice', 'format_preference' => 'xlsx', 'delimiter' => ',', 'publishers' => 'agentia-pentru-agenda-digitala-a-romaniei', 'suspect_above_lei' => 1000000, 'correction_days' => 45],
         ],
     ];
 
@@ -52,7 +53,7 @@ it('reads a valid configuration, lower-casing and de-duplicating hosts', functio
 
     expect($config->http->userAgent)->toBe('TaxOS-Companies/1.0')
         ->and($config->http->timeoutSeconds)->toBe(30)
-        ->and($config->http->allowedHosts)->toBe(['e-licitatie.ro', 'istoric.e-licitatie.ro'])
+        ->and($config->http->allowedHosts)->toBe(['data.gov.ro', 'webservicesp.anaf.ro'])
         ->and($config->storage->disk)->toBe('companies');
 });
 
@@ -72,12 +73,12 @@ it('fails when no host is allowed', function (): void {
 });
 
 it('reads the schedule, its sources as a de-duplicated source set', function (): void {
-    $config = CompaniesConfig::read(companiesConfig(['companies.schedule.sources' => 'elicitatie, elicitatie']));
+    $config = CompaniesConfig::read(companiesConfig(['companies.schedule.sources' => 'seap_od, seap_od']));
 
     expect($config->schedule->enabled)->toBeTrue()
         ->and($config->schedule->time)->toBe('05:30')
         ->and($config->schedule->sources)->toHaveCount(1)
-        ->and($config->schedule->runs(\Kern\Companies\Enums\SourceName::ELicitatie))->toBeTrue();
+        ->and($config->schedule->runs(\Kern\Companies\Enums\SourceName::SeapOpenData))->toBeTrue();
 });
 
 it('allows an empty schedule (nothing to run)', function (): void {
@@ -87,7 +88,7 @@ it('allows an empty schedule (nothing to run)', function (): void {
 });
 
 it('fails on an unknown scheduled source', function (): void {
-    expect(fn () => CompaniesConfig::read(companiesConfig(['companies.schedule.sources' => 'elicitatie,nope'])))
+    expect(fn () => CompaniesConfig::read(companiesConfig(['companies.schedule.sources' => 'seap_od,nope'])))
         ->toThrow(InvalidArgumentException::class, 'COMPANIES_SCHEDULE_SOURCES');
 });
 
@@ -107,6 +108,13 @@ it('reads a bulk source recipe, its format preference in order', function (): vo
         ->and($config->dataGov->ckanBaseUrl)->toBe('https://data.gov.ro');
 });
 
+it('reads a wide source\'s own write batch, and refuses one out of range', function (): void {
+    expect(CompaniesConfig::read(companiesConfig(['companies.procurement.write_chunk' => '5000']))->procurement->writeChunk)->toBe(5000)
+        ->and(CompaniesConfig::read(companiesConfig())->onrc->writeChunk)->toBeNull()
+        ->and(fn () => CompaniesConfig::read(companiesConfig(['companies.procurement.write_chunk' => '0'])))
+        ->toThrow(InvalidArgumentException::class, 'COMPANIES_PROCUREMENT_WRITE_CHUNK');
+});
+
 it('refuses a format preference that names the unstreamable .xls', function (): void {
     expect(fn () => CompaniesConfig::read(companiesConfig(['companies.siruta.format_preference' => 'csv,xls'])))
         ->toThrow(InvalidArgumentException::class, 'COMPANIES_SIRUTA_FORMAT_PREFERENCE');
@@ -117,13 +125,21 @@ it('fails on a multi-character delimiter', function (): void {
         ->toThrow(InvalidArgumentException::class, 'COMPANIES_SIRUTA_DELIMITER');
 });
 
-it('reads the endpoints config, its middleware as a trimmed list, empty allowed', function (): void {
-    $config = CompaniesConfig::read(companiesConfig());
+it('reads the Ministry of Finance files as data:dictionary pairs, and refuses a malformed one', function (): void {
+    $files = CompaniesConfig::read(companiesConfig())->financialFiles;
 
-    expect($config->endpoints->enabled)->toBeTrue()
-        ->and($config->endpoints->prefix)->toBe('api')
-        ->and($config->endpoints->middleware)->toBe(['auth:sanctum', 'throttle:60,1']);
+    expect(array_map(static fn ($file): array => [$file->data, $file->dictionary], $files))
+        ->toBe([['web_uu_an', 'web_uu_an'], ['web_ir_an', 'web_ir_']]);
 
-    $none = CompaniesConfig::read(companiesConfig(['companies.endpoints.middleware' => '']));
-    expect($none->endpoints->middleware)->toBe([]);
+    foreach (['web_uu_an', 'web_uu_an:', 'a:b:c', 'web/../x:y', ' , '] as $bad) {
+        expect(fn () => CompaniesConfig::read(companiesConfig(['companies.mfinante.files' => $bad])))
+            ->toThrow(InvalidArgumentException::class, 'COMPANIES_MFINANTE_FILES');
+    }
+});
+
+it('reads a source\'s publishers as a trimmed, lower-cased, de-duplicated list, and requires one', function (): void {
+    expect(CompaniesConfig::read(companiesConfig())->mfinante->publishers)->toBe(['mfp']);
+
+    expect(fn () => CompaniesConfig::read(companiesConfig(['companies.siruta.publishers' => ' , '])))
+        ->toThrow(InvalidArgumentException::class, 'COMPANIES_SIRUTA_PUBLISHERS must name at least one publisher');
 });

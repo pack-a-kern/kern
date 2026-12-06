@@ -45,7 +45,10 @@ final class ShowTaskRunsController
         $runs = $query->orderByDesc('started_at')->forPage($page, $perPage)->get()->all();
 
         return response()->json([
-            'runs' => array_map(TaskRunPresenter::present(...), $runs),
+            'runs' => array_map(
+                static fn (TaskRun $run): array => TaskRunPresenter::present($run, $request->user()?->can('operations.run') === true),
+                $runs,
+            ),
             'total' => $total,
             'page' => $page,
             'per_page' => $perPage,

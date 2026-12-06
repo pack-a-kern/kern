@@ -59,10 +59,4 @@ final class TerritorialUnit extends Model
     {
         return $this->hasMany(self::class, 'parent_code', 'siruta_code');
     }
-
-    /** @return HasMany<Company, $this> */
-    public function companies(): HasMany
-    {
-        return $this->hasMany(Company::class, 'locality_siruta_code', 'siruta_code');
-    }
 }

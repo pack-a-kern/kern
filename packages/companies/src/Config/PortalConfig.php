@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Kern\Companies\Config;
 
 /**
- * How the package reads the courts' portal web service: the endpoint and the most cases to keep from one
- * answer (the service returns up to a thousand). Values from the environment, validated once by
+ * How the package reads the courts' portal web service: the endpoint, the most cases to keep from one
+ * answer (the service returns up to a thousand), and how many hours a company's cases stand before someone
+ * opening its page may ask the portal again. Values from the environment, validated once by
  * {@see CompaniesConfig}.
  */
 final readonly class PortalConfig
@@ -14,6 +15,7 @@ final readonly class PortalConfig
     public function __construct(
         public string $queryUrl,
         public int $maxCases,
+        public int $refreshHours,
     ) {
     }
 }

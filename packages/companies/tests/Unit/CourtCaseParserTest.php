@@ -30,3 +30,12 @@ it('reads non-personal case facts and the company role, dropping party names', f
 it('returns nothing for an answer it cannot read', function (): void {
     expect(CourtCaseParser::parse('not xml at all', 'EXEMPLU HERASTRAU'))->toBe([]);
 });
+
+it('reads an answer that carries control characters XML forbids', function (): void {
+    $xml = str_replace('<obiect>procedura insolventei</obiect>', '<obiect>procedura&#0; insolventei&#x1F;</obiect>', portalXml());
+
+    $cases = CourtCaseParser::parse($xml, CompanyName::normalize('EXEMPLU HERASTRAU SRL'));
+
+    expect($cases)->toHaveCount(2)
+        ->and($cases[0]->object)->toBe('procedura insolventei');
+});

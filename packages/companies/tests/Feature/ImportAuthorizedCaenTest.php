@@ -11,6 +11,8 @@ use Kern\Companies\Queries\CompanyProfile;
 use Kern\Companies\Queries\CompanySearch;
 use Kern\Companies\Sources\Onrc\ImportAuthorizedCaen;
 
+beforeEach(fn () => referencesLoaded());
+
 function authorizedCaenCsv(): string
 {
     // The real OD_CAEN_AUTORIZAT shape: caret-delimited, BOM, CRLF.
@@ -32,7 +34,7 @@ function authorizedCaenFetcher(): HttpFetcher
         public function get(string $url, array $headers = []): FetchResponse
         {
             return new FetchResponse(200, json_encode(['result' => ['results' => [[
-                'id' => 'ds-onrc', 'title' => 'Firme ... 04.11.2026', 'metadata_modified' => '2026-11-06T00:00:00',
+                'id' => 'ds-onrc', 'title' => 'Firme ... 04.11.2026', 'metadata_modified' => '2026-11-06T00:00:00', 'organization' => ['name' => 'onrc'],
                 'resources' => [
                     ['id' => 'ca', 'format' => 'CSV', 'url' => 'https://data.gov.ro/d/x/resource/ca/download/od_caen_autorizat.csv', 'last_modified' => '2026-11-06T00:00:00', 'size' => 400],
                 ],
@@ -60,7 +62,7 @@ it('loads every authorised activity, and finds companies by one that is not thei
     // NORDIS: principal CAEN 4110, also authorised for 6820.
     Company::query()->create([
         'cui' => '43314643', 'name' => 'NORDIS HERASTRAU S.R.L.', 'reg_com' => 'J40/15218/2020',
-        'status' => 'active', 'caen_code' => '4110', 'caen_revision' => 'rev2', 'source' => 'onrc',
+        'caen_code' => '4110', 'caen_revision' => 'rev2', 'source' => 'onrc',
     ]);
 
     $run = app(ImportAuthorizedCaen::class)->import();
@@ -85,7 +87,8 @@ it('loads every authorised activity, and finds companies by one that is not thei
         ->and($search->byCaen('4120', 'rev3')->pluck('cui')->all())->toBe(['43314643'])
         ->and($search->byCaen('4120', 'rev2'))->toHaveCount(0);
 
-    // The profile lists all authorised activities.
+    // The profile lists all authorised activities, each with the CAEN edition it is in.
     $profile = app(CompanyProfile::class)->forCui('43314643');
-    expect($profile->authorizedCaen)->toBe(['4110', '4120', '6820']);
+    expect(array_map(static fn (array $a): string => $a['code'] . '/' . $a['revision']?->value, $profile->authorizedCaen))
+        ->toBe(['4110/rev2', '4120/rev3', '6820/rev2']);
 });

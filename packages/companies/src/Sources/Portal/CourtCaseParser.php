@@ -25,7 +25,7 @@ final class CourtCaseParser
     {
         $document = new DOMDocument();
         $previous = libxml_use_internal_errors(true);
-        $loaded = $document->loadXML($xml);
+        $loaded = $document->loadXML(self::withoutForbiddenCharacters($xml));
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
 
@@ -36,10 +36,6 @@ final class CourtCaseParser
         $cases = [];
 
         foreach ($document->getElementsByTagName('Dosar') as $dosar) {
-            if (! $dosar instanceof DOMElement) {
-                continue;
-            }
-
             $number = self::child($dosar, 'numar');
             if ($number === null) {
                 continue;
@@ -99,6 +95,15 @@ final class CourtCaseParser
         }
 
         return null;
+    }
+
+    /**
+     * The portal escapes control characters XML 1.0 forbids (`&#0;`, `&#x1F;`) into its answer, and one such
+     * reference fails the whole document — every case lost to a character that carries nothing. They go.
+     */
+    private static function withoutForbiddenCharacters(string $xml): string
+    {
+        return preg_replace('/&#(?:x0*(?:[0-8bcef]|1[0-9a-f])|0*(?:[0-8]|1[124-9]|2[0-9]|3[01]));/i', '', $xml) ?? $xml;
     }
 
     private static function child(DOMElement $element, string $tag): ?string

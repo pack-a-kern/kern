@@ -27,6 +27,7 @@ export const en = {
         adminUsers: 'Users & roles',
         adminOperations: 'Tasks',
         adminJobs: 'Queue',
+        adminCompanies: 'Company register',
         adminAudit: 'Audit',
         sections: {
             records: 'Records',
@@ -3073,6 +3074,7 @@ export const en = {
                 runCommand: 'Command executed',
                 argumentLabel: {
                     year: 'Fiscal year',
+                    max_removed_percent: 'Allow removing up to (%) — leave empty; set only after checking the file',
                 },
                 argumentRange: 'Between {min} and {max}.',
                 argumentDateHint: 'Optional. Empty reads every consolidation.',
@@ -3103,15 +3105,14 @@ export const en = {
                     'investments.import_government_bonds': 'Government bond import',
                     'investments.import_bvb': 'BVB import',
                     'sources.user_agents': 'Browser names list',
+                    'companies.import_references': 'Reference data import',
                     'companies.import_onrc': 'ONRC company import',
                     'companies.import_authorized_caen': 'Authorised CAEN import',
-                    'companies.import_caen': 'CAEN nomenclature import',
-                    'companies.import_siruta': 'SIRUTA nomenclature import',
                     'companies.import_financials': 'Financial statements import',
                     'companies.backfill_financials': 'Financial statements backfill from a year',
                     'companies.import_procurement_reports': 'Procurement reports import',
                     'companies.backfill_procurement_reports': 'Procurement reports backfill from a year',
-                    'companies.ingest_procurement': 'e-licitație procurement import (API)',
+                    'companies.refresh_tax_statuses': 'ANAF tax status refresh',
                 },
                 descriptions: {
                     'holdings.post_payouts':
@@ -3149,22 +3150,22 @@ export const en = {
                     'counterparties.classify':
                         'Queues the counterparties nobody has labelled, for the AI model to suggest what each is.',
                     'spv.close_expired_sessions': 'Marks SPV sign-ins closed once their browser session has expired.',
+                    'companies.import_references':
+                        'SIRUTA localities with their coordinates, the CAEN nomenclature and the Ministry of Finance taxpayer register. Every other companies import waits until it has loaded once.',
                     'companies.import_onrc':
                         'Reads the ONRC company register via data.gov.ro — the firms, their state and their authorised activities. Re-reads the ~650 MB export only when ONRC reissues it.',
                     'companies.import_authorized_caen':
                         'The authorised CAEN activities each company holds (ONRC OD_CAEN_AUTORIZAT).',
-                    'companies.import_caen': 'The CAEN activity-code nomenclature. It changes only when a new revision is issued.',
-                    'companies.import_siruta': 'The SIRUTA territorial nomenclature — counties and localities.',
                     'companies.import_financials':
                         'Companies’ yearly accounts (bilanț) from the Ministry of Finance. Takes the latest published year.',
                     'companies.backfill_financials':
-                        'One past year of company accounts — a backfill, run once per older year.',
+                        'Company accounts from the year you give to the latest published, oldest first. A year already read is skipped.',
                     'companies.import_procurement_reports':
-                        'Public-procurement history from ADR’s quarterly reports — direct acquisitions and awarded contracts.',
+                        'Public procurement from ADR’s quarterly reports — procedures, contracts, contract changes and direct acquisitions.',
                     'companies.backfill_procurement_reports':
                         'One past year of procurement reports — a backfill, run once per older year.',
-                    'companies.ingest_procurement':
-                        'Current-quarter procurement from the live e-licitație API, filling the gap the quarterly reports have not covered yet.',
+                    'companies.refresh_tax_statuses':
+                        'Checks with ANAF the VAT and activity standing of companies never checked or last checked over the configured days ago, a slice at a time; dissolved companies are skipped.',
                 },
                 details: 'History',
                 detailsTitle: 'Run history',
@@ -3178,6 +3179,7 @@ export const en = {
                 exitCode: 'Exit code',
                 output: 'Console output',
                 noOutput: 'The command produced no output.',
+                outputWithheld: 'The console output is shown only to those who can run tasks.',
                 statuses: {
                     RUNNING: 'Running',
                     SUCCEEDED: 'Succeeded',
@@ -3189,6 +3191,65 @@ export const en = {
                 },
             },
             cancel: 'Cancel',
+        },
+        adminCompanies: {
+            title: 'Company register',
+            description: 'What the public record of Romanian companies holds, and how fresh each source is.',
+            forbidden: 'You do not have administrator access to the company register.',
+            loadFailed: 'The company register status could not be loaded.',
+            tables: {
+                companies: 'Companies',
+                financials: 'Annual accounts',
+                payers: 'Taxpayer register',
+                procurement: 'Public contracts',
+                direct_acquisitions: 'Direct acquisitions',
+                court_cases: 'Court cases',
+                tax_status: 'ANAF tax status',
+                authorized_caen: 'Authorised activities',
+                caen_codes: 'CAEN codes',
+                territorial_units: 'SIRUTA localities',
+            },
+            sources: {
+                onrc: 'Trade Register (ONRC)',
+                mf: 'Annual accounts (Ministry of Finance)',
+                mf_payers: 'Taxpayer register (Ministry of Finance)',
+                anaf: 'ANAF tax status',
+                seap_od: 'Public procurement (open data)',
+                bpi: 'Insolvency bulletin (BPI)',
+                portal: 'Courts portal',
+                siruta: 'SIRUTA localities',
+                geonames: 'Coordinates (GeoNames)',
+                caen: 'CAEN nomenclature',
+                caen_authorized: 'Authorised CAEN activities',
+            },
+            statuses: {
+                running: 'Running',
+                success: 'Imported',
+                failed: 'Failed',
+                skipped_unchanged: 'Unchanged',
+            },
+            referencesTitle: 'Reference data',
+            referencesDescription:
+                'SIRUTA localities, their coordinates, the CAEN nomenclature and the taxpayer register – loaded together by one task. Every other import waits until each has loaded once.',
+            sourcesHelp:
+                'Imports are run and scheduled from Tasks. "Unchanged" means the published file had not changed since the last import, so nothing was downloaded.',
+            empty: 'No source has run yet',
+            emptyHint: 'Run an import from Tasks; its result appears here.',
+            lastRun: 'Latest run',
+            lastImport: 'Last import',
+            never: 'Never',
+            rows: 'Rows',
+            file: 'File',
+            size: 'Size',
+            published: 'Published',
+            original: 'Original',
+            openOriginal: 'Open the published file',
+            evidence: 'Our copy',
+            downloadEvidence: 'Download',
+            noEvidence: 'Not kept for this run',
+            recentRuns: 'Recent runs',
+            referenceTitle: 'Other tables',
+            referenceDescription: 'Per-company tax status and activities, and the nomenclatures that decode them.',
         },
         adminJobs: {
             title: 'Queue',

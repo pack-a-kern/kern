@@ -10,6 +10,7 @@ use Kern\Companies\Config\BulkSourceConfig;
 use Kern\Companies\Config\DataGovConfig;
 use Kern\Companies\Enums\CaenRevision;
 use Kern\Companies\Enums\SourceName;
+use Kern\Companies\Ingestion\BulkUpsert;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Ingestion\RunResult;
 use Kern\Companies\Models\CaenCode;
@@ -36,6 +37,7 @@ final readonly class ImportCaenCodes
         private CkanClient $ckan,
         private BulkFetch $fetch,
         private IngestionLedger $ledger,
+        private BulkUpsert $writer,
         private DataGovConfig $dataGov,
         private BulkSourceConfig $onrc,
     ) {
@@ -47,18 +49,18 @@ final readonly class ImportCaenCodes
             $query = $this->onrc->nomenclatureQuery
                 ?? throw new RuntimeException('COMPANIES_ONRC_NOMENCLATURE_QUERY must be set to find the CAEN nomenclature.');
 
-            $found = $this->ckan->locate($query, 'n_caen', $this->onrc->formatPreference)
+            $found = $this->ckan->locate($query, 'n_caen', $this->onrc->formatPreference, $this->onrc->publishers)
                 ?? throw new RuntimeException("No ONRC nomenclature dataset with an N_CAEN file found for '{$query}'.");
 
             [$dataset, $caen] = $found;
             $last = $this->ledger->lastSuccessForResource(SourceName::Caen, $caen->resourceId);
 
             if (Freshness::unchanged($caen, $last)) {
-                return RunResult::skippedUnchanged($caen->resourceId, $caen->lastModified);
+                return RunResult::skippedUnchanged($caen);
             }
 
             $versions = $this->versionMap($dataset);
-            $fetched = $this->fetch->fetch($caen, 'onrc');
+            $fetched = $this->fetch->fetch($caen, 'datagov/onrc');
 
             try {
                 $written = $this->load($fetched, $versions);
@@ -66,12 +68,16 @@ final readonly class ImportCaenCodes
                 $this->fetch->cleanup($fetched);
             }
 
-            return RunResult::wrote($written, $caen->sizeBytes, $caen->resourceId, $caen->lastModified, $fetched->evidenceKey);
+            return RunResult::wrote($written, $caen, $fetched->evidenceKey);
         });
     }
 
     /**
-     * @return array<string, CaenRevision>  version GUID (upper-case) → the revision it is
+     * `N_VERSIUNE_CAEN` is `COD^DESCRIERE` — "2" Versiunea 2008, "3" Versiunea 2025 — and `N_CAEN` names its
+     * edition by that code. Decoded by the description, so the record does not depend on which number the
+     * register gives an edition; the 1998 and 2003 editions are pre-Rev.2 and not kept.
+     *
+     * @return array<string, CaenRevision>  edition code → the revision it is
      */
     private function versionMap(DatasetRef $dataset): array
     {
@@ -81,20 +87,24 @@ final readonly class ImportCaenCodes
             throw new RuntimeException('The ONRC dataset carries no N_VERSIUNE_CAEN file to decode CAEN versions.');
         }
 
-        $fetched = $this->fetch->fetch($ref, 'onrc');
+        $fetched = $this->fetch->fetch($ref, 'datagov/onrc');
         $map = [];
 
         try {
             foreach (TabularReader::rows($fetched->localPath, $ref->format, $this->onrc->delimiter) as $row) {
                 $revision = self::revision((string) ($row['descriere'] ?? ''));
-                $guid = strtoupper(trim((string) ($row['id_versiune'] ?? '')));
+                $code = trim((string) ($row['cod'] ?? ''));
 
-                if ($revision !== null && $guid !== '') {
-                    $map[$guid] = $revision;
+                if ($revision !== null && $code !== '') {
+                    $map[$code] = $revision;
                 }
             }
         } finally {
             $this->fetch->cleanup($fetched);
+        }
+
+        if ($map === []) {
+            throw new RuntimeException('N_VERSIUNE_CAEN names neither the 2008 nor the 2025 edition (expected COD^DESCRIERE); its layout may have changed.');
         }
 
         return $map;
@@ -110,7 +120,7 @@ final readonly class ImportCaenCodes
         $written = 0;
 
         foreach (TabularReader::rows($fetched->localPath, $fetched->ref->format, $this->onrc->delimiter) as $row) {
-            $revision = $versions[strtoupper(trim((string) ($row['id_versiune'] ?? '')))] ?? null;
+            $revision = $versions[trim((string) ($row['versiune_caen'] ?? ''))] ?? null;
             $node = self::node($row);
 
             if ($revision === null || $node === null) {
@@ -136,11 +146,19 @@ final readonly class ImportCaenCodes
             }
         }
 
-        return $written + $this->flush($buffer);
+        $written += $this->flush($buffer);
+
+        // A nomenclature with no Rev.2 or Rev.3 code in it is not an empty edition but a file read wrongly —
+        // a renamed column would otherwise pass as a success that wrote nothing.
+        if ($written === 0) {
+            throw new RuntimeException('N_CAEN gave no Rev.2 or Rev.3 code (expected SECTIUNEA…CLASA, DENUMIRE, VERSIUNE_CAEN); its layout may have changed.');
+        }
+
+        return $written;
     }
 
     /**
-     * @param  list<array<string, mixed>>  $rows
+     * @param  list<array<string, scalar|null>>  $rows
      */
     private function flush(array $rows): int
     {
@@ -148,9 +166,7 @@ final readonly class ImportCaenCodes
             return 0;
         }
 
-        CaenCode::query()->upsert($rows, ['revision', 'code'], ['kind', 'parent_code', 'label', 'updated_at']);
-
-        return count($rows);
+        return $this->writer->write((new CaenCode())->getTable(), $rows, ['revision', 'code'], ['kind', 'parent_code', 'label', 'updated_at']);
     }
 
     /**

@@ -5,19 +5,23 @@ declare(strict_types=1);
 namespace Kern\Companies\Console;
 
 use Illuminate\Console\Command;
-use Kern\Companies\Sources\ELicitatie\ImportProcurementReports;
+use Kern\Companies\Sources\Seap\ImportSeapReports;
 
 /**
- * Load a year of SEAP procurement history from ADR's "Achiziții publice {year}" open data (the quarterly
- * direct-acquisition and contract reports). Omit --year for the latest published year.
+ * Load a year of SEAP procurement from ADR's "Achiziții publice {year}" open data — the quarterly reports of
+ * procedures, contracts, contract changes and direct acquisitions. Omit --year for the latest published year.
  */
 final class ImportProcurementReportsCommand extends Command
 {
-    protected $signature = 'companies:import-procurement-reports {--year= : A past year to backfill; omit for the latest}';
+    use PrintsRefusals;
 
-    protected $description = 'Load a year of SEAP procurement (direct acquisitions + contracts) from ADR open data.';
+    protected $signature = 'companies:import-procurement-reports
+        {--year= : A past year to backfill; omit for the latest}
+        {--force : Read every file again, even one unchanged since it was last read}';
 
-    public function handle(ImportProcurementReports $import): int
+    protected $description = 'Load a year of SEAP procurement (procedures, contracts, changes, direct acquisitions) from ADR open data.';
+
+    public function handle(ImportSeapReports $import): int
     {
         $year = $this->option('year');
 
@@ -27,10 +31,12 @@ final class ImportProcurementReportsCommand extends Command
             return self::INVALID;
         }
 
-        $written = $import->import($year === null ? null : (int) $year);
+        return $this->printingRefusals(function () use ($import, $year): int {
+            $written = $import->import($year === null ? null : (int) $year, (bool) $this->option('force'));
 
-        $this->info("Procurement reports: {$written} records written.");
+            $this->info("Procurement reports: {$written} rows written.");
 
-        return self::SUCCESS;
+            return self::SUCCESS;
+        });
     }
 }

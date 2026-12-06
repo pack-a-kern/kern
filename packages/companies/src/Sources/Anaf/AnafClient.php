@@ -17,6 +17,7 @@ final readonly class AnafClient
     public function __construct(
         private HttpFetcher $fetcher,
         private AnafConfig $config,
+        private AnafPace $pace,
     ) {
     }
 
@@ -27,8 +28,11 @@ final readonly class AnafClient
     {
         $payload = array_map(
             static fn (string $cui): array => ['cui' => (int) $cui, 'data' => $referenceDate],
-            array_values($cuis),
+            $cuis,
         );
+
+        // Every request to ANAF goes through here, so this is where its turn is awaited.
+        $this->pace->await();
 
         return $this->fetcher->post(
             $this->config->tvaUrl,

@@ -4,180 +4,171 @@ declare(strict_types=1);
 
 namespace Kern\Companies\Sources\Onrc;
 
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Kern\Companies\Config\BulkSourceConfig;
 use Kern\Companies\Config\DataGovConfig;
 use Kern\Companies\Enums\CompanyStatus;
 use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Ingestion\RunResult;
+use Kern\Companies\Ingestion\SnapshotSync;
+use Kern\Companies\Models\CompanyState;
+use Kern\Companies\Models\CompanyStateCode;
 use Kern\Companies\Models\SourceRun;
+use Kern\Companies\Reference\ReferenceData;
 use Kern\Companies\Reference\TabularReader;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
 use Kern\Companies\Sources\DataGov\FetchedResource;
 use Kern\Companies\Sources\DataGov\Freshness;
+use Kern\Companies\Support\Value;
 use RuntimeException;
 
 /**
- * Set each company's standing from the ONRC open dataset's `OD_STARE_FIRMA` file (registration number →
- * state code), the codes decoded by `N_STARE_FIRMA` (ADR 0032). The register's many state words are reduced
- * to the short {@see CompanyStatus} the record keeps, while the register's own word is kept beside it as
- * `status_label`. The file keys by registration number, so it joins to the company by `reg_com`; the base
- * import (keyed by CUI) must have run first.
+ * The companies' states from the ONRC open dataset (ADR 0032): `OD_STARE_FIRMA` lists, per registration
+ * number, every state code it holds — several at once for 375 283 companies in the 2026 file ("funcțiune" and
+ * "sediu expirat") — and `N_STARE_FIRMA`, in the companion "Nomenclatoare…" dataset, says what each code is.
  *
- * The update is grouped, never one query per company: within each streamed batch the registration numbers
- * are grouped by the standing they resolve to, and each group is one `WHERE reg_com IN (...)` update — plain
- * SQL that runs the same on Postgres and SQLite.
+ * 1. The decoder is written to `ext_company_states`: each code with ONRC's phrase, the standing it reduces to
+ *    ({@see CompanyStatus::fromRegisterWord()}), and whether it is a state of the company — the 1xxx family —
+ *    or a mention beside one (2xxx: an expired office lease, an unfiled balance sheet).
+ * 2. The file is applied to `ext_company_state_codes` as a snapshot ({@see SnapshotSync}): the pairs it gained
+ *    are added, the pairs it lost removed, nothing else written — a re-import writes the month's changes, not
+ *    4.7 million rows. A file that would remove more than the allowed share is refused as broken, unless the
+ *    run is told a large change is real (`$maxRemovedPercent`).
+ *
+ * Nothing is written on the companies: their standing is read from these states when it is shown
+ * ({@see CompanyStanding}).
  */
 final readonly class ImportCompanyStatus
 {
+    /** ONRC numbers its states from 1000 and the mentions beside them from 2000. */
+    private const FIRST_MENTION_CODE = 2000;
+
     public function __construct(
         private CkanClient $ckan,
         private BulkFetch $fetch,
         private IngestionLedger $ledger,
+        private SnapshotSync $sync,
         private DataGovConfig $dataGov,
         private BulkSourceConfig $onrc,
+        private ReferenceData $references,
     ) {
     }
 
-    public function import(): SourceRun
+    /**
+     * @param  int|null  $maxRemovedPercent  this run only: the largest share of the held states the file may
+     *     remove, for an edition known to change many (a re-coding); null keeps the configured guard
+     */
+    public function import(?int $maxRemovedPercent = null): SourceRun
     {
-        return $this->ledger->capture(SourceName::Onrc, function (): RunResult {
-            $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_stare_firma', $this->onrc->formatPreference)
+        $this->references->require(SourceName::Onrc);
+
+        return $this->ledger->capture(SourceName::Onrc, function () use ($maxRemovedPercent): RunResult {
+            $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_stare_firma', $this->onrc->formatPreference, $this->onrc->publishers)
                 ?? throw new RuntimeException("No ONRC dataset with an OD_STARE_FIRMA file found for '{$this->onrc->datasetQuery}'.");
 
             [, $state] = $found;
             $last = $this->ledger->lastSuccessForResource(SourceName::Onrc, $state->resourceId);
 
             if (Freshness::unchanged($state, $last)) {
-                return RunResult::skippedUnchanged($state->resourceId, $state->lastModified);
+                return RunResult::skippedUnchanged($state);
             }
 
-            $labels = $this->stateLabels();
-            $fetched = $this->fetch->fetch($state, 'onrc');
+            $this->loadStates();
+            $fetched = $this->fetch->fetch($state, 'datagov/onrc');
 
             try {
-                $written = $this->apply($fetched, $labels);
+                $changes = $this->sync->sync(
+                    (new CompanyStateCode())->getTable(),
+                    ['reg_com', 'code'],
+                    $this->pairs($fetched),
+                    [],
+                    $maxRemovedPercent ?? $this->dataGov->snapshotMaxRemovedPercent,
+                );
             } finally {
                 $this->fetch->cleanup($fetched);
             }
 
-            return RunResult::wrote($written, $state->sizeBytes, $state->resourceId, $state->lastModified, $fetched->evidenceKey);
+            return RunResult::synced($changes, $state, $fetched->evidenceKey);
         });
     }
 
     /**
-     * The firm-state decoder lives in ONRC's companion "Nomenclatoare…" dataset, not beside OD_STARE_FIRMA,
-     * so it is discovered by its own query.
-     *
-     * @return array<string, string>  state code → its register word
+     * Write the decoder, `N_STARE_FIRMA`, from ONRC's companion "Nomenclatoare…" dataset. A code is kept once
+     * written — an older record still holds it — and its phrase and reading refreshed.
      */
-    private function stateLabels(): array
+    private function loadStates(): void
     {
         $query = $this->onrc->nomenclatureQuery
             ?? throw new RuntimeException('COMPANIES_ONRC_NOMENCLATURE_QUERY must be set to decode firm states.');
 
-        $found = $this->ckan->locate($query, 'n_stare_firma', $this->onrc->formatPreference)
+        $found = $this->ckan->locate($query, 'n_stare_firma', $this->onrc->formatPreference, $this->onrc->publishers)
             ?? throw new RuntimeException("No ONRC nomenclature dataset with an N_STARE_FIRMA file found for '{$query}'.");
 
         [, $ref] = $found;
-        $fetched = $this->fetch->fetch($ref, 'onrc');
-        $labels = [];
+        $fetched = $this->fetch->fetch($ref, 'datagov/onrc');
+        $states = [];
 
         try {
             foreach (TabularReader::rows($fetched->localPath, $ref->format, $this->onrc->delimiter) as $row) {
-                $code = trim((string) ($row['cod'] ?? ''));
+                $code = self::code($row['cod'] ?? '');
+                $label = trim((string) ($row['denumire'] ?? ''));
 
-                if ($code !== '') {
-                    $labels[$code] = trim((string) ($row['denumire'] ?? ''));
+                if ($code !== null && $label !== '') {
+                    $states[$code] = [
+                        'code' => $code,
+                        'label' => mb_substr($label, 0, 255),
+                        'status' => CompanyStatus::fromRegisterWord($label)->value,
+                        'main' => $code < self::FIRST_MENTION_CODE,
+                    ];
                 }
             }
         } finally {
             $this->fetch->cleanup($fetched);
         }
 
-        return $labels;
+        if ($states === []) {
+            throw new RuntimeException('N_STARE_FIRMA decoded no state; the states were left as they are.');
+        }
+
+        CompanyState::query()->upsert(array_values($states), ['code'], ['label', 'status', 'main']);
     }
 
     /**
-     * @param  array<string, string>  $labels
+     * The file's (registration number, code) pairs, a batch at a time. A row with no registration number or
+     * no numeric code is not a state of anyone, and is skipped.
+     *
+     * @return iterable<list<array{reg_com: string, code: int}>>
      */
-    private function apply(FetchedResource $fetched, array $labels): int
+    private function pairs(FetchedResource $fetched): iterable
     {
-        $now = Carbon::now()->toDateTimeString();
-        $buffer = [];
-        $written = 0;
+        $batch = [];
 
         foreach (TabularReader::rows($fetched->localPath, $fetched->ref->format, $this->onrc->delimiter) as $row) {
-            $reg = trim((string) ($row['cod_inmatriculare'] ?? ''));
-            $code = trim((string) ($row['cod'] ?? ''));
+            $reg = mb_substr(trim((string) ($row['cod_inmatriculare'] ?? '')), 0, 24);
+            $code = self::code($row['cod'] ?? '');
 
-            if ($reg === '') {
+            if ($reg === '' || $code === null) {
                 continue;
             }
 
-            $buffer[] = [$reg, $labels[$code] ?? ''];
+            $batch[] = ['reg_com' => $reg, 'code' => $code];
 
-            if (count($buffer) >= $this->dataGov->writeChunk) {
-                $written += $this->flush($buffer, $now);
-                $buffer = [];
+            if (count($batch) >= $this->dataGov->writeChunk) {
+                yield $batch;
+                $batch = [];
             }
         }
 
-        return $written + $this->flush($buffer, $now);
+        if ($batch !== []) {
+            yield $batch;
+        }
     }
 
-    /**
-     * @param  list<array{0: string, 1: string}>  $pairs  (reg_com, register word)
-     */
-    private function flush(array $pairs, string $now): int
+    private static function code(mixed $value): ?int
     {
-        if ($pairs === []) {
-            return 0;
-        }
+        $value = Value::text($value);
 
-        // Group the batch's registration numbers by the standing (and the exact word) they resolve to, so
-        // each distinct standing is one IN-list update rather than a query per company.
-        $groups = [];
-        foreach ($pairs as [$reg, $label]) {
-            $status = self::status($label)->value;
-            $groups[$status . "\0" . $label][] = $reg;
-        }
-
-        $affected = 0;
-        foreach ($groups as $key => $regs) {
-            [$status, $label] = explode("\0", $key, 2);
-
-            $affected += DB::table('ext_companies')
-                ->whereIn('reg_com', $regs)
-                ->update([
-                    'status' => $status,
-                    'status_label' => $label === '' ? null : $label,
-                    'status_as_of' => $now,
-                    'updated_at' => $now,
-                ]);
-        }
-
-        return $affected;
-    }
-
-    /**
-     * Reduce the register's state word to the standing the record keeps. Matched on the word, not the code,
-     * so a renamed or added code still lands in the right bucket; an unrecognised word is honestly `unknown`.
-     */
-    private static function status(string $word): CompanyStatus
-    {
-        $text = mb_strtolower($word);
-
-        return match (true) {
-            str_contains($text, 'radiere'), str_contains($text, 'radiat') => CompanyStatus::Radiated,
-            str_contains($text, 'insolven'), str_contains($text, 'faliment'), str_contains($text, 'reorganizare judiciar') => CompanyStatus::Insolvent,
-            str_contains($text, 'dizolv') => CompanyStatus::Dissolving,
-            str_contains($text, 'suspend'), str_contains($text, 'întrerup'), str_contains($text, 'intrerup') => CompanyStatus::Suspended,
-            str_contains($text, 'funcțiune'), str_contains($text, 'functiune') => CompanyStatus::Active,
-            default => CompanyStatus::Unknown,
-        };
+        return ctype_digit($value) && (int) $value <= 32767 ? (int) $value : null;
     }
 }

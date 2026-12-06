@@ -24,7 +24,6 @@ use Illuminate\Support\Carbon;
  * @property int $party_count
  * @property string|null $company_role
  * @property string $source
- * @property string|null $raw_object_key
  */
 final class CompanyCase extends Model
 {
@@ -35,7 +34,7 @@ final class CompanyCase extends Model
     /** @var list<string> */
     protected $fillable = [
         'cui', 'case_number', 'institution', 'object', 'stage', 'category',
-        'case_date', 'modified_at', 'party_count', 'company_role', 'source', 'raw_object_key',
+        'case_date', 'modified_at', 'party_count', 'company_role', 'source',
     ];
 
     /** @var array<string, string> */

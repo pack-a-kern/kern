@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Kern\Companies\Reference;
 
+use DateInterval;
 use DateTimeInterface;
 use Generator;
 use InvalidArgumentException;
+use Kern\Companies\Support\Value;
 use OpenSpout\Reader\ODS\Reader as OdsReader;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 
@@ -15,7 +17,8 @@ use OpenSpout\Reader\XLSX\Reader as XlsxReader;
  * a large spreadsheet is never inflated whole into memory the way a load-everything reader would. Only the
  * first sheet is read; its first non-empty row is the header, lower-cased and trimmed to become each row's
  * keys, matching {@see CsvReader}. A short trailing row is padded to the header width rather than failing,
- * since spreadsheets routinely omit empty trailing cells.
+ * since spreadsheets routinely omit empty trailing cells. An XLSX file's shared strings are held where
+ * {@see SharedStringsCache} says they fit.
  */
 final class SpreadsheetReader
 {
@@ -25,7 +28,7 @@ final class SpreadsheetReader
     public static function rows(string $path, string $format): Generator
     {
         $reader = match (strtolower($format)) {
-            'xlsx' => new XlsxReader(),
+            'xlsx' => new XlsxReader(cachingStrategyFactory: new SharedStringsCache()),
             'ods' => new OdsReader(),
             default => throw new InvalidArgumentException("SpreadsheetReader cannot read a '{$format}' file."),
         };
@@ -69,10 +72,16 @@ final class SpreadsheetReader
             return $value->format('Y-m-d');
         }
 
+        // A cell formatted as a time or a duration comes back as an interval: written as hours, minutes and
+        // seconds, the hours running past 24 for a long one.
+        if ($value instanceof DateInterval) {
+            return sprintf('%02d:%02d:%02d', (($value->days === false ? $value->d : $value->days) * 24) + $value->h, $value->i, $value->s);
+        }
+
         if (is_bool($value)) {
             return $value ? '1' : '0';
         }
 
-        return trim((string) ($value ?? ''));
+        return Value::text($value);
     }
 }

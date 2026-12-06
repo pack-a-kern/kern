@@ -15,7 +15,12 @@ use Kern\Companies\Sources\Onrc\ImportCompanyStatus;
  */
 final class ImportOnrcCommand extends Command
 {
-    protected $signature = 'companies:import-onrc {--only= : "firme" or "status"; both when omitted}';
+    use PrintsRefusals;
+
+    protected $signature = 'companies:import-onrc
+        {--only= : "status" or "firme"; both when omitted}
+        {--max-removed-percent= : This run only: the largest share (0-100) of the states, or of the companies, the files may remove — for an edition known to change many}
+        {--force : Read the firm register even if it is the file already read (after clearing the companies, or a change to how it is read)}';
 
     protected $description = 'Import the company base record (identity, address, standing) from the ONRC open dataset.';
 
@@ -23,22 +28,35 @@ final class ImportOnrcCommand extends Command
     {
         $only = $this->option('only');
 
-        if ($only !== null && ! in_array($only, ['firme', 'status'], true)) {
-            $this->error('--only must be "firme" or "status".');
+        if ($only !== null && ! in_array($only, ['status', 'firme'], true)) {
+            $this->error('--only must be "status" or "firme".');
 
             return self::FAILURE;
         }
 
-        if ($only === null || $only === 'firme') {
-            $run = $firme->import();
-            $this->info("ONRC firms: {$run->status->value} — {$run->rows_written} rows (resource {$run->resource_id}).");
+        $limit = $this->option('max-removed-percent');
+
+        if ($limit !== null && (! ctype_digit((string) $limit) || (int) $limit > 100)) {
+            $this->error('--max-removed-percent must be a whole number from 0 to 100.');
+
+            return self::FAILURE;
         }
 
-        if ($only === null || $only === 'status') {
-            $run = $status->import();
-            $this->info("ONRC status: {$run->status->value} — {$run->rows_written} companies updated.");
-        }
+        $limit = $limit === null ? null : (int) $limit;
 
-        return self::SUCCESS;
+        return $this->printingRefusals(function () use ($firme, $limit, $only, $status): int {
+            // States first: a company the firm register adds then takes its standing as it is inserted.
+            if ($only === null || $only === 'status') {
+                $run = $status->import($limit);
+                $this->info("ONRC states: {$run->status->value} — " . ($run->message ?? "{$run->rows_written} rows"));
+            }
+
+            if ($only === null || $only === 'firme') {
+                $run = $firme->import($limit, (bool) $this->option('force'));
+                $this->info("ONRC firms: {$run->status->value} — " . ($run->message ?? "{$run->rows_written} rows"));
+            }
+
+            return self::SUCCESS;
+        });
     }
 }

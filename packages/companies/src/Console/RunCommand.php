@@ -17,7 +17,7 @@ use Throwable;
  */
 final class RunCommand extends Command
 {
-    protected $signature = 'companies:run {--only= : advance only this source (e.g. elicitatie)}';
+    protected $signature = 'companies:run {--only= : advance only this source (e.g. seap_od)}';
 
     protected $description = 'Advance the scheduled sources (the daily watcher).';
 

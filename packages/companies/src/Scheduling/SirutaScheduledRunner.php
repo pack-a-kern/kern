@@ -24,6 +24,6 @@ final readonly class SirutaScheduledRunner implements ScheduledRunner
 
     public function runIncremental(): int
     {
-        return $this->import->import()->rows_written;
+        return $this->import->import()['siruta']->rows_written;
     }
 }

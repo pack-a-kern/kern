@@ -14,13 +14,18 @@ use Kern\TaxRomania\Operations\Models\TaskRun;
  * is rendered over HTTP is this layer's concern (`docs/AGENTS.md` §6). Duplicating the shape across
  * the two controllers instead would let them drift, and "the last run" on the task list and "the
  * same run" in the history must never disagree.
+ *
+ * The console output goes only to someone who may run tasks (`operations.run`). A failed import writes
+ * its raw error there — a storage path, an SQL statement with its values, an internal host — and reading
+ * the task list (`operations.view`) is meant to say what ran and how it ended, not to expose that. The
+ * run says whether its output was withheld, so a screen can say so rather than show it as empty.
  */
 final class TaskRunPresenter
 {
     /**
      * @return array<string, mixed>
      */
-    public static function present(TaskRun $run): array
+    public static function present(TaskRun $run, bool $withOutput): array
     {
         return [
             'id' => $run->id,
@@ -33,7 +38,8 @@ final class TaskRunPresenter
             'finished_at' => $run->finished_at?->toIso8601String(),
             'duration_seconds' => $run->durationSeconds(),
             'exit_code' => $run->exit_code,
-            'output' => $run->output,
+            'output' => $withOutput ? $run->output : null,
+            'output_withheld' => ! $withOutput,
         ];
     }
 }

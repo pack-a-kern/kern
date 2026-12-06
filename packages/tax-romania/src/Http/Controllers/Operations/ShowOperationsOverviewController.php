@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kern\TaxRomania\Http\Controllers\Operations;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Kern\TaxRomania\Operations\DataTransferObjects\ScheduledTaskDefinition;
 use Kern\TaxRomania\Operations\DataTransferObjects\TaskArgument;
 use Kern\TaxRomania\Operations\Models\TaskRun;
@@ -35,11 +36,13 @@ use Kern\TaxRomania\Operations\Services\ScheduledTaskRegistry;
 final class ShowOperationsOverviewController
 {
     public function __invoke(
+        Request $request,
         ScheduledTaskRegistry $registry,
         TaskRunRepository $runs,
         ProbeSchedulerStatus $scheduler,
     ): JsonResponse {
         $latest = $runs->latestPerTask();
+        $withOutput = $request->user()?->can('operations.run') === true;
         $listed = array_values(array_filter($registry->all(), static fn (ScheduledTaskDefinition $definition): bool => $definition->task->isListed()));
         // The tasks on a clock — scheduled in code and given a time, the ones with a switch — first; each
         // part keeps the order the code lists them in (`usort` is stable).
@@ -52,6 +55,7 @@ final class ShowOperationsOverviewController
                     $definition,
                     $latest[$definition->task->value] ?? null,
                     $runs->isRunning($definition->task),
+                    $withOutput,
                 ),
                 $listed,
             ),
@@ -66,7 +70,7 @@ final class ShowOperationsOverviewController
     /**
      * @return array<string, mixed>
      */
-    private function presentTask(ScheduledTaskDefinition $definition, ?TaskRun $lastRun, bool $running): array
+    private function presentTask(ScheduledTaskDefinition $definition, ?TaskRun $lastRun, bool $running, bool $withOutput): array
     {
         return [
             'key' => $definition->task->value,
@@ -82,7 +86,7 @@ final class ShowOperationsOverviewController
                 static fn (TaskArgument $argument): array => $argument->toArray(),
                 $definition->task->arguments(),
             ),
-            'last_run' => $lastRun === null ? null : TaskRunPresenter::present($lastRun),
+            'last_run' => $lastRun === null ? null : TaskRunPresenter::present($lastRun, $withOutput),
         ];
     }
 }
