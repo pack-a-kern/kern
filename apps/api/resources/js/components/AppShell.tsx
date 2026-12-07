@@ -3,6 +3,7 @@ import {
     ArrowLeftRight,
     Bell,
     BellOff,
+    BookOpen,
     Briefcase,
     Building2,
     Calculator,
@@ -13,10 +14,11 @@ import {
     ChevronDown,
     CloudOff,
     Factory,
-    Files,
     FileSpreadsheet,
+    Files,
     Gavel,
     Hourglass,
+    KeyRound,
     Landmark,
     LayoutDashboard,
     ListTodo,
@@ -60,7 +62,7 @@ import { ThemeToggle } from './ShellControls';
 import { signOut } from '../lib/signOut';
 import { useSettingsLink } from '../lib/settingsLink';
 import AppMark from './AppMark';
-import { EmptyState, PanelButton } from './panel';
+import { ButtonGroup, EmptyState, PanelButton } from './panel';
 
 interface NavLink {
     /**
@@ -235,12 +237,6 @@ const ADMIN_GROUP: NavLink = {
             icon: CalendarClock,
             permission: 'operations.view',
         },
-        {
-            href: '/admin/companies',
-            label: (d) => d.nav.adminCompanies,
-            icon: Factory,
-            permission: 'operations.run',
-        },
     ],
 };
 
@@ -268,10 +264,65 @@ const NAV_SECTIONS: Array<{ id: string; heading?: (d: Dictionary) => string; ite
     { id: 'system', heading: (d) => d.nav.sections.system, items: [ACCOUNT_GROUP, AUDIT_ITEM, ADMIN_GROUP] },
 ];
 
+/** Who may open the companies workspace (ADR 0033) — SUPER_ADMIN alone, through its `*`. */
+const COMPANIES_PERMISSION = 'companies.view';
+
+/**
+ * The companies workspace: the public record of Romanian companies, which belongs to no taxpayer — so its
+ * menu has no taxpayer in it, and none of TaxOS's. What it holds first, then how it is kept up to date.
+ */
+const COMPANIES_SECTIONS: typeof NAV_SECTIONS = [
+    {
+        id: 'companies-home',
+        items: [{ href: '/companies', label: (d) => d.nav.companies.overview, icon: LayoutDashboard }],
+    },
+    {
+        id: 'companies-register',
+        heading: (d) => d.nav.sections.register,
+        items: [
+            { href: '/companies/search', label: (d) => d.nav.companies.search, icon: Building2 },
+            { href: '/companies/procurement', label: (d) => d.nav.companies.procurement, icon: Gavel },
+        ],
+    },
+    {
+        id: 'companies-upkeep',
+        heading: (d) => d.nav.sections.upkeep,
+        items: [
+            { href: '/companies/imports', label: (d) => d.nav.companies.imports, icon: CalendarClock },
+            {
+                href: '/companies/access',
+                label: (d) => d.nav.companies.access,
+                icon: KeyRound,
+                permission: 'companies.manage',
+            },
+            {
+                href: '/companies/access/reference',
+                label: (d) => d.nav.companies.reference,
+                icon: BookOpen,
+                permission: 'companies.manage',
+            },
+        ],
+    },
+];
+
+type Workspace = 'taxos' | 'companies';
+
+/** The workspace a page belongs to, read from its address: everything under `/companies` is the register's. */
+function workspaceOf(currentUrl: string): Workspace {
+    const path = currentUrl.split('?')[0] ?? currentUrl;
+
+    return path === '/companies' || path.startsWith('/companies/') ? 'companies' : 'taxos';
+}
+
+function useWorkspace(): Workspace {
+    return workspaceOf(usePage().url);
+}
+
 /** Every address the menu declares, longest first — see {@link isActive}. */
-const NAV_HREFS: string[] = NAV_SECTIONS.flatMap((section) =>
-    section.items.flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)]),
-)
+const NAV_HREFS: string[] = [...NAV_SECTIONS, ...COMPANIES_SECTIONS]
+    .flatMap((section) =>
+        section.items.flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)]),
+    )
     .filter((href): href is string => href !== undefined)
     .sort((left, right) => right.length - left.length);
 
@@ -695,21 +746,26 @@ function groupKey(item: NavLink): string {
 function useVisibleSections(): typeof NAV_SECTIONS {
     const permissions = useSharedAuth()?.user.permissions ?? [];
     const hasSubject = useSharedSubjects().length > 0;
+    const sections = useWorkspace() === 'companies' ? COMPANIES_SECTIONS : NAV_SECTIONS;
 
     function allowed(entry: { permission?: string }): boolean {
         return entry.permission === undefined || permissions.includes(entry.permission);
     }
 
-    return NAV_SECTIONS.map((section) => ({
-        ...section,
-        items: section.items
-            .filter(allowed)
-            // Taxpayer-scoped destinations are left out until a taxpayer exists to open them in.
-            .filter((item) => hasSubject || item.requiresSubject !== true)
-            .map((item) => (item.children === undefined ? item : { ...item, children: item.children.filter(allowed) }))
-            // A group whose every row is refused is not offered empty.
-            .filter((item) => item.children === undefined || item.children.length > 0),
-    })).filter((section) => section.items.length > 0);
+    return sections
+        .map((section) => ({
+            ...section,
+            items: section.items
+                .filter(allowed)
+                // Taxpayer-scoped destinations are left out until a taxpayer exists to open them in.
+                .filter((item) => hasSubject || item.requiresSubject !== true)
+                .map((item) =>
+                    item.children === undefined ? item : { ...item, children: item.children.filter(allowed) },
+                )
+                // A group whose every row is refused is not offered empty.
+                .filter((item) => item.children === undefined || item.children.length > 0),
+        }))
+        .filter((section) => section.items.length > 0);
 }
 
 /** Where a row goes when pressed: its own page, or a container group's first page. */
@@ -945,6 +1001,64 @@ function SidebarNav({ collapsed, currentUrl }: { collapsed: boolean; currentUrl:
     );
 }
 
+/** Where each workspace opens. */
+const WORKSPACE_HOME: Record<Workspace, string> = { taxos: '/dashboard', companies: '/companies' };
+
+/**
+ * TaxOS or the companies register — two menus in one application (ADR 0033). Drawn only for someone who may
+ * open the register; everyone else has one workspace and never sees the choice. Pressing one opens its first
+ * page; the menu follows from the address. On the rail, one button that crosses to the other.
+ */
+function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }): JSX.Element | null {
+    const { t } = useTranslation();
+    const workspace = useWorkspace();
+    const permissions = useSharedAuth()?.user.permissions ?? [];
+
+    if (!permissions.includes(COMPANIES_PERMISSION)) {
+        return null;
+    }
+
+    const taxos = { value: 'taxos' as const, label: t((d) => d.nav.workspaces.taxos), icon: Calculator };
+    const companies = { value: 'companies' as const, label: t((d) => d.nav.workspaces.companies), icon: Factory };
+
+    if (collapsed) {
+        const other = workspace === 'taxos' ? companies : taxos;
+
+        return (
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <PanelButton
+                        inline
+                        className="justify-center px-2"
+                        aria-label={t((d) => d.nav.workspaces.switchTo).replace('{name}', other.label)}
+                        onClick={() => {
+                            router.visit(WORKSPACE_HOME[other.value]);
+                        }}
+                    >
+                        <other.icon className="size-4" aria-hidden="true" />
+                    </PanelButton>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                    {t((d) => d.nav.workspaces.switchTo).replace('{name}', other.label)}
+                </TooltipContent>
+            </Tooltip>
+        );
+    }
+
+    return (
+        <nav aria-label={t((d) => d.nav.workspaces.label)}>
+            <ButtonGroup
+                stretch
+                value={workspace}
+                options={[taxos, companies]}
+                onChange={(next) => {
+                    router.visit(WORKSPACE_HOME[next]);
+                }}
+            />
+        </nav>
+    );
+}
+
 /** The product's mark and name, as the sidebar and the phone drawer both open with. */
 function SidebarBrand(): JSX.Element {
     const { t } = useTranslation();
@@ -971,17 +1085,24 @@ function SidebarBrand(): JSX.Element {
  * below 1024px. A card of empty white under the last menu row was the visible half of that.
  */
 function SidebarBody({ collapsed, currentUrl }: { collapsed: boolean; currentUrl: string }): JSX.Element {
+    // The register belongs to no taxpayer: in its workspace there is no one to switch to, and no deadline.
+    const taxos = workspaceOf(currentUrl) === 'taxos';
+
     return (
         <>
+            <div className={cn(collapsed ? 'px-2 pb-1' : 'px-2.5 pb-1')}>
+                <WorkspaceSwitcher collapsed={collapsed} />
+            </div>
+
             <SidebarNav collapsed={collapsed} currentUrl={currentUrl} />
 
             {/* The subject switcher lives at the foot of the sidebar, not in the header. Which
                 taxpayer you are working on frames everything on the page, so it belongs with the
                 navigation it scopes rather than among the appearance controls. */}
-            {!collapsed && <FiscalSnapshot />}
+            {!collapsed && taxos && <FiscalSnapshot />}
 
             <div className={cn('border-border grid gap-2 border-t', collapsed ? 'p-2' : 'p-2.5')}>
-                <SubjectSwitcher collapsed={collapsed} />
+                {taxos && <SubjectSwitcher collapsed={collapsed} />}
                 <QuickControls collapsed={collapsed} />
             </div>
         </>
@@ -1134,8 +1255,9 @@ export default function AppShell({ children }: { children: ReactNode }): JSX.Ele
                         {/* On a phone there is no drawer, so the taxpayer the page is about is chosen
                             here, first in the bar where the menu button was, as the switcher's compact
                             mark. From `lg` it is at the sidebar's foot. */}
-                        <div className="min-w-0 lg:hidden">
-                            <SubjectSwitcher bare />
+                        <div className="flex min-w-0 items-center gap-2 lg:hidden">
+                            <WorkspaceSwitcher collapsed />
+                            {workspaceOf(url) === 'taxos' && <SubjectSwitcher bare />}
                         </div>
                         {/*
                             The page says what it is; the shell does not repeat the product name on

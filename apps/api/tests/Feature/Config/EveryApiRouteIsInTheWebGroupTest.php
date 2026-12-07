@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Companies\KeyApiReference;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
 
@@ -17,6 +18,10 @@ use Illuminate\Support\Facades\Route;
  * That is exactly how `kern/documents`' routes shipped mounted under `['auth:web', 'tax-subject']`
  * alone, with the tenant middleware replacing the group instead of adding to it. Every document
  * endpoint answered 401 in the browser while 901 tests stayed green.
+ *
+ * One declared exception: the company register read with an API key (`routes/companies-api.php`,
+ * ADR 0033 §6), stateless by design. It is recognised by its key middleware, not by its address, so a
+ * route outside the group without that middleware still fails here.
  */
 it('mounts every api route inside the web group, whichever package registered it', function (): void {
     $outside = [];
@@ -26,12 +31,23 @@ it('mounts every api route inside the web group, whichever package registered it
             continue;
         }
 
-        if (! in_array('web', $route->gatherMiddleware(), true)) {
+        if (! in_array('web', $route->gatherMiddleware(), true) && ! KeyApiReference::keyed($route)) {
             $outside[] = implode('|', $route->methods()) . ' ' . $route->uri();
         }
     }
 
     expect($outside)->toBe([]);
+});
+
+it('keeps the key-read company API out of the web group, and nothing else beside it', function (): void {
+    $keyed = array_filter(Route::getRoutes()->getRoutes(), KeyApiReference::keyed(...));
+
+    expect($keyed)->not->toBeEmpty();
+
+    foreach ($keyed as $route) {
+        expect($route->uri())->toStartWith('api/v1/data/companies')
+            ->and($route->gatherMiddleware())->not->toContain('web');
+    }
 });
 
 it('has api routes to check in the first place', function (): void {

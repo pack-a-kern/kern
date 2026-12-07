@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Tests\Feature\Companies\CompanyRegisterTest;
 
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia;
 use Kern\Companies\Models\SourceRun;
 use Kern\Companies\Queries\SourceStatus;
 use Kern\Platform\Identity\Models\User;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 
 beforeEach(function (): void {
@@ -27,11 +30,17 @@ function userWithRole(string $role): User
 }
 
 /*
- * The company register screen is a super administrator's: `operations.run`, which ADMIN does not hold.
+ * The companies workspace is a super administrator's alone (ADR 0033 §2): `companies.view`, which no other role
+ * holds. To an administrator every page of it is not there — 404, as when the module is off, not a 403 that
+ * would confirm it is.
  */
-it('opens the company register to a super administrator and refuses an administrator', function (): void {
-    $this->actingAs(userWithRole('ADMIN'))->get('/admin/companies')->assertForbidden();
-    $this->actingAs(userWithRole('SUPER_ADMIN'))->get('/admin/companies')->assertOk();
+it('opens the companies workspace to a super administrator and hides it from an administrator', function (string $path): void {
+    $this->actingAs(userWithRole('ADMIN'))->get($path)->assertNotFound();
+    $this->actingAs(userWithRole('SUPER_ADMIN'))->get($path)->assertOk();
+})->with(['/companies', '/companies/imports', '/companies/search', '/companies/procurement', '/companies/43314643', '/companies/access']);
+
+it('has no company register page under the admin screens any more', function (): void {
+    $this->actingAs(userWithRole('SUPER_ADMIN'))->get('/admin/companies')->assertNotFound();
 });
 
 /*
@@ -62,26 +71,28 @@ it('reads the overview in a fixed number of queries, the sizes estimated on Post
 });
 
 /*
- * The package's endpoints, mounted in routes/api.php: lookups for any signed-in account within a budget,
- * the status for a super administrator only.
+ * The package's endpoints, mounted in routes/api.php behind a session and `companies.view`.
  */
-it('serves company lookups only to a signed-in account', function (): void {
-    $this->getJson('/api/v1/companies/43314643')->assertUnauthorized();
-    $this->getJson('/api/v1/companies?q=nordis')->assertUnauthorized();
+it('serves company lookups only to a super administrator', function (): void {
+    $this->getJson('/api/v1/companies/43314643')->assertNotFound();
+    $this->actingAs(userWithRole('ADMIN'))->getJson('/api/v1/companies/43314643')->assertNotFound()->assertJsonMissing(['message' => 'No company with CUI 43314643.']);
+    $this->actingAs(userWithRole('ADMIN'))->getJson('/api/v1/companies?q=nordis')->assertNotFound();
 
-    $this->actingAs(userWithRole('ADMIN'))->getJson('/api/v1/companies/43314643')->assertNotFound();
+    // Reached: the controller's own answer, not the router's.
+    $this->actingAs(userWithRole('SUPER_ADMIN'))->getJson('/api/v1/companies/43314643')
+        ->assertNotFound()->assertJsonPath('message', 'No company with CUI 43314643.');
 });
 
-it('serves the ingestion status to a super administrator, refusing an administrator and a guest', function (): void {
-    $this->getJson('/api/v1/companies/status')->assertUnauthorized();
-    $this->actingAs(userWithRole('ADMIN'))->getJson('/api/v1/companies/status')->assertForbidden();
-    $this->actingAs(userWithRole('ADMIN'))->get('/api/v1/companies/status/runs/' . Str::uuid() . '/evidence')->assertForbidden();
+it('serves the ingestion status to a super administrator, hiding it from an administrator and a guest', function (): void {
+    $this->getJson('/api/v1/companies/status')->assertNotFound();
+    $this->actingAs(userWithRole('ADMIN'))->getJson('/api/v1/companies/status')->assertNotFound();
+    $this->actingAs(userWithRole('ADMIN'))->get('/api/v1/companies/status/runs/' . Str::uuid() . '/evidence')->assertNotFound();
     $this->actingAs(userWithRole('SUPER_ADMIN'))->getJson('/api/v1/companies/status')->assertOk();
 });
 
 it('holds an account to its lookup budget', function (): void {
     config(['company_lookups.rate_limits.per_user' => ['max_attempts' => 2, 'decay_seconds' => 60]]);
-    $user = userWithRole('ADMIN');
+    $user = userWithRole('SUPER_ADMIN');
 
     $this->actingAs($user)->getJson('/api/v1/companies/1')->assertNotFound();
     $this->actingAs($user)->getJson('/api/v1/companies/2')->assertNotFound();
@@ -89,28 +100,27 @@ it('holds an account to its lookup budget', function (): void {
 });
 
 /*
- * The public, read-only mount: no account, a budget per visitor's address, the sizes but never the status.
+ * The anonymous API is gone (ADR 0033 §6): programs read with a key, at /api/v1/data — see ApiAccessTest.
  */
-it('serves the public lookups and the summary to anyone, and never the ingestion status', function (): void {
-    $this->getJson('/api/v1/public/companies/43314643')->assertNotFound();   // reached, no such company
-    $this->getJson('/api/v1/public/companies?caen=4110')->assertOk();
-
-    $this->getJson('/api/v1/public/companies/summary')
-        ->assertOk()
-        ->assertJsonStructure(['tables' => ['companies', 'procurement', 'direct_acquisitions', 'payers'], 'tables_estimated'])
-        ->assertJsonMissingPath('sources');
-
-    $this->getJson('/api/v1/public/companies/status')->assertNotFound();
-    $this->get('/api/v1/public/companies/status/runs/' . Str::uuid() . '/evidence')->assertNotFound();
+it('no longer answers the anonymous public API', function (): void {
+    $this->getJson('/api/v1/public/companies/43314643')->assertNotFound();
+    $this->getJson('/api/v1/public/companies/summary')->assertNotFound();
 });
 
-it('holds each visitor address to its own public budget', function (): void {
-    config(['company_lookups.rate_limits.public_per_ip' => ['max_attempts' => 2, 'decay_seconds' => 60]]);
+/*
+ * What the shell draws from is only what the installation declares: a grant of a permission that no longer
+ * exists in the catalogue — a module switched off — draws nothing.
+ */
+it('shares only declared permissions with the interface', function (): void {
+    $user = userWithRole('SUPER_ADMIN');
+    $ghost = Permission::query()->create(['name' => 'ghost.view', 'guard_name' => 'web']);
+    $user->givePermissionTo($ghost);
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-    $this->getJson('/api/v1/public/companies/1')->assertNotFound();
-    $this->getJson('/api/v1/public/companies/2')->assertNotFound();
-    $this->getJson('/api/v1/public/companies/3')->assertTooManyRequests();
-
-    // Another address has its own.
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->getJson('/api/v1/public/companies/4')->assertNotFound();
+    $this->actingAs($user)->get('/companies')->assertOk()->assertInertia(
+        static fn (AssertableInertia $page) => $page->where(
+            'auth.user.permissions',
+            static fn (Collection $permissions): bool => ! $permissions->contains('ghost.view') && $permissions->contains('companies.view'),
+        ),
+    );
 });

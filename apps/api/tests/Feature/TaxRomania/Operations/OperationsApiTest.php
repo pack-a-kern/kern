@@ -92,7 +92,8 @@ it('separates reading operations from acting on them', function (): void {
 
 it('reports every listed task, whether scheduled or manual only', function (): void {
     $response = $this->actingAs(operationsUser('SUPER_ADMIN'))->getJson('/api/v1/operations')->assertOk();
-    $listed = array_values(array_filter(OperationTask::cases(), static fn (OperationTask $task): bool => $task->isListed()));
+    // The application's own: a module's tasks are on that module's screen (`?module=`), not here.
+    $listed = array_values(array_filter(OperationTask::cases(), static fn (OperationTask $task): bool => $task->isListed() && $task->module() === null));
 
     /** @var list<array<string, mixed>> $tasks */
     $tasks = $response->json('tasks');

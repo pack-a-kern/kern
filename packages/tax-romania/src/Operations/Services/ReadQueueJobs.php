@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Kern\TaxRomania\Operations\Services;
 
+use Illuminate\Contracts\Auth\Access\Authorizable;
 use Illuminate\Support\Collection;
 use Kern\TaxRomania\Operations\DataTransferObjects\QueueJobSummary;
+use Kern\TaxRomania\Operations\Enums\OperationTask;
 use Laravel\Horizon\Contracts\JobRepository;
 use Throwable;
 
@@ -64,14 +66,14 @@ final readonly class ReadQueueJobs
      */
     private const int MAX_SCAN = 1000;
 
-    public function __construct(private JobRepository $jobs)
+    public function __construct(private JobRepository $jobs, private TaskModules $modules)
     {
     }
 
     /**
      * @return array{jobs: list<QueueJobSummary>, total: int, page: int, per_page: int, available: bool}
      */
-    public function page(string $status, int $perPage, int $page): array
+    public function page(string $status, int $perPage, int $page, ?Authorizable $viewer): array
     {
         try {
             $scan = $this->scan($status, max($page, 1) * $perPage);
@@ -81,7 +83,7 @@ final readonly class ReadQueueJobs
 
             return [
                 'jobs' => array_map(
-                    $this->summarise(...),
+                    fn (object $job): QueueJobSummary => $this->summarise($job, $viewer),
                     array_slice($scan['jobs'], ($page - 1) * $perPage, $perPage),
                 ),
                 'total' => $scan['total'],
@@ -223,8 +225,16 @@ final readonly class ReadQueueJobs
         return array_values($jobs->all());
     }
 
-    private function summarise(object $job): QueueJobSummary
+    /**
+     * A task of a module the viewer may not see (`TaskModules`) keeps its row — taking it out would break the
+     * page counts, read straight from Horizon — but not its exception line, which can name the module's data.
+     * The row itself names only the generic job class.
+     */
+    private function summarise(object $job, ?Authorizable $viewer): QueueJobSummary
     {
+        $task = $this->task($job);
+        $hidden = $task !== null && ! $this->modules->canSee($task, $viewer);
+
         return new QueueJobSummary(
             id: $this->str($job, 'id'),
             name: $this->str($job, 'name'),
@@ -234,7 +244,7 @@ final readonly class ReadQueueJobs
             queuedAt: $this->pushedAt($job),
             completedAt: $this->timestamp($job, 'completed_at'),
             failedAt: $this->timestamp($job, 'failed_at'),
-            exception: $this->firstLine($this->nullableStr($job, 'exception')),
+            exception: $hidden ? null : $this->firstLine($this->nullableStr($job, 'exception')),
             retried: $this->retried($job),
         );
     }
@@ -278,6 +288,30 @@ final readonly class ReadQueueJobs
         $pushed = is_array($decoded) ? ($decoded['pushedAt'] ?? null) : null;
 
         return is_numeric($pushed) ? $this->iso((float) $pushed) : null;
+    }
+
+    /**
+     * The task a queued {@see \Kern\TaxRomania\Operations\Jobs\RunOperationTask} runs, read from its serialized
+     * command — the enum case is written there by name — or null for any other job.
+     */
+    private function task(object $job): ?OperationTask
+    {
+        $payload = $this->nullableStr($job, 'payload');
+        $decoded = $payload === null ? null : json_decode($payload, true);
+        $command = is_array($decoded) && is_array($decoded['data'] ?? null) ? ($decoded['data']['command'] ?? null) : null;
+
+        if (! is_string($command)
+            || preg_match('/E:\d+:"' . preg_quote(OperationTask::class, '/') . ':(\w+)"/', $command, $match) !== 1) {
+            return null;
+        }
+
+        foreach (OperationTask::cases() as $case) {
+            if ($case->name === $match[1]) {
+                return $case;
+            }
+        }
+
+        return null;
     }
 
     private function timestamp(object $job, string $property): ?string

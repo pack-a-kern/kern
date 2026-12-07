@@ -87,19 +87,37 @@ The monorepo wires packages with a path repository, so no registry is involved.
    `php artisan kern:env`). **Every value is required and has no default in code**: a missing or malformed
    one fails at first use, naming the variable (ADR 0017).
 
-4. `php artisan migrate` creates the `ext_*` tables. On Postgres the trigram indexes need `kern_unaccent`
-   and `pg_trgm`, which `kern/legislation` installs; standalone, install them before migrating.
+4. `COMPANIES_ENABLED=true`, then `php artisan migrate` creates the `ext_*` and `companies_*` tables. Off
+   (`false`), the package loads no migration, registers no import command, schedules nothing and declares no
+   permission — only `companies:purge` stays. On Postgres the trigram indexes need `kern_unaccent` and
+   `pg_trgm`, which `kern/legislation` installs; standalone, install them before migrating.
+
+   In TaxOS the switch is a make target, never the web application (ADR 0033 §3):
+
+   ```bash
+   make companies          # on: COMPANIES_ENABLED=true, the migrations as the database owner, workers restarted
+   make companies-off      # off: nothing is deleted; `make companies` brings it back as it was
+   make companies-purge    # every table, row and evidence file of the module, after "delete companies" is typed
+   ```
+
+   Each refuses while a task is running (`kern:operations:running`).
 
 ## Configuration
 
 All configuration is environment-only; see `.env.example` for the annotated list. In brief:
 
+- `COMPANIES_ENABLED` — the module switch, `true` or `false`. Read at boot and strict there: any other value
+  stops the boot by name.
+- `COMPANIES_API_FAILED_KEYS_PER_MINUTE` — requests a minute one address may make with an invalid API key
+  before it is answered 429. A plan's own limits are edited in the admin.
 - `COMPANIES_HTTP_*` — user agent, timeout, and the **allow-list of hosts** the package may fetch from. A
   request (or a redirect) to any other host is refused before it leaves.
 - `COMPANIES_STORAGE_*` — the disk and key prefix the published files are kept under as evidence (the
   bulk registers, GeoNames). The two live lookups keep no raw answer: the courts' portal names every party
   to a case, private persons among them, and ANAF's answer carries addresses, telephones and, for a sole
   trader, a person's name — only the facts read from them are stored.
+  Both must name a place of the module's own (no `.` or `..`, an absolute download folder at least two
+  folders deep): `companies:purge` empties them.
 - `COMPANIES_DATAGOV_*` — the data.gov.ro CKAN base URL, how many datasets a discovery search scans, and
   the rows-per-upsert batch every bulk import writes.
 - `COMPANIES_ONRC_*`, `COMPANIES_SIRUTA_*`, `COMPANIES_MFINANTE_*` — each a *discovery recipe*: the CKAN
@@ -442,20 +460,33 @@ $records->find('contract', 515556);              // one record in full
 ```
 
 Over HTTP — the package ships the controllers and **registers no route itself**: the installing application
-mounts them in its own routes file, under its own prefix, authentication, rate limit and permission. Two
-groups, because they are two audiences — the lookups are the public record; the status names evidence
-storage keys and run messages, an operator's to read:
+mounts them in its own routes file, under its own prefix, authentication, rate limit and permission. Three
+audiences — the lookups are the public record, read by a signed-in operator or by a program with an API key;
+the status names evidence storage keys and run messages, an operator's to read; API access is an
+administrator's to manage:
 
 ```php
 use Kern\Companies\Http\CompaniesRoutes;
 
+// A signed-in operator.
 Route::prefix('v1/companies')->middleware(['auth', 'throttle:60,1'])->group(fn () => CompaniesRoutes::lookups());
-Route::prefix('v1/public/companies')->middleware('throttle:60,1')->group(function () {   // open data, no login
+Route::prefix('v1/companies')->middleware(['auth', 'can:operate'])->group(fn () => CompaniesRoutes::status());
+
+// A program with an API key — stateless: outside the web group (no session, no cookie, no CSRF token).
+Route::prefix('api/v1/data/companies')->middleware(CompaniesRoutes::API_KEY_MIDDLEWARE)->group(function () {
     CompaniesRoutes::summary();
     CompaniesRoutes::lookups();
 });
-Route::prefix('v1/companies')->middleware(['auth', 'can:operate'])->group(fn () => CompaniesRoutes::status());
+
+// Who may read the API: reads behind the manage permission; changes behind a fresh re-verification too.
+Route::prefix('v1/companies')->middleware(['auth', 'can:manage'])->group(function () {
+    CompaniesRoutes::access();
+    Route::middleware('verify-recent')->group(fn () => CompaniesRoutes::accessChanges());
+});
 ```
+
+TaxOS mounts the session groups in `apps/api/routes/api.php` and the key group in
+`apps/api/routes/companies-api.php` (at `/api/v1/data`).
 
 which serves:
 
@@ -492,6 +523,58 @@ of contracts and direct acquisitions (a UNION over the indexed authority/winner/
 unites what each side's index finds rather than OR-ing them, which would read every record): one count, one sum
 by month (the years summed from it), one query for the page's ids, then one query per relation for the page —
 the same number however long the page.
+
+### API access: plans, accounts, keys (ADR 0033 §6)
+
+A program reads the lookups with an API key: `Authorization: Bearer <key>`. A key belongs to an **account**,
+and an account is held to its **plan**.
+
+- **Plans** (`companies_plans`) — a name, requests a minute and a day, keys an account may hold at once (null
+  is no limit for each) and a monthly price that is only shown; nothing is charged. One plan is the default a new account starts on — a partial unique
+  index holds that. The migration creates **Registered**, unlimited, as the default.
+- **Accounts** (`companies_accounts`) — for now *services*: a program an administrator names (a site that shows
+  the register, a script). Blocking an account refuses all its keys at once; unblocking lets them work again.
+  People signing in on the public site by an emailed link come with that site.
+- **Keys** (`companies_api_keys`) — Sanctum's personal access tokens in the module's own table, with a UUIDv7
+  id. A key is `<id>|<secret>`; only the SHA-256 of the secret is stored, so the key is shown once, when it is
+  made. `ApiKey::findToken()` accepts only that form, and checks the id is a UUID before it reaches the database.
+  A key does not expire: it works until it is revoked or its account is blocked or deleted.
+- **Key limit** — `Accounts::issueKey()` locks the account's row, counts its keys and refuses one past the
+  plan's `keys_per_account` with a validation error (422), so two keys asked for at once cannot pass it. A
+  plan lowered below what an account holds takes no key away; it only stops new ones.
+- **Usage** (`companies_api_usage`) — requests answered, per account and day, counted up in place.
+
+`AuthenticateApiKey` answers a missing, unknown or revoked key, or a blocked account's, with the same 401, and
+counts those refusals per address: past `COMPANIES_API_FAILED_KEYS_PER_MINUTE` the address gets 429 before any
+lookup. It notes a key's `last_used_at` at most once a minute, in one conditional statement.
+
+`MeterApiUsage` holds the account to its plan: requests a minute, and requests a **calendar day** (the
+application's time zone — the same day the usage columns count, so what the admin sees is what is enforced). Each
+counter is incremented first and then compared, atomically, so parallel requests cannot overshoot. Over a limit:
+429 with `Retry-After`, not counted. Every request let through is counted, whatever it is answered.
+
+The admin side (`Access\Services\Plans`, `Access\Services\Accounts`) raises `Access\Events\ApiAccessChanged`
+inside each change's transaction — `PlanCreated`, `ApiKeyIssued`, `AccountBlocked`, … with the actor's id and
+never a secret. The application describes the keyed API to administrators from its own routes: every route
+behind `API_KEY_MIDDLEWARE`, with each controller method's docblock as its description and the backticked names
+in it as its query parameters — so a docblock here is also the API's documentation. The package knows no audit trail: TaxOS listens and writes the line
+(`App\Companies\RecordApiAccessChange`), and keeps those lines from a reader without `companies.view`
+(`App\Companies\HideCompaniesAuditLines`).
+
+```
+GET    {prefix}/access                                plans (with account counts), accounts (keys, requests today and 30 days)
+GET    {prefix}/access/accounts/{id}                  one account, its keys (never a secret), its usage, the plans
+POST   {prefix}/access/plans                          {name, monthlyPriceBani, requestsPerMinute, requestsPerDay, keysPerAccount}
+PUT    {prefix}/access/plans/{id}                     the same
+POST   {prefix}/access/plans/{id}/default             make it the default
+DELETE {prefix}/access/plans/{id}                     refused (422) for the default and a plan in use
+POST   {prefix}/access/accounts                       {name, planId}
+PUT    {prefix}/access/accounts/{id}                  the same
+POST   {prefix}/access/accounts/{id}/block            DELETE to unblock
+DELETE {prefix}/access/accounts/{id}                  with its keys and usage
+POST   {prefix}/access/accounts/{id}/keys             {name} → {id, secret}, once, Cache-Control: no-store
+DELETE {prefix}/access/accounts/{id}/keys/{key}       revoke
+```
 
 From the command line:
 

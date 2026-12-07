@@ -7,6 +7,8 @@ namespace Kern\Audit;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Kern\Audit\Console\Commands\VerifyAuditChainsCommand;
+use Kern\Audit\Contracts\RestrictedAuditLines;
+use Kern\Audit\Queries\NoRestrictedAuditLines;
 
 /**
  * The audit chain's own wiring: its tables, its endpoints and its verifier travel with it.
@@ -16,11 +18,17 @@ use Kern\Audit\Console\Commands\VerifyAuditChainsCommand;
  * tables and the identity foreign keys arrive with the code that writes to them, and so do the two
  * read endpoints and the command that verifies every chain.
  *
- * Nothing is bound in the container. `AuditChainService` and `ChainVerifier` resolve themselves,
- * and an application that wants to swap one binds its own.
+ * `AuditChainService` and `ChainVerifier` resolve themselves, and an application that wants to swap one
+ * binds its own. The one default bound here is {@see RestrictedAuditLines}, which hides nothing until the
+ * application binds its own.
  */
 final class AuditServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->bindIf(RestrictedAuditLines::class, NoRestrictedAuditLines::class);
+    }
+
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');

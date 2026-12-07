@@ -6,7 +6,17 @@ import { iconForInputType } from '../../lib/inputIcons';
 import { formatDateTime, formatWhen } from '../../lib/format';
 import { cloneElement, isValidElement, type MouseEvent, useEffect, useState } from 'react';
 import type { ComponentProps, JSX, ReactElement, ReactNode } from 'react';
-import { CheckIcon, CircleHelp, EllipsisVertical, Info, Plus, SearchIcon, X, type LucideIcon } from 'lucide-react';
+import {
+    CheckIcon,
+    CircleHelp,
+    CopyIcon,
+    EllipsisVertical,
+    Info,
+    Plus,
+    SearchIcon,
+    X,
+    type LucideIcon,
+} from 'lucide-react';
 
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -1459,6 +1469,80 @@ export function Avatar(props: {
 }
 
 /** Search field with a real magnifier inside it, rather than a CSS glyph. */
+/**
+ * A value to copy, shown once — a new key, a temporary password: read-only, on the same muted ground whether or not
+ * it has focus (it is a value, not a field waiting for input), with its copy button fused inside the right edge in
+ * the accent colour. The text stays selectable, so a browser that refuses the clipboard still lets it be copied by
+ * hand. The button turns to a tick for a moment once the copy is made.
+ */
+export function CopyField(props: {
+    value: string;
+    /** The button's word — "Copy" — and what is said once copied. */
+    copyLabel: string;
+    copiedLabel: string;
+    icon?: ReactNode;
+    onCopied?: () => void;
+}): JSX.Element {
+    const [copied, setCopied] = useState(false);
+
+    useEffect(() => {
+        if (!copied) {
+            return;
+        }
+
+        const timer = window.setTimeout(() => {
+            setCopied(false);
+        }, 2000);
+
+        return () => {
+            window.clearTimeout(timer);
+        };
+    }, [copied]);
+
+    const copy = (): void => {
+        navigator.clipboard.writeText(props.value).then(
+            () => {
+                setCopied(true);
+                props.onCopied?.();
+            },
+            () => {
+                // Refused by the browser: the value is on screen, selectable, to copy by hand.
+            },
+        );
+    };
+
+    return (
+        <div className="input-group copy-field">
+            <span className="input-group-field">
+                <Input
+                    className={cn(CONTROL, 'mono-strong', props.icon !== undefined && 'ctl-has-leading')}
+                    value={props.value}
+                    readOnly
+                    aria-readonly="true"
+                    onFocus={(event) => {
+                        event.currentTarget.select();
+                    }}
+                />
+                {props.icon !== undefined ? (
+                    <span aria-hidden="true" className="ctl-icon ctl-icon-leading">
+                        {props.icon}
+                    </span>
+                ) : null}
+            </span>
+            <span className="input-group-action">
+                <button type="button" className="copy-field-button" onClick={copy} aria-live="polite">
+                    {copied ? (
+                        <CheckIcon className="size-3.5" aria-hidden="true" />
+                    ) : (
+                        <CopyIcon className="size-3.5" aria-hidden="true" />
+                    )}
+                    {copied ? props.copiedLabel : props.copyLabel}
+                </button>
+            </span>
+        </div>
+    );
+}
+
 export function SearchInput(props: {
     value: string;
     placeholder: string;

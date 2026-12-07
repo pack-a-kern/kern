@@ -32,12 +32,13 @@ use Throwable;
  */
 final readonly class ScheduledTaskRegistry
 {
-    public function __construct(private ConfigRepository $config)
+    public function __construct(private ConfigRepository $config, private TaskModules $modules)
     {
     }
 
     /**
-     * Every task, scheduled or manual-only, with its current state.
+     * Every task that exists right now, scheduled or manual-only, with its current state — a switched-off
+     * module's tasks are left out, so they are neither listed nor scheduled.
      *
      * @return list<ScheduledTaskDefinition>
      */
@@ -52,7 +53,7 @@ final readonly class ScheduledTaskRegistry
                 timezone: $this->timezone(),
                 enabled: $enabled[$task->value] ?? true,
             ),
-            OperationTask::cases(),
+            array_values(array_filter(OperationTask::cases(), $this->modules->isOn(...))),
         );
     }
 

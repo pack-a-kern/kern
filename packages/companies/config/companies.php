@@ -10,6 +10,9 @@ declare(strict_types=1);
 
 return [
 
+    // Whether the module is on (ADR 0033): written by `make companies` / `make companies-off`, never by the web app.
+    'enabled' => env('COMPANIES_ENABLED'),
+
     'http' => [
         'user_agent' => env('COMPANIES_HTTP_USER_AGENT'),
         'timeout_seconds' => env('COMPANIES_HTTP_TIMEOUT_SECONDS'),
@@ -48,6 +51,10 @@ return [
 
     'status' => [
         'recent_runs' => env('COMPANIES_STATUS_RECENT_RUNS'),
+    ],
+
+    'api' => [
+        'failed_keys_per_minute' => env('COMPANIES_API_FAILED_KEYS_PER_MINUTE'),
     ],
 
     'schedule' => [

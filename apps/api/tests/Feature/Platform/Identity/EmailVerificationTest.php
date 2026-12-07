@@ -181,7 +181,7 @@ function madeUpParameter(?string $constraint): string
     // A value the route's own `where` accepts, or the router answers 404 before any middleware runs and
     // the route would look open when it was never reached.
     // A constraint that is a choice of words — `whereIn()` — takes its first.
-    $word = $constraint !== null && preg_match('/^[a-z]+(\|[a-z]+)*$/', $constraint) === 1 ? explode('|', $constraint)[0] : 'a';
+    $word = $constraint !== null && preg_match('/^[a-z_]+(\|[a-z_]+)*$/', $constraint) === 1 ? explode('|', $constraint)[0] : 'a';
 
     foreach ([(string) Str::uuid(), $word, '1'] as $candidate) {
         if ($constraint === null || preg_match('/^(?:' . $constraint . ')$/', $candidate) === 1) {
@@ -224,7 +224,13 @@ it('closes every route the application has, except the ones the verification scr
             $route->uri(),
         ), '/');
 
-        if ($this->json($method, $uri)->getStatusCode() !== 409) {
+        $status = $this->json($method, $uri)->getStatusCode();
+
+        // A route hidden from whoever lacks its permission (`conceal-without:`) is not there for this account at
+        // all: 404 shuts it as firmly as 409, and says less. Only those routes may answer it.
+        $concealed = collect($route->gatherMiddleware())->contains(static fn (mixed $m): bool => is_string($m) && str_starts_with($m, 'conceal-without:'));
+
+        if ($status !== 409 && ! ($concealed && $status === 404)) {
             $open[] = "{$method} {$uri}";
         }
     }

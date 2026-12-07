@@ -33,6 +33,7 @@ final class CompanyController
     ) {
     }
 
+    /** One company in full by its CUI, with or without "RO": who it is, its standing, its yearly accounts, its contracts. */
     public function show(string $cui): JsonResponse
     {
         $data = $this->profile->forCui($cui);

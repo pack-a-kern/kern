@@ -16,6 +16,7 @@ use Kern\Companies\Reference\SirutaPlaces;
  */
 final class PlaceController
 {
+    /** A county (`county`) and, optionally, a locality in it (`locality`), by name, answered with their SIRUTA codes. */
     public function resolve(Request $request): JsonResponse
     {
         $input = $request->validate([

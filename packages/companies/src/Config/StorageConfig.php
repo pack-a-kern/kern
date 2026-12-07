@@ -20,4 +20,12 @@ final readonly class StorageConfig
         public int $downloadOrphanHours,
     ) {
     }
+
+    /** The download directory as a path: under the given storage directory when configured relative. */
+    public function downloadPath(string $storagePath): string
+    {
+        return str_starts_with($this->downloadDir, DIRECTORY_SEPARATOR)
+            ? $this->downloadDir
+            : rtrim($storagePath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $this->downloadDir;
+    }
 }

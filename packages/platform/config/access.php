@@ -38,9 +38,7 @@ return [
             // GET /api/v1/operations, /operations/runs, /operations/failed-jobs.
             'operations.view',
             // POST /operations/tasks/{task}/run, PUT /operations/tasks/{task},
-            // POST|DELETE /operations/failed-jobs/{uuid}, PUT /operations/sources/{code},
-            // and the company register: /admin/companies and GET /api/v1/companies/status*
-            // (apps/api/routes/api.php).
+            // POST|DELETE /operations/failed-jobs/{uuid}, PUT /operations/sources/{code}.
             // Deliberately not folded into `system.settings.manage`: "restart the importer" and
             // "change where taxpayer documents are sent for AI processing" are different levels of
             // trust, and one permission covering both would grant the second to everyone who needs

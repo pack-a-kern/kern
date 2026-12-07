@@ -49,6 +49,16 @@ screen until the install is bootstrapped — navigation only, never the API. Per
 gating is the one remaining follow-up —
 [057](handoff/057-legislation-requirements-readiness.md), ADR 0027.
 
+**Companies workspace and API access** (outside the milestones): the module switch (`make companies`,
+`companies-off`, `companies-purge`), SUPER_ADMIN-only visibility everywhere, the Companies workspace, and API
+access — plans, service accounts, Sanctum keys read at `/api/v1/data/companies`, usage, every change audited.
+The anonymous public API is gone. The public site and person accounts are next —
+[058](handoff/058-companies-workspace-and-api-access.md), ADR 0033.
+
+**Choosing the workspaces an installation runs** (proposed): TaxOS, Companies or both, chosen at install;
+operations, the source ledger and FX moved out of TaxOS into shared packages; switching workspaces as a change
+of context; isolation by installing twice — ADR 0034.
+
 ---
 
 ## Files currently being worked on

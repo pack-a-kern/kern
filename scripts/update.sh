@@ -23,6 +23,9 @@ ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$ROOT"
 
 ENV_FILE=apps/api/.env
+# set_env KEY VALUE
+# shellcheck source=scripts/env-file.sh
+. scripts/env-file.sh
 
 die() {
     printf '%s\n' "$1" >&2
@@ -98,11 +101,10 @@ printf '── Checking each image was signed by the CI that built it\n'
 # Before the environment file names the new version: a release that fails leaves the old one running.
 KERN_VERSION="$VERSION" scripts/verify-images.sh
 
-# In place, so the file keeps its owner, group and mode.
-TMP="$(mktemp "$ENV_FILE.XXXXXX")"
-awk -v v="$VERSION" '/^KERN_VERSION=/ { print "KERN_VERSION=" v; done = 1; next } { print } END { if (!done) print "KERN_VERSION=" v }' "$ENV_FILE" > "$TMP"
-cat "$TMP" > "$ENV_FILE"
-rm -f "$TMP"
+set_env KERN_VERSION "$VERSION"
+# The companies module (ADR 0033) is read at boot and refuses to guess whether it is on. An installation older
+# than it has no such line and never had the module: off, until `make companies`.
+grep -q '^COMPANIES_ENABLED=' "$ENV_FILE" || set_env COMPANIES_ENABLED false
 
 printf '── Migrating and starting release %s\n' "$VERSION"
 docker compose run --rm -T migrate

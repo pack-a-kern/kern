@@ -3,11 +3,13 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\BindTaxSubjectContext;
+use App\Http\Middleware\ConcealWithoutPermission;
 use App\Http\Middleware\ContentSecurityPolicy;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireBootstrapped;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -59,6 +61,10 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::middleware('web')
                 ->prefix('api')
                 ->group(__DIR__ . '/../routes/api.php');
+            // The one exception: the company register read with an API key, which is stateless by design —
+            // see that file.
+            Route::prefix('api/v1/data')
+                ->group(__DIR__ . '/../routes/companies-api.php');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -96,6 +102,8 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->prependToPriorityList(before: ThrottleRequests::class, prepend: RequireVerifiedEmail::class);
         $middleware->prependToPriorityList(before: ThrottleRequests::class, prepend: BindTaxSubjectContext::class);
+        // Before authentication: a signed-out caller is told no more than a signed-in one without the permission.
+        $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: ConcealWithoutPermission::class);
         // Posted by the browser itself, which holds no CSRF token for it — see that controller.
         $middleware->validateCsrfTokens(except: ['csp-report']);
         $middleware->alias([
@@ -104,6 +112,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // acts is short, and a group that grew would quietly start demanding a code for reads.
             'verify-recent' => RequiresRecentVerification::class,
             'permission' => PermissionMiddleware::class,
+            'conceal-without' => ConcealWithoutPermission::class,
             'role' => RoleMiddleware::class,
         ]);
     })

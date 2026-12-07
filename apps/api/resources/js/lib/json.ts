@@ -42,3 +42,15 @@ export function nullableNum(row: Row, key: string): number | null {
 export function bool(row: Row, key: string): boolean {
     return row[key] === true;
 }
+
+/** A yes, a no, or null where the source did not say — a missing flag is not a no. */
+export function nullableBool(row: Row, key: string): boolean | null {
+    const value = row[key];
+
+    return typeof value === 'boolean' ? value : null;
+}
+
+/** A list of rows; anything else is an empty list. */
+export function rows(value: unknown): Row[] {
+    return Array.isArray(value) ? value.map((entry) => obj(entry)) : [];
+}

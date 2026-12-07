@@ -1,6 +1,6 @@
-# ADR 0033 — Companies get a workspace, a public site and clients of their own, inside this application
+# ADR 0033 — Companies get a workspace, a public site and accounts of their own, inside this application
 
-**Status:** proposed
+**Status:** accepted — steps 1 and 2 built (2026-12-06, handoff 058); steps 3 and 4 open
 **Date:** 2026-12-06
 **Concerns:** `kern/companies` (ADR 0032); the application shell (`apps/api`, `AppShell.tsx`); `kern/platform`
 (permissions); `kern/tax-romania` (the Tasks screen); the server commands (`docker/install/Makefile`,
@@ -31,8 +31,8 @@ What is wanted:
    in the admin, not a page among TaxOS's.
 2. **The public site served by this application**, reading the database directly, readable by search engines,
    on a domain of its own.
-3. **Clients of the company data** — API consumers now, perhaps accounts on the public site later — with
-   per-client limits, and **no contact with TaxOS's users**, tenants or taxpayers.
+3. **Accounts of the company data** — visitors who sign in, and programs with an API key — with
+   per-account limits, and **no contact with TaxOS's users**, tenants or taxpayers.
 4. The module **switched on, off, or removed entirely** by the operator, with one command each — the way the
    installation's own domain and its optional parts (`make logos`) are set today.
 
@@ -46,7 +46,7 @@ The sidebar gets a **workspace switcher**: *TaxOS* and *Companies*, each its own
 - **Companies** has no taxpayer selector — nothing in it belongs to one. Its menu: *Overview* (today's status
   page: the reference data card, each source, evidence downloads), *Imports* (the Tasks screen, the companies
   tasks only), *Companies* (search, a company's page), *Procurement* (contracts, direct acquisitions, CPV),
-  and later *API access* (clients, plans, tokens, usage).
+  and later *API access* (plans, limits, accounts, keys, usage).
 - The switcher shows only to someone who can see both. Someone who can see only Companies lands in it and
   never sees TaxOS's menu. With the module off, nobody sees Companies.
 
@@ -59,10 +59,12 @@ Both workspaces share one login, one session, one Horizon, one task engine and o
 | Switch the module on, off, or remove it; set its domain | the server's operator, with `make` (§3) — not a permission |
 | See the Companies workspace | `companies.view` (**new**) |
 | Run a companies import | `operations.run` (exists) |
-| Manage clients, plans and tokens | `companies.manage` (**new**) |
+| Manage plans, limits, accounts and keys | `companies.manage` (**new**) |
 
 The admin "Companies" page moves from `operations.run` to `companies.view`: seeing the record is not running
-an import.
+an import. Both new permissions are declared by `kern/companies` itself, added to the catalogue only while the
+module is on, and granted to **`SUPER_ADMIN` alone** (through its `*`): no other role sees anything of the
+companies, the switcher included.
 
 ### 3. The operator switches the module with three commands
 
@@ -89,7 +91,7 @@ never in the Settings screen, so `kern/platform`'s settings know nothing of comp
   the task — every other import refuses to run until it has (ADR 0032, `ReferenceData`).
 
 **`make companies-purge`** is the one irreversible command, so it states what it will delete (the tables with
-their row counts, the evidence files, the clients and their tokens) and continues only when `delete companies`
+their row counts, the evidence files, the accounts and their keys) and continues only when `delete companies`
 is typed. It refuses while a companies import is running. Then, in order:
 
 1. it switches the module off, as `companies-off` does, so nothing new is written while it cleans;
@@ -97,7 +99,7 @@ is typed. It refuses while a companies import is running. Then, in order:
    migration path): each migration's `down()` drops its tables and Laravel removes its rows from `migrations`,
    so a later `make companies` starts from nothing;
 3. it deletes the evidence: every object under the companies storage prefix, and the local download folder;
-4. it deletes what the module left outside its own tables: its clients' Sanctum tokens, the `companies.view` and
+4. it deletes what the module left outside its own tables: its accounts' and services' API keys, the `companies.view` and
    `companies.manage` grants, and the `companies.*` task-run history;
 5. it reports what it removed.
 
@@ -142,27 +144,48 @@ templates give finished HTML natively, with no extra process, and make full-page
   JSON API answers from — one query layer, two renderings.
 - When the last page is live, the Next.js site and the `/v1/public/companies` API it called are removed.
 
-### 6. Clients of their own, with Sanctum and plans
+### 6. Accounts of their own: signed in by an emailed link, limited by plans
 
 TaxOS's `User` is the only account model (BLUEPRINT §5.1). The companies package adds a second, **deliberately
 and only for its own data**:
 
-| | TaxOS users | Companies clients |
+| | TaxOS users | Companies accounts |
 |---|---|---|
-| Table | `users` | `companies_clients` (in the package) |
-| Guard | `web` — session, MFA | `companies` — Sanctum tokens; a session login on the public domain later, if wanted |
+| Table | `users` | `companies_accounts` (in the package) |
+| Sign-in | `web` guard — password, MFA | `companies` guard — **no password**: a one-time link sent by email |
+| Holds | name, roles, tenants, … | **the email address only** |
 | Reaches | tenants, taxpayers, the wallet, … | company and procurement data only |
-| Managed by | administrators | holders of `companies.manage`, in *API access* |
 
-- **Plans** (`companies_plans`: requests per minute, per day, whether exports are allowed) are assigned to
-  clients. A named rate limiter reads the client's plan; over the limit the answer is `429` with
-  `Retry-After`. Usage is counted per client per day, so the screen shows who uses what; billing can be built
-  on it later.
-- **Tokens** are Sanctum's: shown once, stored hashed, revocable; deactivating a client stops every token it
-  has. `Authorization: Bearer …` on the public domain's `/api/v1/...`.
-- Anonymous visitors to the public site keep the per-IP limits.
-- A client can never sign in to TaxOS, and a TaxOS user is never a client: different tables, different
-  guards, no shared session.
+A visitor is limited; signing in lifts the limit; a signed-in account may create its own API keys:
+
+| Who | Company pages | API |
+|---|---|---|
+| Anonymous | a number of distinct companies a day, counted per IP address | none |
+| Signed in | as its plan allows — the first plan, *Registered*, is unlimited | keys it creates itself, limited by its plan |
+| A service (SICAP.ai, until the public site replaces it) | — | a **service key**, created by `SUPER_ADMIN` in the admin |
+
+- **Signing in.** The visitor gives an email address; a link valid for minutes and for one use is mailed to it;
+  following it signs in, creating the account on first use. The link's token is stored only as a hash. The
+  answer to the request never says whether the address has an account, and requests are limited per address and
+  per IP. There is no password to steal, reset or reuse.
+- **Plans** (`companies_plans`) are named sets of limits — company pages a day, API requests a minute and a day,
+  whether exports are allowed — each with a price for display. One plan is the default for new accounts. Paid
+  plans are plans like any other; an account's plan is changed in the admin. Charging for them is not part of
+  this decision.
+- **Every limit is edited in the admin**: the anonymous allowance, and each plan's. None is in `.env`. Over a
+  limit the answer is `429` with `Retry-After`; on a page, a prompt to sign in.
+- **API keys** are Sanctum's: shown once, stored hashed, revocable, `Authorization: Bearer …`. Accounts create
+  and revoke their own. The admin lists every key with its owner and last use and can revoke any, but never
+  creates one for an account. Service keys are the exception, made in the admin for this installation's own
+  programs, and listed apart.
+- **Usage** is counted per account per day, so the admin shows who uses what.
+- **Deleting an account** is the account holder's own action: its keys are revoked and its row and usage
+  removed. Nothing else is held to remove.
+- **Every change is audited**: plans, limits, an account's plan or block, every key created or revoked. The
+  package emits events; the application writes them to the audit chain, so `kern/companies` never imports
+  `kern/audit`.
+- An account can never sign in to TaxOS, and a TaxOS user is never an account: different tables, different
+  guards, no shared session. The emailed link signs in on the public domain only.
 
 ## Consequences
 
@@ -174,7 +197,8 @@ and only for its own data**:
   and middleware, per-IP limits and domain-bound cookies keep them apart; it remains a larger target than a
   separate application would be. The heavy imports keep sharing the database and the workers, as today.
 - Two UI technologies live in one repository: Inertia React for the admin, Blade/Livewire for the public site.
-- BLUEPRINT §5.1 gains a documented exception: a second authenticatable model, confined to `kern/companies`.
+- BLUEPRINT §5.1 gains a documented exception: a second authenticatable model, confined to `kern/companies`,
+  holding an email address and nothing else.
 - Neither the module's state nor its domain is editable from the UI; both are the operator's, at the server,
   and shown read-only.
 - Removing the module is complete and deliberate: `make companies-purge` leaves no table, migration row,
@@ -184,28 +208,64 @@ and only for its own data**:
 
 | Where | What changes | Step |
 |---|---|---|
-| `packages/platform` | the two permissions, `companies.view` and `companies.manage`, in `config/access.php` — nothing else | 1 |
-| `apps/api` | the workspace switcher and the Companies menu (`AppShell.tsx`, i18n); `/admin/companies` behind `companies.view`; later, `/v1/public/companies` and its rate-limit configuration removed | 1, 3 |
+| `packages/platform` | a way for a package to add its permissions to the catalogue; the companies ones stay in `kern/companies` | 1 |
+| `apps/api` | the workspace switcher and the Companies menu (`AppShell.tsx`, i18n); the Companies workspace behind `companies.view` (`/admin/companies` removed); later, `/v1/public/companies` and its rate-limit configuration removed | 1, 3 |
+| `apps/api` (audit) | listeners writing the package's events to the audit chain | 2 |
 | `packages/tax-romania` | the companies tasks hidden and unscheduled while the module is off; the Tasks screen filtered to them for *Imports* | 1 |
-| `packages/companies` | `companies.enabled` and `public_domain` in its config; migrations loaded only when enabled; the public route group, layout and pages; clients, plans, usage, the `companies` guard, Sanctum tokens, plan-based limits; the purge's application half (an artisan command `make` calls) | 1–4 |
+| `packages/companies` | `companies.enabled` and `public_domain` in its config; migrations loaded only when enabled; the public route group, layout and pages; accounts, the emailed sign-in, plans and limits, usage, the `companies` guard, API and service keys, the admin's API screens; its own permissions; the purge's application half (an artisan command `make` calls) | 1–4 |
 | `docker/install/Makefile`, `scripts/` | `make companies`, `companies-off`, `companies-purge`; the domain and certificate questions shared with the installer | 1 |
 | `docker/caddy` | nothing — `KERN_EDGE_SITE` already takes a list; a per-domain `tls` block only in the mixed Cloudflare case | 2 |
 | SICAP.ai (outside the repository) | retired | 3 |
 
-Not touched: `audit`, `documents`, `investments`, `legislation`, `notifications`.
+Not touched: `documents`, `investments`, `legislation`, `notifications`. (`audit` gained one contract, see *As built*.)
 
-The public site and the clients live in `kern/companies`, not in the application, so a standalone install of
+The public site and the accounts live in `kern/companies`, not in the application, so a standalone install of
 the package (ADR 0032) has them too. The package gains `laravel/sanctum`, and `livewire/livewire` if §5 settles
-on it.
+on it. The emailed sign-in needs no package: a signed, single-use token and the mailer the application has.
 
 ## Build order
 
-1. The three `make` commands and the package's half of them; the two permissions; the workspace switcher and the
+1. The three `make` commands and the package's half of them; the permissions; the workspace switcher and the
    Companies menu around the existing status page; the companies tasks hidden while the module is off.
-2. The public route group on `COMPANIES_PUBLIC_DOMAIN`, its layout and limits, with one page (a company's)
-   end to end — after choosing Livewire or plain Blade.
-3. The remaining pages; then the Next.js site and `/v1/public/companies` are removed.
-4. Clients, plans, Sanctum tokens, limits and usage, and the *API access* page.
+2. Accounts, plans and limits edited in the admin, API and service keys with usage, the audit events; SICAP.ai
+   moved onto a service key and the anonymous `/v1/public/companies` API removed.
+3. The public route group on `COMPANIES_PUBLIC_DOMAIN`, its layout, the emailed sign-in, *My account* (keys,
+   usage, delete) and the anonymous allowance, with one page (a company's) end to end — after choosing Livewire
+   or plain Blade.
+4. The remaining pages; then the Next.js site and its service key are removed.
+
+## As built (steps 1 and 2)
+
+What was built, and where it departs from the text above:
+
+- **`make companies` asks no domain yet.** The domain and certificate questions (§4) arrive with the public site
+  (step 3); until then the command switches, migrates, restarts and syncs the permissions. The three commands
+  are `scripts/companies.sh`; each refuses while any task is running (`kern:operations:running`).
+- **No special "service key".** A program is a *service account* an administrator names in Companies → API
+  access, puts on a plan and gives keys to; SICAP.ai is one such account, nothing in the code names it. The
+  admin never makes a key for a *person* account (step 3).
+- **The key API is `/api/v1/data/companies`**, mounted outside the web group (`routes/companies-api.php`):
+  no session, no cookie, no CSRF exception. The anonymous `/v1/public/companies`, its limiter, its settings and
+  `ConfiguredRateLimit::perIp()` are removed; the CSRF exception was removed before step 1.
+- **Keys do not expire**; they work until revoked, or until the account is blocked or deleted. A request over a
+  plan's limit is answered 429 and not counted. The day limit is the calendar day the usage columns count.
+  Invalid keys are limited per address (`COMPANIES_API_FAILED_KEYS_PER_MINUTE`).
+- **The Jobs screen** keeps a companies task's queued job for everyone with `operations.view` (taking it out
+  would break Horizon's paging) but blanks its error line for anyone who may not see the module.
+- **Every change to API access asks for the password or code again** (`verify-recent`) and is audited through
+  `ApiAccessChanged` → `App\Companies\RecordApiAccessChange`, inside the change's transaction.
+- **SUPER_ADMIN alone sees the module**, everywhere: the routes (`companies.view`, `companies.manage`), which
+  answer **404** to anyone else, signed in or not (`conceal-without:`), as they do with the module off — a 403
+  would confirm it is installed; the
+  Tasks screen, the task runs and the running-task indicator (`TaskModules`); the permission matrix (a group
+  whose `<group>.view` the reader lacks is left out); the permissions shared with the interface (intersected
+  with what the catalogue declares, so a switched-off module's grants draw nothing); and the audit trail —
+  `kern/audit` gained `RestrictedAuditLines`, which the application binds to `HideCompaniesAuditLines`.
+- **The purge** drops the accounts, plans, keys and usage with the rest of the module's tables (they are its
+  own, through its migrations); the application listener removes the two permissions and the companies task
+  history. The audit chain keeps its lines.
+- **Not yet**: the anonymous allowance and its admin setting, person accounts, the emailed sign-in and
+  *My account* — all with the public site (step 3).
 
 ## Open
 

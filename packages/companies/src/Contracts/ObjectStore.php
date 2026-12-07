@@ -27,4 +27,10 @@ interface ObjectStore
      * @return resource|null
      */
     public function readStream(string $key);
+
+    /**
+     * Delete everything this store holds — every key under its prefix, and nothing outside it. Returns how many
+     * objects were deleted. Only the module's purge calls it.
+     */
+    public function deleteAll(): int;
 }

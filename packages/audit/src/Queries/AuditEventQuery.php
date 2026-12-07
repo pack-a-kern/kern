@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Kern\Audit\Queries;
 
+use Illuminate\Contracts\Auth\Access\Authorizable;
 use Illuminate\Contracts\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
+use Kern\Audit\Contracts\RestrictedAuditLines;
 
 /**
  * Reads the audit trail for the admin screen.
@@ -30,30 +32,35 @@ use Illuminate\Support\Facades\DB;
  * while they read it, and events arriving meanwhile simply are not in it. The client sends the
  * anchor back with each page and drops it when a filter changes.
  *
- * What one reader sees at all is an {@see AuditReach}: every query below starts from it.
+ * What one reader sees at all is an {@see AuditReach}, less the {@see RestrictedAuditLines} the installation
+ * keeps from them: every query below starts from both.
  *
  * Ordered by `occurred_at`, not by `sequence`: `sequence` is per chain (`chain_key`), so ordering
  * across chains by it interleaves unrelated counters. `id` breaks ties, so the order is total.
  */
 final readonly class AuditEventQuery
 {
+    public function __construct(private RestrictedAuditLines $restricted)
+    {
+    }
+
     /**
      * @param  array{q?: string|null, event_type?: string|null, subject_id?: string|null, since?: string|null, anchor?: string|null}  $filters
      * @return array{events: list<array<string, mixed>>, total: int, page: int, per_page: int, anchor: string|null}
      */
-    public function page(AuditReach $reach, array $filters, int $perPage, int $page): array
+    public function page(AuditReach $reach, ?Authorizable $reader, array $filters, int $perPage, int $page): array
     {
         // Fixed before anything is counted or read, so the total and every page describe the same
         // set of rows — see the class docblock.
-        $anchor = ($filters['anchor'] ?? null) ?? $this->newestOccurredAt($reach, $filters);
+        $anchor = ($filters['anchor'] ?? null) ?? $this->newestOccurredAt($reach, $reader, $filters);
         $filters['anchor'] = $anchor;
 
-        $total = $this->filtered($reach, $filters)->count();
+        $total = $this->filtered($reach, $reader, $filters)->count();
         $pages = max(1, (int) ceil($total / $perPage));
         $page = min(max($page, 1), $pages);
 
         /** @var list<array<string, mixed>> $rows */
-        $rows = $this->filtered($reach, $filters)
+        $rows = $this->filtered($reach, $reader, $filters)
             ->orderByDesc('a.occurred_at')
             ->orderByDesc('a.id')
             ->forPage($page, $perPage)
@@ -78,9 +85,9 @@ final readonly class AuditEventQuery
      *
      * @param  array{q?: string|null, event_type?: string|null, subject_id?: string|null, since?: string|null, anchor?: string|null}  $filters
      */
-    private function newestOccurredAt(AuditReach $reach, array $filters): ?string
+    private function newestOccurredAt(AuditReach $reach, ?Authorizable $reader, array $filters): ?string
     {
-        $newest = $this->filtered($reach, $filters)->max('a.occurred_at');
+        $newest = $this->filtered($reach, $reader, $filters)->max('a.occurred_at');
 
         return is_scalar($newest) ? (string) $newest : null;
     }
@@ -88,17 +95,17 @@ final readonly class AuditEventQuery
     /**
      * @return array{events_total: int, events_24h: int, actors_24h: int, event_types: list<string>}
      */
-    public function summary(AuditReach $reach): array
+    public function summary(AuditReach $reach, ?Authorizable $reader): array
     {
         $since = now('UTC')->subDay();
 
-        $counts = (array) $this->visible($reach)
+        $counts = (array) $this->visible($reach, $reader)
             ->selectRaw('count(*) as total')
             ->selectRaw('count(*) filter (where occurred_at >= ?) as recent', [$since])
             ->selectRaw('count(distinct actor_id) filter (where occurred_at >= ?) as actors', [$since])
             ->first();
 
-        $types = $this->visible($reach)
+        $types = $this->visible($reach, $reader)
             ->distinct()
             ->orderBy('a.event_type')
             ->pluck('a.event_type')
@@ -118,9 +125,9 @@ final readonly class AuditEventQuery
      *
      * @return list<string>
      */
-    public function chainKeys(AuditReach $reach, int $limit): array
+    public function chainKeys(AuditReach $reach, ?Authorizable $reader, int $limit): array
     {
-        $keys = $this->visible($reach)
+        $keys = $this->visible($reach, $reader)
             ->distinct()
             ->orderBy('a.chain_key')
             ->limit($limit)
@@ -130,8 +137,8 @@ final readonly class AuditEventQuery
         return array_values(array_filter($keys, is_string(...)));
     }
 
-    /** The lines `$reach` lets this reader see, before any filter. */
-    private function visible(AuditReach $reach): QueryBuilder
+    /** The lines `$reach` lets this reader see, less those kept from them, before any filter. */
+    private function visible(AuditReach $reach, ?Authorizable $reader): QueryBuilder
     {
         $query = DB::table('audit_events as a');
 
@@ -139,15 +146,17 @@ final readonly class AuditEventQuery
             $query->whereNull('a.subject_id');
         }
 
+        $this->restricted->restrict($query, $reader);
+
         return $query;
     }
 
     /**
      * @param  array{q?: string|null, event_type?: string|null, subject_id?: string|null, since?: string|null, anchor?: string|null}  $filters
      */
-    private function filtered(AuditReach $reach, array $filters): QueryBuilder
+    private function filtered(AuditReach $reach, ?Authorizable $reader, array $filters): QueryBuilder
     {
-        $query = $this->visible($reach)
+        $query = $this->visible($reach, $reader)
             ->select([
                 'a.id', 'a.chain_key', 'a.sequence', 'a.subject_id', 'a.actor_id',
                 'a.event_type', 'a.resource_type', 'a.resource_id', 'a.occurred_at',

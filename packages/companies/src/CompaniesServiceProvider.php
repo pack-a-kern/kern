@@ -9,8 +9,11 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
+use Kern\Companies\Access\Models\Account;
+use Kern\Companies\Access\Models\ApiKey;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\CompaniesConfig;
 use Kern\Companies\Config\DataGovConfig;
@@ -27,6 +30,7 @@ use Kern\Companies\Console\ImportFinancialsCommand;
 use Kern\Companies\Console\ImportOnrcCommand;
 use Kern\Companies\Console\ImportProcurementReportsCommand;
 use Kern\Companies\Console\ImportReferencesCommand;
+use Kern\Companies\Console\PurgeCommand;
 use Kern\Companies\Console\RefreshTaxStatusCommand;
 use Kern\Companies\Console\RefreshTaxStatusesCommand;
 use Kern\Companies\Console\RunCommand;
@@ -63,6 +67,7 @@ use Kern\Companies\Sources\Seap\SeapContractAssembly;
 use Kern\Companies\Sources\Seap\SeapReportLoader;
 use Kern\Companies\Sources\Siruta\ImportSiruta;
 use Kern\Companies\Storage\DiskObjectStore;
+use Laravel\Sanctum\Sanctum;
 
 /**
  * The public record of a Romanian company (ADR 0032): its configuration, its tables, and — as the package
@@ -76,9 +81,24 @@ use Kern\Companies\Storage\DiskObjectStore;
  */
 final class CompaniesServiceProvider extends ServiceProvider
 {
+    /** Loaded only while the module is on; the purge reads them from here to drop the tables they made. */
+    public const string MIGRATIONS = __DIR__ . '/../database/migrations';
+
+    /** How an API key names the account that owns it, in `companies_api_keys.tokenable_type`. */
+    public const string ACCOUNT_MORPH = 'companies_account';
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/companies.php', 'companies');
+
+        // Sanctum is here for the API keys only, which this module checks itself (AuthenticateApiKey). Its SPA
+        // cookie route is for a different way of signing in that nothing here uses: it is not registered.
+        $this->app->make(ConfigRepository::class)->set('sanctum.routes', false);
+
+        $this->app->singleton(
+            CompaniesModule::class,
+            static fn (Application $app): CompaniesModule => CompaniesModule::read($app->make(ConfigRepository::class)),
+        );
 
         // Read and validated once, at first use; a value missing or out of range fails then, by name.
         $this->app->singleton(
@@ -100,7 +120,7 @@ final class CompaniesServiceProvider extends ServiceProvider
             return new BulkFetch(
                 $app->make(HttpFetcher::class),
                 $app->make(ObjectStore::class),
-                str_starts_with($storage->downloadDir, DIRECTORY_SEPARATOR) ? $storage->downloadDir : $app->storagePath($storage->downloadDir),
+                $storage->downloadPath($app->storagePath()),
                 $storage->downloadOrphanHours * 3600,
             );
         });
@@ -224,7 +244,21 @@ final class CompaniesServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
+        if ($this->app->runningInConsole()) {
+            // The purge is the one command the module keeps while off: it is how a switched-off module is removed.
+            $this->commands([PurgeCommand::class]);
+        }
+
+        if (! $this->app->make(CompaniesModule::class)->enabled) {
+            return;
+        }
+
+        $this->loadMigrationsFrom(self::MIGRATIONS);
+        $this->declarePermissions();
+
+        // API keys live in the module's own table, and name their owner by a stable alias, not a class name.
+        Sanctum::usePersonalAccessTokenModel(ApiKey::class);
+        Relation::morphMap([self::ACCOUNT_MORPH => Account::class]);
 
         if ($this->app->runningInConsole()) {
             $this->commands([
@@ -242,6 +276,22 @@ final class CompaniesServiceProvider extends ServiceProvider
         }
 
         $this->registerSchedule();
+    }
+
+    /**
+     * The module's permissions join the installation's catalogue (`access.permissions`, read by
+     * `kern:access:sync`) as a group of their own, only while the module is on. No role names them: SUPER_ADMIN
+     * holds them through its `*`, and no other role is meant to see the companies at all.
+     */
+    private function declarePermissions(): void
+    {
+        $config = $this->app->make(ConfigRepository::class);
+
+        if (! is_array($config->get('access.permissions'))) {
+            return;
+        }
+
+        $config->set('access.permissions.companies', [CompaniesModule::PERMISSION_VIEW, CompaniesModule::PERMISSION_MANAGE]);
     }
 
     /**

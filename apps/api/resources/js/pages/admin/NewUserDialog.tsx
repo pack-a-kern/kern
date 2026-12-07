@@ -1,10 +1,10 @@
 import { useState, type JSX } from 'react';
-import { AtSignIcon, Check, CopyIcon, Plus, X } from 'lucide-react';
+import { AtSignIcon, Check, KeyRound, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { createUser } from '../../api/adminApi';
 import ErrorText from '../../components/ErrorText';
-import { Field, PanelButton, PanelDialog, PanelInput, PanelSelect } from '../../components/panel';
+import { CopyField, Field, PanelButton, PanelDialog, PanelInput, PanelSelect } from '../../components/panel';
 import { useTranslation } from '../../i18n';
 import { useFormErrors } from '../../hooks/useFormErrors';
 import { describeApiFailure } from '../../lib/apiErrors';
@@ -67,20 +67,6 @@ export default function NewUserDialog(props: {
             setProblem(describeApiFailure(cause, t));
         } finally {
             setSaving(false);
-        }
-    };
-
-    const copy = async (): Promise<void> => {
-        if (created === null) {
-            return;
-        }
-
-        try {
-            await navigator.clipboard.writeText(created.password);
-            toast.success(t((d) => d.pages.adminUsers.passwordCopied));
-        } catch {
-            // A browser that refuses clipboard access is not an error worth a red toast — the
-            // password is on screen and can be selected by hand.
         }
     };
 
@@ -162,22 +148,12 @@ export default function NewUserDialog(props: {
                         label={t((d) => d.pages.adminUsers.newPassword)}
                         hint={t((d) => d.pages.adminUsers.newPasswordHint)}
                     >
-                        <PanelInput
-                            className="mono-strong"
+                        <CopyField
                             value={created.password}
-                            readOnly
-                            onChange={() => undefined}
-                            actionEnd={
-                                <PanelButton
-                                    inline
-                                    onClick={() => {
-                                        void copy();
-                                    }}
-                                >
-                                    <CopyIcon className="size-3.5" aria-hidden="true" />
-                                    {t((d) => d.pages.adminUsers.copy)}
-                                </PanelButton>
-                            }
+                            icon={<KeyRound className="size-3.5" />}
+                            copyLabel={t((d) => d.common.copy)}
+                            copiedLabel={t((d) => d.common.copied)}
+                            onCopied={() => toast.success(t((d) => d.pages.adminUsers.passwordCopied))}
                         />
                     </Field>
                 </div>

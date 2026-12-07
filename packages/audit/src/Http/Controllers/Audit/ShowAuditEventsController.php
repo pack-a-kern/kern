@@ -39,6 +39,7 @@ final class ShowAuditEventsController
 
         return response()->json([...$query->page(
             $reach,
+            $request->user(),
             [
                 'q' => $validated['q'] ?? null,
                 'event_type' => $validated['event_type'] ?? null,

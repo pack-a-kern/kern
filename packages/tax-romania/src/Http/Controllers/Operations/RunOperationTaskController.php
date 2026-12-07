@@ -15,6 +15,7 @@ use Kern\TaxRomania\Operations\Enums\OperationTask;
 use Kern\TaxRomania\Operations\Enums\TaskRunTrigger;
 use Kern\TaxRomania\Operations\Jobs\RunOperationTask;
 use Kern\TaxRomania\Operations\Services\OperationRunLock;
+use Kern\TaxRomania\Operations\Services\TaskModules;
 
 /**
  * `POST /api/v1/operations/tasks/{task}/run` — start one background operation now.
@@ -41,10 +42,12 @@ final class RunOperationTaskController
         OperationRunLock $lock,
         AuditChainService $audit,
         ConfigRepository $config,
+        TaskModules $modules,
     ): JsonResponse {
         $operation = OperationTask::tryFrom($task);
 
-        abort_if($operation === null, 404);
+        // A task the caller may not see answers as one that does not exist — not a 403 that confirms it does.
+        abort_if($operation === null || ! $modules->canSee($operation, $request->user()), 404);
 
         $arguments = $this->validateArguments($request, $operation);
 

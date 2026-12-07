@@ -36,6 +36,7 @@ final class ShowQueueJobsController
             isset($validated['status']) ? (string) $validated['status'] : ReadQueueJobs::ALL,
             $sizes->of($validated['per_page'] ?? null),
             isset($validated['page']) ? (int) $validated['page'] : 1,
+            $request->user(),
         );
 
         $snapshot = $queue();

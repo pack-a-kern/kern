@@ -37,6 +37,7 @@ abstract class TestCase extends Testbench
 
         // The package's configuration, as .env.example sets it — the suite runs on this, never on the
         // stack's environment. A test of a missing or wrong value changes a single key of it.
+        $app['config']->set('companies.enabled', true);
         $app['config']->set('companies.http.user_agent', 'TaxOS-Companies-Test/1.0');
         $app['config']->set('companies.http.timeout_seconds', 30);
         $app['config']->set('companies.http.download_timeout_seconds', 1500);
@@ -58,6 +59,7 @@ abstract class TestCase extends Testbench
         $app['config']->set('companies.search.max_results', 50);
         $app['config']->set('companies.search.min_term_length', 3);
         $app['config']->set('companies.status.recent_runs', 5);
+        $app['config']->set('companies.api.failed_keys_per_minute', 30);
         $app['config']->set('companies.search.profile_contracts', 20);
         $app['config']->set('companies.schedule.enabled', true);
         $app['config']->set('companies.schedule.time', '05:30');
@@ -98,12 +100,13 @@ abstract class TestCase extends Testbench
 
     /**
      * The endpoints mounted as an installation would: under a prefix of its choosing, the status behind its
-     * own operator check (here {@see OperatorGate}), the lookups open.
+     * own operator check (here {@see OperatorGate}), the lookups open — and again behind an API key.
      */
     protected function defineRoutes($router): void
     {
         $router->prefix('api/companies')->group(static fn () => CompaniesRoutes::summary());
         $router->prefix('api/companies')->group(static fn () => CompaniesRoutes::lookups());
         $router->prefix('api/companies')->middleware('companies-test-operator')->group(static fn () => CompaniesRoutes::status());
+        $router->prefix('api/keyed/companies')->middleware(CompaniesRoutes::API_KEY_MIDDLEWARE)->group(static fn () => CompaniesRoutes::lookups());
     }
 }

@@ -42,7 +42,7 @@ COPY docker/php/scheduler-healthcheck.php docker/php/
 COPY docker/caddy/certs/.gitkeep docker/caddy/certs/
 
 # The installer, the updater and the signature check; the server's Makefile is docker/install/Makefile.
-COPY scripts/install.sh scripts/update.sh scripts/verify-images.sh scripts/host-addresses.sh scripts/
+COPY scripts/install.sh scripts/update.sh scripts/companies.sh scripts/env-file.sh scripts/verify-images.sh scripts/host-addresses.sh scripts/
 COPY docker/install/Makefile ./
 
 # The environment file's template: the application's, then each package's.

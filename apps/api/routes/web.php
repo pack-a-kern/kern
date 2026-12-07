@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\RecordCspViolationController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+use Kern\Companies\CompaniesModule;
 use Kern\Legislation\Http\Requests\ImportPortalActsRequest;
 use Kern\Platform\Identity\Services\RegistrationPolicy;
 
@@ -168,7 +169,25 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/audit', fn () => Inertia::render('audit'))->name('audit');
     Route::get('/admin/jobs', fn () => Inertia::render('admin/jobs'))->name('admin.jobs');
     Route::get('/admin/tasks', fn () => Inertia::render('admin/tasks'))->name('admin.tasks');
-    // Super administrators only: `operations.run` is the one operations permission ADMIN does not hold.
-    Route::get('/admin/companies', fn () => Inertia::render('admin/companies'))
-        ->middleware('permission:operations.run')->name('admin.companies');
+    /*
+     * The companies workspace (ADR 0033) — a menu of its own, with no taxpayer in it. Only while the module is
+     * on, and only for `companies.view`: to anyone else these addresses do not exist. A CUI is digits, so
+     * `/companies/{cui}` cannot be taken for the named pages beside it.
+     */
+    if (app(CompaniesModule::class)->enabled) {
+        Route::prefix('companies')->middleware('conceal-without:' . CompaniesModule::PERMISSION_VIEW)->group(function (): void {
+            Route::get('/', fn () => Inertia::render('companies/overview'))->name('companies.overview');
+            Route::get('imports', fn () => Inertia::render('companies/imports'))->name('companies.imports');
+            Route::get('search', fn () => Inertia::render('companies/search'))->name('companies.search');
+            Route::get('procurement', fn () => Inertia::render('companies/procurement'))->name('companies.procurement');
+            Route::middleware('conceal-without:' . CompaniesModule::PERMISSION_MANAGE)->group(function (): void {
+                Route::get('access', fn () => Inertia::render('companies/access'))->name('companies.access');
+                Route::get('access/reference', fn () => Inertia::render('companies/reference'))->name('companies.reference');
+                Route::get('access/{account}', fn (string $account) => Inertia::render('companies/account', ['accountId' => $account]))
+                    ->whereUuid('account')->name('companies.account');
+            });
+            Route::get('{cui}', fn (string $cui) => Inertia::render('companies/company', ['cui' => $cui]))
+                ->where('cui', '[0-9]{1,10}')->name('companies.company');
+        });
+    }
 });

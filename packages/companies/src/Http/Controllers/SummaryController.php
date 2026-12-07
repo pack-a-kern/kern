@@ -9,7 +9,8 @@ use Kern\Companies\Queries\SourceStatus;
 
 /**
  * How much the record holds — companies, contracts, direct acquisitions, payers… — as a site's front page
- * shows it. The sizes alone: the runs, their messages and evidence keys stay with {@see StatusController}.
+ * shows it. The sizes alone: the runs, their messages and evidence keys stay with the operator's status
+ * ({@see StatusController}).
  */
 final readonly class SummaryController
 {
@@ -17,6 +18,7 @@ final readonly class SummaryController
     {
     }
 
+    /** The size of each part of the record: how many companies, contracts, direct acquisitions, payers. */
     public function __invoke(): JsonResponse
     {
         return new JsonResponse($this->status->sizes());

@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Kern\Platform\Routing\PageSizes;
 use Kern\TaxRomania\Operations\Enums\OperationTask;
 use Kern\TaxRomania\Operations\Models\TaskRun;
+use Kern\TaxRomania\Operations\Services\TaskModules;
 
 /**
  * `GET /api/v1/operations/tasks/{task}/runs` — one task's history.
@@ -23,10 +24,11 @@ use Kern\TaxRomania\Operations\Models\TaskRun;
  */
 final class ShowTaskRunsController
 {
-    public function __invoke(Request $request, string $task, PageSizes $sizes): JsonResponse
+    public function __invoke(Request $request, string $task, PageSizes $sizes, TaskModules $modules): JsonResponse
     {
         $resolved = OperationTask::tryFrom($task);
-        abort_if($resolved === null, 404);
+        // A task the caller may not see answers as one that does not exist — not a 403 that confirms it does.
+        abort_if($resolved === null || ! $modules->canSee($resolved, $request->user()), 404);
 
         $validated = $request->validate([
             'page' => ['nullable', 'integer', 'min:1'],

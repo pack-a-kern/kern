@@ -25,6 +25,7 @@ final readonly class CompaniesConfig
         public PortalConfig $portal,
         public SearchConfig $search,
         public StatusConfig $status,
+        public ApiConfig $api,
         public ScheduleConfig $schedule,
         public DataGovConfig $dataGov,
         public BulkSourceConfig $onrc,
@@ -52,8 +53,8 @@ final readonly class CompaniesConfig
             ),
             new StorageConfig(
                 disk: self::string($config, 'companies.storage.disk', 'COMPANIES_STORAGE_DISK'),
-                prefix: self::string($config, 'companies.storage.prefix', 'COMPANIES_STORAGE_PREFIX'),
-                downloadDir: self::string($config, 'companies.storage.download_dir', 'COMPANIES_STORAGE_DOWNLOAD_DIR'),
+                prefix: self::dedicatedPath($config, 'companies.storage.prefix', 'COMPANIES_STORAGE_PREFIX', absolute: false),
+                downloadDir: self::dedicatedPath($config, 'companies.storage.download_dir', 'COMPANIES_STORAGE_DOWNLOAD_DIR', absolute: true),
                 downloadOrphanHours: self::intInRange($config, 'companies.storage.download_orphan_hours', 'COMPANIES_STORAGE_DOWNLOAD_ORPHAN_HOURS', 1, 720),
             ),
             new AnafConfig(
@@ -75,6 +76,9 @@ final readonly class CompaniesConfig
             ),
             new StatusConfig(
                 recentRuns: self::intInRange($config, 'companies.status.recent_runs', 'COMPANIES_STATUS_RECENT_RUNS', 1, 50),
+            ),
+            new ApiConfig(
+                failedKeysPerMinute: self::intInRange($config, 'companies.api.failed_keys_per_minute', 'COMPANIES_API_FAILED_KEYS_PER_MINUTE', 1, 10000),
             ),
             new ScheduleConfig(
                 enabled: self::bool($config, 'companies.schedule.enabled', 'COMPANIES_SCHEDULE_ENABLED'),
@@ -156,6 +160,30 @@ final readonly class CompaniesConfig
 
         if (! is_string($value) || trim($value) === '') {
             throw new InvalidArgumentException("{$var} must be a non-empty string.");
+        }
+
+        return $value;
+    }
+
+    /**
+     * A place that is the module's own, since `companies:purge` deletes all of it: no `.` or `..` step, not the
+     * root, and — when absolute, where allowed — at least two folders deep, so never `/tmp` or `/var` itself.
+     * A relative one sits under the storage directory (or disk) and needs only a name of its own.
+     */
+    private static function dedicatedPath(ConfigRepository $config, string $key, string $var, bool $absolute): string
+    {
+        $value = self::string($config, $key, $var);
+        $isAbsolute = str_starts_with($value, '/');
+        $steps = array_values(array_filter(explode('/', trim($value, '/')), static fn (string $step): bool => $step !== ''));
+
+        if ($steps === []
+            || array_intersect($steps, ['.', '..']) !== []
+            || ($isAbsolute && (! $absolute || count($steps) < 2))) {
+            throw new InvalidArgumentException(
+                "{$var} must name a folder of the module's own"
+                . ($absolute ? ' (relative, or absolute and at least two folders deep)' : ' (relative)')
+                . ', without "." or "..": companies:purge deletes everything in it.',
+            );
         }
 
         return $value;

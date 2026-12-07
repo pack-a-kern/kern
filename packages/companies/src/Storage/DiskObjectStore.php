@@ -48,6 +48,23 @@ final readonly class DiskObjectStore implements ObjectStore
         return $disk->exists($path) ? $disk->readStream($path) : null;
     }
 
+    public function deleteAll(): int
+    {
+        $root = trim($this->prefix, '/');
+
+        // The disk is the installation's own object storage, shared with everything else it keeps: without a
+        // prefix, "everything this store holds" would be the whole disk.
+        if ($root === '') {
+            throw new RuntimeException('The evidence store has no prefix, so deleting its objects would empty the whole disk.');
+        }
+
+        $disk = $this->filesystem->disk($this->disk);
+        $count = count($disk->allFiles($root));
+        $disk->deleteDirectory($root);
+
+        return $count;
+    }
+
     private function at(string $key): string
     {
         return trim($this->prefix, '/') . '/' . ltrim($key, '/');

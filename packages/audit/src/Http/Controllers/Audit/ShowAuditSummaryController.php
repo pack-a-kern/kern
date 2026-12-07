@@ -27,7 +27,7 @@ final class ShowAuditSummaryController
     public function __invoke(Request $request, AuditEventQuery $query, ChainVerifier $verifier): JsonResponse
     {
         $reach = AuditReach::for($request->user());
-        $chainKeys = $query->chainKeys($reach, self::MAX_CHAINS_VERIFIED);
+        $chainKeys = $query->chainKeys($reach, $request->user(), self::MAX_CHAINS_VERIFIED);
 
         $verified = 0;
         $broken = null;
@@ -48,7 +48,7 @@ final class ShowAuditSummaryController
         }
 
         return response()->json([
-            ...$query->summary($reach),
+            ...$query->summary($reach, $request->user()),
             'reach' => $reach->value,
             'integrity' => [
                 'ok' => $broken === null,

@@ -10,6 +10,7 @@ use Kern\Audit\DataTransferObjects\AuditEventInput;
 use Kern\Audit\Services\AuditChainService;
 use Kern\TaxRomania\Operations\Enums\OperationTask;
 use Kern\TaxRomania\Operations\Services\ScheduledTaskRegistry;
+use Kern\TaxRomania\Operations\Services\TaskModules;
 
 /**
  * `PUT /api/v1/operations/tasks/{task}` — pause or resume a scheduled task.
@@ -33,10 +34,12 @@ final class UpdateScheduledTaskController
         string $task,
         ScheduledTaskRegistry $registry,
         AuditChainService $audit,
+        TaskModules $modules,
     ): JsonResponse {
         $operation = OperationTask::tryFrom($task);
 
-        abort_if($operation === null, 404);
+        // A task the caller may not see answers as one that does not exist — not a 403 that confirms it does.
+        abort_if($operation === null || ! $modules->canSee($operation, $request->user()), 404);
         abort_unless($operation->isScheduled(), 422, __('tax-romania::operations.not_scheduled'));
 
         $validated = $request->validate(['enabled' => ['required', 'boolean']]);

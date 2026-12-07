@@ -12,6 +12,7 @@ use Kern\TaxRomania\Operations\Models\TaskRun;
 use Kern\TaxRomania\Operations\Repositories\TaskRunRepository;
 use Kern\TaxRomania\Operations\Services\ProbeSchedulerStatus;
 use Kern\TaxRomania\Operations\Services\ScheduledTaskRegistry;
+use Kern\TaxRomania\Operations\Services\TaskModules;
 
 /**
  * `GET /api/v1/operations` — the scheduled-task console.
@@ -40,10 +41,20 @@ final class ShowOperationsOverviewController
         ScheduledTaskRegistry $registry,
         TaskRunRepository $runs,
         ProbeSchedulerStatus $scheduler,
+        TaskModules $modules,
     ): JsonResponse {
+        // `?module=companies` is that module's own screen; without it, the application's tasks. Never both, so a
+        // module's imports do not crowd the application's Tasks screen, nor theirs.
+        $module = $request->validate(['module' => ['nullable', 'string', 'regex:/^[a-z_]+$/']])['module'] ?? null;
+        $user = $request->user();
         $latest = $runs->latestPerTask();
-        $withOutput = $request->user()?->can('operations.run') === true;
-        $listed = array_values(array_filter($registry->all(), static fn (ScheduledTaskDefinition $definition): bool => $definition->task->isListed()));
+        $withOutput = $user?->can('operations.run') === true;
+        $listed = array_values(array_filter(
+            $registry->all(),
+            static fn (ScheduledTaskDefinition $definition): bool => $definition->task->isListed()
+                && $definition->task->module() === $module
+                && $modules->canSee($definition->task, $user),
+        ));
         // The tasks on a clock — scheduled in code and given a time, the ones with a switch — first; each
         // part keeps the order the code lists them in (`usort` is stable).
         usort($listed, static fn (ScheduledTaskDefinition $a, ScheduledTaskDefinition $b): int => self::onAClock($b) <=> self::onAClock($a));

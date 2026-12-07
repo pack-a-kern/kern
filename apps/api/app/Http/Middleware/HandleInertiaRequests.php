@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Middleware;
 use Kern\Documents\FileSecurity\SniffedFileType;
+use Kern\Platform\Access\Services\AccessCatalogue;
 use Kern\Platform\Routing\PageSizes;
 use Kern\Platform\Settings\Services\AiProviderCatalogue;
 use Kern\Platform\Settings\Services\WatchSystemHealth;
@@ -92,8 +93,13 @@ final class HandleInertiaRequests extends Middleware
                     'email' => $user->email_ciphertext,
                     'roles' => $user->getRoleNames()->all(),
                     // For drawing, never for deciding: a button a person may not use is hidden,
-                    // and every route still checks the permission itself.
-                    'permissions' => $user->getAllPermissions()->pluck('name')->all(),
+                    // and every route still checks the permission itself. Only what the installation
+                    // declares now: a switched-off module's grants may still be in the database until the
+                    // next `kern:access:sync` strips them (`make companies` grants them again), and draw nothing.
+                    'permissions' => array_values(array_intersect(
+                        array_filter($user->getAllPermissions()->pluck('name')->all(), is_string(...)),
+                        app(AccessCatalogue::class)->permissions(),
+                    )),
                 ],
             ],
             /*

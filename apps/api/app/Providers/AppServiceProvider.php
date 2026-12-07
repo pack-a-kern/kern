@@ -4,8 +4,15 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Companies\HideCompaniesAuditLines;
+use App\Companies\RecordApiAccessChange;
+use App\Companies\RemovePurgedModuleTraces;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use Kern\Audit\Contracts\RestrictedAuditLines;
+use Kern\Companies\Access\Events\ApiAccessChanged;
+use Kern\Companies\Events\ModulePurged;
 use Kern\Platform\Routing\ConfiguredRateLimit;
 use Laravel\Horizon\Horizon;
 
@@ -14,17 +21,18 @@ final class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->keepTestsOffSharedServices();
+        $this->app->bind(RestrictedAuditLines::class, HideCompaniesAuditLines::class);
     }
 
     public function boot(): void
     {
         $this->closeHorizonsDashboard();
         $this->keepScriptsAsBuilt();
+        Event::listen(ModulePurged::class, RemovePurgedModuleTraces::class);
+        Event::listen(ApiAccessChanged::class, RecordApiAccessChange::class);
 
         // kern/companies' lookups, mounted in routes/api.php: one budget per account (config/company_lookups.php).
         ConfiguredRateLimit::register('company-lookups-per-user', 'company_lookups.rate_limits.per_user', ConfiguredRateLimit::perUser());
-        // The same lookups, public: one budget per visitor's address.
-        ConfiguredRateLimit::register('company-lookups-public', 'company_lookups.rate_limits.public_per_ip', ConfiguredRateLimit::perIp());
     }
 
     /**

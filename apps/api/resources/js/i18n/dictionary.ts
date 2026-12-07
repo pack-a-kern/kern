@@ -36,10 +36,45 @@ export interface Dictionary {
         adminUsers: string;
         adminOperations: string;
         adminJobs: string;
-        adminCompanies: string;
         adminAudit: string;
         /** The bands the sidebar groups its destinations into. */
-        sections: { records: string; law: string; connections: string; system: string };
+        companies: {
+            overview: string;
+            search: string;
+            procurement: string;
+            imports: string;
+            access: string;
+            reference: string;
+        };
+        workspaces: {
+            label: string;
+            taxos: string;
+            companies: string;
+            switchTo: string;
+        };
+        sections: {
+            records: string;
+            law: string;
+            connections: string;
+            system: string;
+            register: string;
+            upkeep: string;
+        };
+    };
+    /** Shared by the companies workspace's screens (ADR 0033). */
+    companies: {
+        statuses: Record<string, string | undefined>;
+        procurement: {
+            columns: {
+                date: string;
+                title: string;
+                authority: string;
+                winners: string;
+                value: string;
+            };
+            kinds: Record<string, string | undefined>;
+            valueSuspect: string;
+        };
     };
     /** The install readiness checklist (ADR 0027). */
     setup: {
@@ -168,6 +203,9 @@ export interface Dictionary {
         /** Where a file is dropped or chosen (`components/FileDrop`). `{formats}`: the extensions taken. */
         fileDrop: { or: string; formats: string; formatsMany: string };
         loading: string;
+        /** `CopyField`'s button, and the word it shows for a moment once the value is copied. */
+        copy: string;
+        copied: string;
         save: string;
         /** Dismisses a dialog that has nothing to submit — a viewer, not a form. */
         cancel: string;
@@ -2720,7 +2758,6 @@ export interface Dictionary {
             newDone: string;
             newPassword: string;
             newPasswordHint: string;
-            copy: string;
             passwordCopied: string;
             newButton: string;
             noPermissions: string;
@@ -2818,7 +2855,7 @@ export interface Dictionary {
          * The company register (kern/companies): what it holds and how fresh each source is. Read-only —
          * running an import is a task on `adminOperations`.
          */
-        adminCompanies: {
+        companiesOverview: {
             title: string;
             description: string;
             forbidden: string;
@@ -2851,6 +2888,206 @@ export interface Dictionary {
             recentRuns: string;
             referenceTitle: string;
             referenceDescription: string;
+            openImports: string;
+        };
+        companiesImports: {
+            title: string;
+            description: string;
+        };
+        companiesSearch: {
+            title: string;
+            description: string;
+            panelTitle: string;
+            placeholder: string;
+            submit: string;
+            idleTitle: string;
+            idleHint: string;
+            none: string;
+            failed: string;
+            columns: {
+                company: string;
+                cui: string;
+                status: string;
+                place: string;
+                caen: string;
+            };
+        };
+        companyProfile: {
+            title: string;
+            back: string;
+            missing: string;
+            failed: string;
+            cui: string;
+            identity: string;
+            regCom: string;
+            legalForm: string;
+            address: string;
+            registeredAt: string;
+            caen: string;
+            turnover: string;
+            turnoverIn: string;
+            employees: string;
+            contractsWon: string;
+            courtCases: string;
+            yes: string;
+            no: string;
+            taxTitle: string;
+            taxNeverChecked: string;
+            taxCheckedAt: string;
+            taxNotFound: string;
+            vatPayer: string;
+            inactive: string;
+            cashVat: string;
+            splitVat: string;
+            efactura: string;
+            accountsTitle: string;
+            accountsDescription: string;
+            accountsNone: string;
+            columns: {
+                year: string;
+                turnover: string;
+                profit: string;
+                equity: string;
+                employees: string;
+            };
+            contractsTitle: string;
+            contractsDescription: string;
+            contractsNone: string;
+        };
+        companiesProcurement: {
+            title: string;
+            description: string;
+            panelTitle: string;
+            placeholder: string;
+            allKinds: string;
+            from: string;
+            to: string;
+            unit: string;
+            failed: string;
+            none: string;
+            noneHint: string;
+        };
+        companiesAccess: {
+            title: string;
+            description: string;
+            accountsTitle: string;
+            accountsDescription: string;
+            accountsNone: string;
+            accountsNoneHint: string;
+            accountNew: string;
+            accountEdit: string;
+            accountHint: string;
+            accountName: string;
+            accountNamePlaceholder: string;
+            plansTitle: string;
+            plansDescription: string;
+            planNew: string;
+            planEdit: string;
+            planHint: string;
+            planName: string;
+            perMinute: string;
+            perDay: string;
+            keysPerAccount: string;
+            emptyIsUnlimited: string;
+            notWholeNumber: string;
+            notAPrice: string;
+            price: string;
+            priceHint: string;
+            unlimited: string;
+            free: string;
+            default: string;
+            blocked: string;
+            edit: string;
+            delete: string;
+            save: string;
+            makeDefault: string;
+            defaultChanged: string;
+            planInUse: string;
+            deletePlanTitle: string;
+            deletePlanHint: string;
+            columns: {
+                account: string;
+                plan: string;
+                keys: string;
+                today: string;
+                window: string;
+                accounts: string;
+                actions: string;
+            };
+        };
+        /** The key API described from its own routes (`companies/reference`). */
+        companiesReference: {
+            title: string;
+            description: string;
+            back: string;
+            authHint: string;
+            consoleTitle: string;
+            key: string;
+            keyPlaceholder: string;
+            keyHint: string;
+            endpoint: string;
+            required: string;
+            optional: string;
+            pattern: string;
+            notMatching: string;
+            command: string;
+            send: string;
+            sending: string;
+            unreachable: string;
+            response: string;
+            emptyBody: string;
+            cut: string;
+            milliseconds: string;
+            retryAfter: string;
+            tryIt: string;
+            none: string;
+            generated: string;
+        };
+        companiesAccount: {
+            title: string;
+            back: string;
+            description: string;
+            accountTitle: string;
+            active: string;
+            kinds: Record<string, string | undefined>;
+            created: string;
+            block: string;
+            unblock: string;
+            blockTitle: string;
+            blockHint: string;
+            deleteTitle: string;
+            deleteHint: string;
+            deleteType: string;
+            keysTitle: string;
+            keysDescription: string;
+            keysNone: string;
+            keysNoneHint: string;
+            keyNew: string;
+            keyNewHint: string;
+            keyName: string;
+            keyNamePlaceholder: string;
+            keyCreate: string;
+            keyDoneTitle: string;
+            keyDoneHint: string;
+            keyLabel: string;
+            keyUsage: string;
+            keyCopied: string;
+            /** Under a figure: `{limit}` is the plan's limit, or the word for none. */
+            ofLimit: string;
+            keyLimitReached: string;
+            usageTitle: string;
+            /** `{days}`: the window's length. */
+            usageDescription: string;
+            usageNone: string;
+            usageChart: string;
+            requests: string;
+            dailyLimit: string;
+            keyDone: string;
+            lastUsed: string;
+            neverUsed: string;
+            revoke: string;
+            revokeTitle: string;
+            revokeHint: string;
         };
         adminJobs: {
             /** The screen's own heading and the line under it. */

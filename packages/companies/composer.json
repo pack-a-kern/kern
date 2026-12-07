@@ -12,6 +12,7 @@
         "illuminate/contracts": "^13.0",
         "illuminate/database": "^13.0",
         "illuminate/support": "^13.0",
+        "laravel/sanctum": "^4.5",
         "openspout/openspout": "^5.15"
     },
     "require-dev": {

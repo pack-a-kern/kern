@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kern\TaxRomania\Operations\Services;
 
+use Illuminate\Contracts\Auth\Access\Authorizable;
 use Illuminate\Support\Facades\Cache;
 use Kern\TaxRomania\Operations\DataTransferObjects\OperationsActivity;
 use Kern\TaxRomania\Operations\Models\TaskRun;
@@ -39,10 +40,12 @@ final readonly class ProbeOperationsActivity
         private ProbeQueueStatus $queueStatus,
         private ReadQueueJobs $jobs,
         private TaskRunRepository $runs,
+        private TaskModules $modules,
     ) {
     }
 
-    public function __invoke(): OperationsActivity
+    /** @param  Authorizable|null  $viewer  whose topbar it is: a task they may not see is not named to them */
+    public function __invoke(?Authorizable $viewer): OperationsActivity
     {
         $snapshot = ($this->queueStatus)();
         $available = $snapshot->available;
@@ -77,7 +80,10 @@ final readonly class ProbeOperationsActivity
                 'key' => $run->task_key,
                 'since' => $run->started_at->toIso8601String(),
             ],
-            $this->runs->running(),
+            array_values(array_filter(
+                $this->runs->running(),
+                fn (TaskRun $run): bool => ($task = $run->taskOrNull()) === null || $this->modules->canSee($task, $viewer),
+            )),
         );
 
         return new OperationsActivity(

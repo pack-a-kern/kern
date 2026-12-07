@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { useCallback, useEffect, useState, type JSX } from 'react';
 import {
     Building2,
@@ -26,6 +27,7 @@ import {
     EventTime,
     Page,
     Panel,
+    PanelButton,
     Row,
     RowList,
     Stat,
@@ -70,7 +72,7 @@ const REFERENCE_TABLES = [
  * A download, by the run — never the storage path, which stays on the server. The original's address comes
  * from the publisher's catalogue, outside data, so it is linked only when it is a plain web address.
  */
-function AdminCompaniesBody(): JSX.Element {
+function CompaniesOverviewBody(): JSX.Element {
     const { t, locale } = useTranslation();
 
     const [status, setStatus] = useState<CompaniesStatus | null>(null);
@@ -99,7 +101,7 @@ function AdminCompaniesBody(): JSX.Element {
                 }
 
                 toast.error(
-                    t((d) => d.pages.adminCompanies.loadFailed),
+                    t((d) => d.pages.companiesOverview.loadFailed),
                     { description: describeFailure(cause) },
                 );
             },
@@ -111,7 +113,7 @@ function AdminCompaniesBody(): JSX.Element {
     }, [describeFailure, t]);
 
     if (forbidden) {
-        return <p className="note p-4">{t((d) => d.pages.adminCompanies.forbidden)}</p>;
+        return <p className="note p-4">{t((d) => d.pages.companiesOverview.forbidden)}</p>;
     }
 
     /** A table the server did not report is unknown, so an em dash — never a zero. An estimate is marked ≈. */
@@ -146,7 +148,7 @@ function AdminCompaniesBody(): JSX.Element {
                         icon={headlineIcon[table]}
                         tone={table === 'companies' ? 'accent' : 'neutral'}
                         {...(table === 'companies' ? { className: 'stat-primary' } : {})}
-                        label={t((d) => d.pages.adminCompanies.tables[table] ?? table)}
+                        label={t((d) => d.pages.companiesOverview.tables[table] ?? table)}
                         value={count(table)}
                     />
                 ))}
@@ -159,11 +161,21 @@ function AdminCompaniesBody(): JSX.Element {
                     ))}
                 </div>
             ) : status.sources.length === 0 ? (
-                <Panel title={t((d) => d.pages.adminCompanies.empty)} icon={<Database className="size-4" />}>
+                <Panel title={t((d) => d.pages.companiesOverview.empty)} icon={<Database className="size-4" />}>
                     <EmptyState
                         icon={<Database className="size-5" />}
-                        title={t((d) => d.pages.adminCompanies.empty)}
-                        description={t((d) => d.pages.adminCompanies.emptyHint)}
+                        title={t((d) => d.pages.companiesOverview.empty)}
+                        description={t((d) => d.pages.companiesOverview.emptyHint)}
+                        action={
+                            <PanelButton
+                                primary
+                                onClick={() => {
+                                    router.visit('/companies/imports');
+                                }}
+                            >
+                                {t((d) => d.pages.companiesOverview.openImports)}
+                            </PanelButton>
+                        }
                     />
                 </Panel>
             ) : (
@@ -178,13 +190,13 @@ function AdminCompaniesBody(): JSX.Element {
             )}
 
             <Panel
-                title={t((d) => d.pages.adminCompanies.referenceTitle)}
-                description={t((d) => d.pages.adminCompanies.referenceDescription)}
+                title={t((d) => d.pages.companiesOverview.referenceTitle)}
+                description={t((d) => d.pages.companiesOverview.referenceDescription)}
                 icon={<Database className="size-4" />}
             >
                 <DetailList split>
                     {REFERENCE_TABLES.map((table) => (
-                        <Detail key={table} label={t((d) => d.pages.adminCompanies.tables[table] ?? table)}>
+                        <Detail key={table} label={t((d) => d.pages.companiesOverview.tables[table] ?? table)}>
                             <span className="tabular-nums">{count(table)}</span>
                         </Detail>
                     ))}
@@ -205,9 +217,9 @@ function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
 
     return (
         <Panel
-            title={t((d) => d.pages.adminCompanies.sources[source.source] ?? source.source)}
+            title={t((d) => d.pages.companiesOverview.sources[source.source] ?? source.source)}
             icon={<FileText className="size-4" />}
-            help={t((d) => d.pages.adminCompanies.sourcesHelp)}
+            help={t((d) => d.pages.companiesOverview.sourcesHelp)}
             aside={<RunStatus run={latest} />}
         >
             <div className="space-y-4">
@@ -215,7 +227,7 @@ function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
                     items={[
                         {
                             icon: Clock,
-                            label: t((d) => d.pages.adminCompanies.lastRun),
+                            label: t((d) => d.pages.companiesOverview.lastRun),
                             value: (
                                 <span className="inline-flex flex-wrap items-baseline gap-x-2">
                                     <EventTime iso={latest.startedAt} />
@@ -225,10 +237,10 @@ function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
                         },
                         {
                             icon: CircleCheck,
-                            label: t((d) => d.pages.adminCompanies.lastImport),
+                            label: t((d) => d.pages.companiesOverview.lastImport),
                             value:
                                 source.lastSuccess === null ? (
-                                    t((d) => d.pages.adminCompanies.never)
+                                    t((d) => d.pages.companiesOverview.never)
                                 ) : (
                                     <EventTime iso={source.lastSuccess.finishedAt ?? source.lastSuccess.startedAt} />
                                 ),
@@ -237,12 +249,12 @@ function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
                             ? null
                             : {
                                   icon: Rows3,
-                                  label: t((d) => d.pages.adminCompanies.rows),
+                                  label: t((d) => d.pages.companiesOverview.rows),
                                   value: formatNumber(source.lastSuccess.rowsWritten, locale),
                               },
                         {
                             icon: FileText,
-                            label: t((d) => d.pages.adminCompanies.file),
+                            label: t((d) => d.pages.companiesOverview.file),
                             value: file.resourceName ?? file.resourceId ?? '—',
                             mono: true,
                         },
@@ -250,28 +262,31 @@ function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
                             ? null
                             : {
                                   icon: HardDrive,
-                                  label: t((d) => d.pages.adminCompanies.size),
+                                  label: t((d) => d.pages.companiesOverview.size),
                                   value: formatBytes(file.bytes, locale),
                               },
                         file.resourceModifiedAt === null
                             ? null
                             : {
                                   icon: CalendarDays,
-                                  label: t((d) => d.pages.adminCompanies.published),
+                                  label: t((d) => d.pages.companiesOverview.published),
                                   value: formatDate(file.resourceModifiedAt, locale),
                               },
                         originalUrl(file) === null
                             ? null
                             : {
                                   icon: ExternalLink,
-                                  label: t((d) => d.pages.adminCompanies.original),
+                                  label: t((d) => d.pages.companiesOverview.original),
                                   value: (
-                                      <OriginalLink run={file} label={t((d) => d.pages.adminCompanies.openOriginal)} />
+                                      <OriginalLink
+                                          run={file}
+                                          label={t((d) => d.pages.companiesOverview.openOriginal)}
+                                      />
                                   ),
                               },
                         {
                             icon: Download,
-                            label: t((d) => d.pages.adminCompanies.evidence),
+                            label: t((d) => d.pages.companiesOverview.evidence),
                             value: <EvidenceLink run={file} />,
                         },
                     ]}
@@ -284,7 +299,7 @@ function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
                 <div>
                     <p className="eyebrow mb-1 inline-flex items-center gap-1">
                         <History className="size-3.5" aria-hidden="true" />
-                        {t((d) => d.pages.adminCompanies.recentRuns)}
+                        {t((d) => d.pages.companiesOverview.recentRuns)}
                     </p>
                     <RowList>
                         {source.recent.map((run) => (
@@ -294,14 +309,14 @@ function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
                                 subtitle={runSummary(
                                     run,
                                     locale,
-                                    t((d) => d.pages.adminCompanies.rows),
+                                    t((d) => d.pages.companiesOverview.rows),
                                 )}
                                 status={<RunStatus run={run} />}
                             >
                                 <span className="inline-flex items-center gap-3">
                                     <Duration seconds={run.durationSeconds} />
                                     {originalUrl(run) === null ? null : (
-                                        <OriginalLink run={run} label={t((d) => d.pages.adminCompanies.original)} />
+                                        <OriginalLink run={run} label={t((d) => d.pages.companiesOverview.original)} />
                                     )}
                                     {run.hasEvidence ? <EvidenceLink run={run} /> : null}
                                 </span>
@@ -320,7 +335,7 @@ function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
  */
 function ReferencesCard({ parts }: { parts: CompanySourceState[] }): JSX.Element {
     const { t, locale } = useTranslation();
-    const rows = t((d) => d.pages.adminCompanies.rows);
+    const rows = t((d) => d.pages.companiesOverview.rows);
     const pressing =
         parts.find((part) => part.latest.status === 'failed') ??
         parts.find((part) => part.latest.status === 'running') ??
@@ -328,10 +343,10 @@ function ReferencesCard({ parts }: { parts: CompanySourceState[] }): JSX.Element
 
     return (
         <Panel
-            title={t((d) => d.pages.adminCompanies.referencesTitle)}
-            description={t((d) => d.pages.adminCompanies.referencesDescription)}
+            title={t((d) => d.pages.companiesOverview.referencesTitle)}
+            description={t((d) => d.pages.companiesOverview.referencesDescription)}
             icon={<Database className="size-4" />}
-            help={t((d) => d.pages.adminCompanies.sourcesHelp)}
+            help={t((d) => d.pages.companiesOverview.sourcesHelp)}
             {...(pressing === undefined ? {} : { aside: <RunStatus run={pressing.latest} /> })}
         >
             <RowList>
@@ -341,14 +356,14 @@ function ReferencesCard({ parts }: { parts: CompanySourceState[] }): JSX.Element
                     return (
                         <Row
                             key={part.source}
-                            title={t((d) => d.pages.adminCompanies.sources[part.source] ?? part.source)}
+                            title={t((d) => d.pages.companiesOverview.sources[part.source] ?? part.source)}
                             subtitle={
                                 part.latest.status === 'failed' && part.latest.message !== null
                                     ? part.latest.message
                                     : [
                                           file.resourceName ?? file.resourceId,
                                           part.lastSuccess === null
-                                              ? t((d) => d.pages.adminCompanies.never)
+                                              ? t((d) => d.pages.companiesOverview.never)
                                               : `${formatNumber(part.lastSuccess.rowsWritten, locale)} ${rows.toLowerCase()}`,
                                       ]
                                           .filter((piece) => piece !== null)
@@ -359,7 +374,7 @@ function ReferencesCard({ parts }: { parts: CompanySourceState[] }): JSX.Element
                             <span className="inline-flex flex-wrap items-center gap-3">
                                 <EventTime iso={part.latest.startedAt} />
                                 {originalUrl(file) === null ? null : (
-                                    <OriginalLink run={file} label={t((d) => d.pages.adminCompanies.original)} />
+                                    <OriginalLink run={file} label={t((d) => d.pages.companiesOverview.original)} />
                                 )}
                                 {file.hasEvidence ? <EvidenceLink run={file} /> : null}
                             </span>
@@ -376,7 +391,7 @@ function RunStatus({ run }: { run: CompanySourceRun }): JSX.Element {
 
     return (
         <Status tone={runTone(run.status)}>
-            {t((d) => d.pages.adminCompanies.statuses[run.status] ?? run.status)}
+            {t((d) => d.pages.companiesOverview.statuses[run.status] ?? run.status)}
         </Status>
     );
 }
@@ -386,13 +401,13 @@ function EvidenceLink({ run }: { run: CompanySourceRun }): JSX.Element {
     const { t } = useTranslation();
 
     if (!run.hasEvidence) {
-        return <span className="note">{t((d) => d.pages.adminCompanies.noEvidence)}</span>;
+        return <span className="note">{t((d) => d.pages.companiesOverview.noEvidence)}</span>;
     }
 
     return (
         <a className="text-info inline-flex items-center gap-1" href={evidenceDownloadUrl(run.id)} download>
             <Download className="size-3" aria-hidden="true" />
-            {t((d) => d.pages.adminCompanies.downloadEvidence)}
+            {t((d) => d.pages.companiesOverview.downloadEvidence)}
         </a>
     );
 }
@@ -453,12 +468,12 @@ function runTone(status: string): StatusTone {
     }
 }
 
-export default function AdminCompanies(): JSX.Element {
+export default function CompaniesOverview(): JSX.Element {
     const { t } = useTranslation();
 
     return (
-        <Page title={t((d) => d.pages.adminCompanies.title)} lede={t((d) => d.pages.adminCompanies.description)}>
-            <AdminCompaniesBody />
+        <Page title={t((d) => d.pages.companiesOverview.title)} lede={t((d) => d.pages.companiesOverview.description)}>
+            <CompaniesOverviewBody />
         </Page>
     );
 }

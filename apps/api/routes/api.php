@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Companies\KeyApiReference;
 use App\Http\Controllers\Api\V1\Admin\ShowUsersController;
 use App\Http\Controllers\Api\V1\Documents\CreateTransactionFromDocumentController;
 use App\Http\Controllers\Api\V1\Settings\ShowPlatformDataController;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Route;
+use Kern\Companies\CompaniesModule;
 use Kern\Companies\Http\CompaniesRoutes;
 
 /*
@@ -50,22 +53,25 @@ Route::middleware(['auth:web', 'permission:system.settings.view'])
 
 /*
  * The company register — `kern/companies` ships the controllers and registers no route itself, since it
- * runs without this platform's accounts and permissions too. This is where they meet: the lookups for any
- * signed-in account, held to a per-account budget; the ingestion status, which names evidence storage
- * keys and run messages, for a super administrator only (`operations.run`, which ADMIN does not hold).
+ * runs without this platform's accounts and permissions too. This is where they meet, and only while the
+ * module is switched on (`make companies`, ADR 0033): off, none of these paths exists. Inside, everything is
+ * `companies.view`, and API access `companies.manage` — both held by SUPER_ADMIN alone, so no other role
+ * learns the register is there. The lookups keep a per-account budget, a stolen session walking CUIs being
+ * what it bounds. Programs read the same lookups with an API key, outside the web group: routes/companies-api.php.
  */
-Route::prefix('v1/companies')->middleware(['auth:web'])->group(function (): void {
-    Route::middleware('permission:operations.run')->group(static fn () => CompaniesRoutes::status());
-    Route::middleware('throttle:company-lookups-per-user')->group(static fn () => CompaniesRoutes::lookups());
-});
-
-/*
- * The same register, open to anyone and read-only — the public procurement site reads it. Everything here is
- * open data already (ONRC, the Ministry of Finance, SEAP), so no account is asked for; each visitor's address
- * is held to its own budget instead. The summary gives the table sizes alone; the ingestion status — runs,
- * messages, evidence keys — is not mounted here.
- */
-Route::prefix('v1/public/companies')->middleware('throttle:company-lookups-public')->group(function (): void {
-    CompaniesRoutes::summary();
-    CompaniesRoutes::lookups();
-});
+if (app(CompaniesModule::class)->enabled) {
+    Route::prefix('v1/companies')->middleware(['conceal-without:' . CompaniesModule::PERMISSION_VIEW, 'auth:web'])->group(function (): void {
+        CompaniesRoutes::status();
+        Route::middleware('conceal-without:' . CompaniesModule::PERMISSION_MANAGE)->group(static function (): void {
+            CompaniesRoutes::access();
+            // The key API described from its own routes and docblocks (`App\Companies\KeyApiReference`).
+            Route::get('access/reference', static fn (KeyApiReference $reference): JsonResponse => new JsonResponse([
+                'origin' => rtrim(url('/'), '/'),
+                'groups' => $reference->groups(),
+            ]));
+            // A key is a credential: making one, or changing who holds them, asks for the password or code again.
+            Route::middleware(['verify-recent', 'throttle:operator-calls-per-user'])->group(static fn () => CompaniesRoutes::accessChanges());
+        });
+        Route::middleware('throttle:company-lookups-per-user')->group(static fn () => CompaniesRoutes::lookups());
+    });
+}

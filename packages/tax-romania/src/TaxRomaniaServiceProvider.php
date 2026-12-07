@@ -23,6 +23,7 @@ use Kern\TaxRomania\Console\Commands\Banks\ImportBanksCommand;
 use Kern\TaxRomania\Console\Commands\Banks\RefreshBankLogosCommand;
 use Kern\TaxRomania\Console\Commands\Fx\BackfillBnrYearCommand;
 use Kern\TaxRomania\Console\Commands\Fx\ImportBnrDailyRatesCommand;
+use Kern\TaxRomania\Console\Commands\Operations\ListRunningTasksCommand;
 use Kern\TaxRomania\Console\Commands\Spv\CloseExpiredSpvSessionsCommand;
 use Kern\TaxRomania\Console\Commands\TaxEngine\RegisterTaxRulesCommand;
 use Kern\TaxRomania\Console\Commands\Wallet\BackfillCounterpartiesCommand;
@@ -228,6 +229,7 @@ final class TaxRomaniaServiceProvider extends ServiceProvider
                 PostDepositInterestCommand::class,
                 PostHoldingPayoutsCommand::class,
                 RemindMaturingDepositsCommand::class,
+                ListRunningTasksCommand::class,
             ]);
         }
     }

@@ -31,6 +31,7 @@ Checked: **2026-09-07**
 |---------|---------|-------|
 | `laravel/reverb` | 1.11.1 | `^13.0` |
 | `laravel/horizon` | 5.48.3 | `^13.0` |
+| `laravel/sanctum` | 4.5.0 | Checked 2026-12-06: released 2026-11-11, MIT, official, maintained, no security advisory (Packagist). Requires `illuminate/* ^12.0\|^13.0`, PHP `^8.2`. Required by `kern/companies` only, for its API keys (ADR 0033 §6, handoff 058); its SPA cookie route is switched off. |
 | `larastan/larastan` | 3.11.0 | `^13` |
 | `pestphp/pest` | 5.1.4 | **requires PHP ^8.4** |
 | `pestphp/pest-plugin-laravel` | 5.0.1 | requires `laravel/framework ^13.23.0` |

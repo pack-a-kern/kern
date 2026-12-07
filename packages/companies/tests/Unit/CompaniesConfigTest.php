@@ -29,6 +29,7 @@ function companiesConfig(array $overrides = []): Repository
             'portal' => ['query_url' => 'http://portalquery.just.ro/Query.asmx', 'max_cases' => 1000, 'refresh_hours' => 24],
             'search' => ['max_results' => 50, 'profile_contracts' => 20, 'min_term_length' => 3],
             'status' => ['recent_runs' => 5],
+            'api' => ['failed_keys_per_minute' => 30],
             'schedule' => ['enabled' => true, 'time' => '05:30', 'sources' => 'seap_od'],
             'reference' => ['load_chunk' => 1000],
             'datagov' => ['ckan_base_url' => 'https://data.gov.ro', 'search_rows' => 20, 'write_chunk' => 1000, 'snapshot_max_removed_percent' => 10],
@@ -142,4 +143,27 @@ it('reads a source\'s publishers as a trimmed, lower-cased, de-duplicated list, 
 
     expect(fn () => CompaniesConfig::read(companiesConfig(['companies.siruta.publishers' => ' , '])))
         ->toThrow(InvalidArgumentException::class, 'COMPANIES_SIRUTA_PUBLISHERS must name at least one publisher');
+});
+
+it('refuses a storage prefix or download folder that is not the module\'s own, since the purge empties it', function (string $key, string $value, string $var): void {
+    expect(fn () => CompaniesConfig::read(companiesConfig([$key => $value])))
+        ->toThrow(InvalidArgumentException::class, $var);
+})->with([
+    'the prefix as a dot' => ['companies.storage.prefix', '.', 'COMPANIES_STORAGE_PREFIX'],
+    'the prefix climbing out' => ['companies.storage.prefix', 'companies/../other', 'COMPANIES_STORAGE_PREFIX'],
+    'the prefix absolute' => ['companies.storage.prefix', '/companies', 'COMPANIES_STORAGE_PREFIX'],
+    'the downloads at the root' => ['companies.storage.download_dir', '/', 'COMPANIES_STORAGE_DOWNLOAD_DIR'],
+    'the downloads in /tmp itself' => ['companies.storage.download_dir', '/tmp', 'COMPANIES_STORAGE_DOWNLOAD_DIR'],
+    'the downloads as the storage folder' => ['companies.storage.download_dir', '.', 'COMPANIES_STORAGE_DOWNLOAD_DIR'],
+    'the downloads climbing out' => ['companies.storage.download_dir', 'app/../..', 'COMPANIES_STORAGE_DOWNLOAD_DIR'],
+]);
+
+it('takes a dedicated download folder, relative or two folders deep', function (string $value): void {
+    expect(CompaniesConfig::read(companiesConfig(['companies.storage.download_dir' => $value]))->storage->downloadDir)->toBe($value);
+})->with(['app/companies-downloads', '/tmp/companies-downloads']);
+
+it('reads the invalid-key allowance, and refuses none', function (): void {
+    expect(CompaniesConfig::read(companiesConfig())->api->failedKeysPerMinute)->toBe(30)
+        ->and(fn () => CompaniesConfig::read(companiesConfig(['companies.api.failed_keys_per_minute' => 0])))
+        ->toThrow(InvalidArgumentException::class, 'COMPANIES_API_FAILED_KEYS_PER_MINUTE');
 });

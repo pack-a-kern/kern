@@ -19,7 +19,7 @@ use Throwable;
  * A company's court cases (ADR 0032): the ones on record, and — when someone asks — a fresh look at the
  * courts' portal. The portal is asked at most once per company in the configured hours, whoever asks: the
  * mark is taken before the call, so two visitors at once make one call, and a failed call gives it back.
- * Non-personal facts only, as {@see FetchCompanyCases} keeps them.
+ * Non-personal facts only, as the fetch keeps them ({@see FetchCompanyCases}).
  */
 final class CourtCaseController
 {
@@ -38,7 +38,7 @@ final class CourtCaseController
         return $normalized === null ? self::malformed() : $this->answer($normalized);
     }
 
-    /** Ask the portal again, unless it was asked lately; then answer as {@see index}. */
+    /** Ask the portal again, unless it was asked lately; then answer as the list does ({@see index}). */
     public function refresh(string $cui): JsonResponse
     {
         $normalized = FiscalCode::normalize($cui);

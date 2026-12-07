@@ -465,6 +465,9 @@ services:
       - REVERB_SERVER_PORT
       - REVERB_ALLOWED_ORIGINS
       - REVERB_SCALING_ENABLED
+      # Read at every boot, and refused when missing (`CompaniesModule::read()`): without it the process
+      # does not start. A true or false, nothing more.
+      - COMPANIES_ENABLED
       # Boot reads stored settings from the cache and then the database, and gives up quietly when it
       # cannot reach them. An in-process cache keeps that from being a Redis connection attempt.
       - CACHE_STORE=array

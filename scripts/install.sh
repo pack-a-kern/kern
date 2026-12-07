@@ -242,35 +242,9 @@ confirm() {
 # The environment file
 # ---------------------------------------------------------------------------
 
-# Set one variable in apps/api/.env, keeping the sentence above it that explains what it is.
-#
-# In place where the key is already there — which is every key this script writes except the two
-# `KERN_EDGE_*`, which `.env.example` ships commented out because unset is their working default. A
-# commented line with exactly one space (`# KEY=`) is that placeholder and is replaced; the
-# indented examples in the prose above it are not, so the documentation survives.
-#
-# The value arrives through the environment rather than as an awk `-v`, which would read a
-# backslash in a password as an escape, and is never interpolated into a pattern.
-#
-# The temporary copy is created private, under a umask of its own, rather than made private after it
-# is written: `chmod` afterwards left every one of some thirty rewrites readable by every user on the
-# host for as long as the write took. Scoped to this subshell because a umask is inherited — set for
-# the whole script it would reach `npm ci` and the image builds, whose files keep their mode.
-set_env() {
-    (umask 077 && KERN_ENV_VALUE="$2" awk -v key="$1" '
-        BEGIN { written = 0 }
-        !written && (index($0, key "=") == 1 || index($0, "# " key "=") == 1) {
-            print key "=" ENVIRON["KERN_ENV_VALUE"]
-            written = 1
-            next
-        }
-        { print }
-        END { if (!written) print key "=" ENVIRON["KERN_ENV_VALUE"] }
-    ' "$ENV_FILE" > "$ENV_FILE.tmp")
-
-    mv "$ENV_FILE.tmp" "$ENV_FILE"
-    chmod "$ENV_MODE" "$ENV_FILE"
-}
+# set_env KEY VALUE — scripts/env-file.sh, shared with update.sh and companies.sh.
+# shellcheck source=scripts/env-file.sh
+. scripts/env-file.sh
 
 # A key pair for device notifications (VAPID, RFC 8292): a P-256 key, written as browsers and
 # `minishlink/web-push` take it — the private scalar's 32 bytes and the public point's 65, each in URL-safe

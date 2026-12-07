@@ -215,6 +215,27 @@ enum OperationTask: string
     }
 
     /**
+     * The optional module the task belongs to, or null for the application's own. A module's task exists only
+     * while `<module>.enabled` is true, and only someone holding `<module>.view` sees it
+     * ({@see \Kern\TaxRomania\Operations\Services\TaskModules}) — the module's screens list its tasks, the
+     * application's Tasks screen lists the rest.
+     */
+    public function module(): ?string
+    {
+        return match ($this) {
+            self::COMPANIES_IMPORT_ONRC,
+            self::COMPANIES_IMPORT_REFERENCES,
+            self::COMPANIES_IMPORT_AUTHORIZED_CAEN,
+            self::COMPANIES_IMPORT_FINANCIALS,
+            self::COMPANIES_BACKFILL_FINANCIALS,
+            self::COMPANIES_IMPORT_PROCUREMENT_REPORTS,
+            self::COMPANIES_BACKFILL_PROCUREMENT_REPORTS,
+            self::COMPANIES_REFRESH_TAX_STATUSES => 'companies',
+            default => null,
+        };
+    }
+
+    /**
      * Whether this task is registered with the scheduler. A task that is not scheduled is still
      * runnable on demand — the screen shows it in the same list, marked as manual-only, rather
      * than hiding it somewhere else.

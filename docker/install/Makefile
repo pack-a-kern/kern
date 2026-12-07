@@ -10,7 +10,7 @@
 
 SERVICE ?= app
 
-.PHONY: compose-file install tls-ca up update down logs shell reload smoke migrate logos logos-off
+.PHONY: compose-file install tls-ca up update down logs shell reload smoke migrate logos logos-off companies companies-off companies-purge
 
 ## Refuse to run compose without a service list.
 ##
@@ -101,6 +101,24 @@ smoke:
 ## php artisan migrate` therefore fails with "permission denied", by design: this is the way in.
 migrate: compose-file
 	docker compose run --rm migrate
+
+## Switch the companies module on: its tables, its permissions, its screens (ADR 0033). Usage: make companies
+##
+## The module is off in a new installation. This writes COMPANIES_ENABLED=true, runs the migrations as the
+## database owner (only then are the module's tables created), recreates the processes that read it and adds
+## its permissions — which only SUPER_ADMIN holds. Nothing is imported yet: Companies → Imports, reference
+## data first. Refuses while a task is running. Every step is in scripts/companies.sh.
+companies: compose-file
+	@scripts/companies.sh on
+
+## Switch the companies module off. Its tables, rows and files are kept; `make companies` brings it back.
+companies-off: compose-file
+	@scripts/companies.sh off
+
+## Delete the companies module and everything it holds — tables, migrations, evidence files, permissions,
+## task history — after the confirmation is typed. Irreversible. Refuses while an import is running.
+companies-purge: compose-file
+	@scripts/companies.sh purge
 
 ## Serve bank logos from a folder on the host, read-only, no copying. Usage: make logos DIR=/abs/path
 ##

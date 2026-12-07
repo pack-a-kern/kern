@@ -23,11 +23,6 @@ return [
             'max_attempts' => is_numeric(env('COMPANY_LOOKUPS_RATE_LIMIT_MAX_ATTEMPTS')) ? (int) env('COMPANY_LOOKUPS_RATE_LIMIT_MAX_ATTEMPTS') : null,
             'decay_seconds' => is_numeric(env('COMPANY_LOOKUPS_RATE_LIMIT_DECAY_SECONDS')) ? (int) env('COMPANY_LOOKUPS_RATE_LIMIT_DECAY_SECONDS') : null,
         ],
-        // The same lookups open to anyone, read-only, one budget per visitor's address.
-        'public_per_ip' => [
-            'max_attempts' => is_numeric(env('COMPANY_LOOKUPS_PUBLIC_RATE_LIMIT_MAX_ATTEMPTS')) ? (int) env('COMPANY_LOOKUPS_PUBLIC_RATE_LIMIT_MAX_ATTEMPTS') : null,
-            'decay_seconds' => is_numeric(env('COMPANY_LOOKUPS_PUBLIC_RATE_LIMIT_DECAY_SECONDS')) ? (int) env('COMPANY_LOOKUPS_PUBLIC_RATE_LIMIT_DECAY_SECONDS') : null,
-        ],
     ],
 
 ];

@@ -34,13 +34,16 @@ function pageQuery(page: number | undefined, perPage: number | undefined): URLSe
 }
 
 /**
- * `GET /api/v1/operations` — the scheduler's heartbeat and the six tasks.
+ * `GET /api/v1/operations` — the scheduler's heartbeat and the tasks: the application's own, or with `module`
+ * that module's alone (ADR 0033).
  *
  * One request rather than two because they only mean something together: "last run succeeded" is
  * worthless next to a heartbeat that went stale four hours ago.
  */
-export async function getOperationsOverview(): Promise<OperationsOverview> {
-    return parseOperationsOverview(JSON.parse(await apiRequest('/v1/operations')));
+export async function getOperationsOverview(module?: string): Promise<OperationsOverview> {
+    const query = module === undefined ? '' : `?${new URLSearchParams({ module }).toString()}`;
+
+    return parseOperationsOverview(JSON.parse(await apiRequest(`/v1/operations${query}`)));
 }
 
 /**

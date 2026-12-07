@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kern\TaxRomania\Http\Controllers\Operations;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Kern\TaxRomania\Operations\Services\ProbeOperationsActivity;
 
 /**
@@ -17,9 +18,9 @@ use Kern\TaxRomania\Operations\Services\ProbeOperationsActivity;
  */
 final class ShowOperationsActivityController
 {
-    public function __invoke(ProbeOperationsActivity $activity): JsonResponse
+    public function __invoke(Request $request, ProbeOperationsActivity $activity): JsonResponse
     {
-        $snapshot = $activity();
+        $snapshot = $activity($request->user());
 
         // The poll cadence rides along so the screen need not be told it a second way. It is sent only
         // while something is moving: once the queue falls idle the answer carries `null`, the screen
