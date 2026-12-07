@@ -1429,7 +1429,7 @@ export function Identity(props: {
  * missing, and because `onError` is the only signal a page gets for that.
  *
  * `aria-hidden` either way: the name is right beside it in the same component, and a screen reader
- * announcing "SL" before "popescu alexandru" is reading the decoration twice.
+ * announcing "PA" before "popescu alexandru" is reading the decoration twice.
  */
 export function Avatar(props: {
     initials: string;
