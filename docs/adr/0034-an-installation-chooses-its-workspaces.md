@@ -2,8 +2,8 @@
 
 **Status:** proposed
 **Date:** 2026-12-07
-**Concerns:** every package's service provider; `kern/tax-romania` (its operations engine and FX move out);
-`kern/legislation` (its source ledger moves out); `kern/platform` (tenancy); the application's routes, shared
+**Concerns:** every package's service provider; `kern/tax-romania` (its operations engine moves out);
+`kern/platform` (tenancy); the application's routes, shared
 props and shell (`apps/api`); `compose.yaml` and `compose.services/*`; the installer and server commands
 (`scripts/install.sh`, `scripts/companies.sh`, `docker/install/Makefile`); CI
 
@@ -93,23 +93,18 @@ task, permission, shared prop or menu entry, and its containers do not start.
     package not loaded declares nothing, so its tasks do not exist there. Task keys and tables
     (`scheduled_tasks`, `task_runs`) keep their values; only queued jobs carry the old enum's class name, so the
     move is deployed with the queue empty — the server commands already refuse while a task runs.
-  - **`kern/sources`** — the source ledger (official sources, documents, versions, the allowlisted fetcher, the
-    registry), out of `kern/legislation`, which then depends on it like FX and investments do.
-- **TaxOS:** `kern/tax-romania` (without operations and FX), `kern/documents`, `kern/legislation` (without the
-  ledger), `kern/investments`, and the application's TaxOS pages.
-- **Companies:** `kern/companies` and the application's Companies pages.
-- **FX becomes `kern/fx`** — BNR rates, their import, backfill, catalogue and queries — depending on `platform`
-  and `kern/sources` only, and installed with **either** workspace: TaxOS's tax engine converts with it, and the
-  key API serves its rates as a data set of their own (`/api/v1/data/fx/…`), listed by the generated reference
-  like every keyed route. It keeps the file each rate came from, as today: every rate names its source version,
-  which is what lets a tax figure say which BNR file it used. One code path, no setting to turn the proof off.
+- **TaxOS:** `kern/tax-romania` (without operations), `kern/documents`, `kern/legislation`, `kern/investments`,
+  and the application's TaxOS pages. **FX stays in `kern/tax-romania`**, with its proof in Legislation's source
+  ledger, exactly as today: every rate names the BNR file it came from, which is what lets a tax figure say
+  which file it used.
+- **Companies:** `kern/companies` and the application's Companies pages. It carries no FX: SEAP keeps a value
+  in its own currency, unconverted.
 
 ### 3. Database
 
 A workspace's tables are its packages' migrations, loaded only when it is listed. The rule deptrac already
 keeps for code holds for the schema: **no foreign key from core or Companies into TaxOS**, checked by a test that
-reads the migrations. The migration that renames legislation's tables from `tax-romania` moves with the ledger
-into `kern/sources`, so no package migrates another's tables. An existing installation keeps its tables when a
+reads the migrations. An existing installation keeps its tables when a
 workspace is switched off; the purge (`make workspace-purge`) drops them, as `companies-purge` does today.
 
 ### 4. Routes, controllers, shared props, shell
@@ -181,21 +176,22 @@ What decides who sees what, and how data is encrypted, is not moved by this deci
   the embedding service: about half the containers. No installation needs S3.
 - `kern/tax-romania` stops being the place every package registers its tasks in; adding a package no longer
   means editing a TaxOS enum.
-- Two extractions (`kern/operations`, `kern/sources`) and one split (`kern/fx`) move code, tables and tests
-  across packages; table names stay, so data does not move.
+- One extraction (`kern/operations`) moves code, tables and tests across packages; table names stay, so data
+  does not move.
 - CI boots three ways — TaxOS only, Companies only, both — and checks that an absent workspace's addresses are
   404 and its classes are never loaded.
 
 ## Build order
 
 1. `kern/operations` out of `kern/tax-romania`, with tasks declared per package.
-2. `kern/sources` out of `kern/legislation`; `kern/fx` out of `kern/tax-romania`.
-3. `KERN_WORKSPACES`: providers, routes, shared props, the schema rule, the three-way CI.
-4. The shell and the session workspace switch (§5).
-5. The Compose profile and the installer questions; the `make workspace-*` commands.
-6. Later, separately: two installations on one server.
+2. `KERN_WORKSPACES`: providers, routes, shared props, the schema rule, the three-way CI.
+3. The shell and the session workspace switch (§5).
+4. The Compose profile and the installer questions; the `make workspace-*` commands.
+5. Later, separately: two installations on one server.
 
 ## Open
 
 - The role per workspace (a Companies-only administrator): wanted, not needed for this decision.
-- The FX data set's addresses and what it returns (rates by day and currency, period averages).
+- Exchange rates for Companies (a key API data set, or lei shown beside a SEAP value in another currency): not
+  decided. Either FX and the source ledger move out of TaxOS into packages of their own, or Companies keeps a
+  smaller variant of its own — daily BNR rates in a table, without the proof store. Decided when it is needed.

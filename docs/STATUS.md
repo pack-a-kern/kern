@@ -56,7 +56,7 @@ The anonymous public API is gone. The public site and person accounts are next â
 [058](handoff/058-companies-workspace-and-api-access.md), ADR 0033.
 
 **Choosing the workspaces an installation runs** (proposed): TaxOS, Companies or both, chosen at install;
-operations, the source ledger and FX moved out of TaxOS into shared packages; switching workspaces as a change
+the operations engine moved out of TaxOS into a shared package; switching workspaces as a change
 of context; isolation by installing twice â€” ADR 0034.
 
 ---
