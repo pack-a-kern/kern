@@ -275,9 +275,9 @@ preflight() {
 
     if [ -f RELEASE ]; then
         # The release these files are, as CI wrote it into them (docker/install/Dockerfile).
-        KERN_VERSION=$(sed -n 's/^KERN_VERSION=//p' RELEASE | tail -n 1)
-        KERN_IMAGES=$(sed -n 's/^KERN_IMAGES=//p' RELEASE | tail -n 1)
-        KERN_IMAGES_SIGNER=$(sed -n 's/^KERN_IMAGES_SIGNER=//p' RELEASE | tail -n 1)
+        KERN_VERSION=$(env_value KERN_VERSION RELEASE)
+        KERN_IMAGES=$(env_value KERN_IMAGES RELEASE)
+        KERN_IMAGES_SIGNER=$(env_value KERN_IMAGES_SIGNER RELEASE)
         if ! printf '%s' "$KERN_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
             || [ -z "$KERN_IMAGES" ] \
             || ! printf '%s' "$KERN_IMAGES_SIGNER" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
@@ -1267,7 +1267,7 @@ if [ "$REPAIR" = yes ]; then
     # printed verbatim, because `http://localhost` is a legitimate APP_URL for a machine reached
     # that way and rewriting it to https would be this script telling the operator something that
     # is not true of their installation.
-    SITE_URL=$(awk -F'=' '/^APP_URL=/ { print $2 }' "$ENV_FILE" 2>/dev/null || true)
+    SITE_URL=$(env_value APP_URL)
     repair
 
     exit 0

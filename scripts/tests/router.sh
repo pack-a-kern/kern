@@ -77,11 +77,43 @@ check 'an unknown name has a refusing backend' \
     "$(grep -c 'default_backend refused_https' "$KERN_ROUTER_DIR/conf/haproxy.cfg")" 1
 
 cp "$KERN_ROUTER_DIR/conf/haproxy.cfg" "$WORK/before.cfg"
-sed -i 's/^KERN_ROUTER_MAXCONN=.*/KERN_ROUTER_MAXCONN=20000 # x/' "$KERN_ROUTER_DIR/.env"
+sed -i 's/^KERN_ROUTER_MAXCONN=.*/KERN_ROUTER_MAXCONN=20000 x/' "$KERN_ROUTER_DIR/.env"
+# A mark in the router's compose file: a refused change must not replace it either.
+printf '# untouched\n' >> "$KERN_ROUTER_DIR/compose.yaml"
 check 'a setting that is not one value is refused' "$(refused "$ROUTER" add c.example.test kern-edge-c)" refused
 check '… and the old configuration stays' "$(cmp -s "$WORK/before.cfg" "$KERN_ROUTER_DIR/conf/haproxy.cfg" && echo same)" same
 check '… and so do the routes' "$("$ROUTER" list | wc -l | tr -d ' ')" 2
+check '… and the compose file' "$(tail -n 1 "$KERN_ROUTER_DIR/compose.yaml")" '# untouched'
 sed -i 's/^KERN_ROUTER_MAXCONN=.*/KERN_ROUTER_MAXCONN=20000/' "$KERN_ROUTER_DIR/.env"
+printf 'KERN_ROUTER_BIND=0.0.0.0:9999:1\n' >> "$KERN_ROUTER_DIR/.env"
+check 'a listen address that is not one is refused' "$(refused "$ROUTER" add c.example.test kern-edge-c)" refused
+sed -i '$d' "$KERN_ROUTER_DIR/.env"
+cp "$ROOT/docker/router/compose.yaml" "$KERN_ROUTER_DIR/compose.yaml"
+check 'a router folder that is not a plain path is refused' "$(KERN_ROUTER_DIR="$(printf '/tmp/x\nEVIL=1')" refused "$ROUTER" list)" refused
+check 'an accented name is not a domain, whatever the locale' "$(LC_ALL=C.UTF-8 refused "$ROUTER" valid-domain 'caf\303\251.example.test')" refused
+
+mkdir "$KERN_ROUTER_DIR/.lock"
+check 'a change while another holds the lock is refused' "$(refused "$ROUTER" add c.example.test kern-edge-c)" refused
+check '… and the lock stays the other'"'"'s' "$([ -d "$KERN_ROUTER_DIR/.lock" ] && echo held)" held
+rmdir "$KERN_ROUTER_DIR/.lock"
+
+# Docker stood in for by scripts: an old Compose, and a HAProxy check that takes a while.
+mkdir -p "$WORK/stub"
+cat > "$WORK/stub/docker" <<'STUB'
+#!/bin/sh
+[ "$1 $2" = 'compose version' ] && echo 2.20.3 && exit 0
+sleep 3
+exit 1
+STUB
+chmod +x "$WORK/stub/docker"
+check 'a Compose older than 2.24 is refused' "$(PATH="$WORK/stub:$PATH" refused "$ROUTER" check-compose)" refused
+PATH="$WORK/stub:$PATH" "$ROUTER" add c.example.test kern-edge-c >/dev/null 2>&1 &
+changer=$!
+sleep 1
+kill -TERM "$changer"
+wait "$changer" 2>/dev/null || true
+check 'a change stopped half-way leaves no lock' "$([ -d "$KERN_ROUTER_DIR/.lock" ] && echo held || echo free)" free
+check '… and the routes as they were' "$("$ROUTER" list | wc -l | tr -d ' ')" 2
 
 printf 'a.example.test kern-edge-a\nnot a route at all\n' > "$WORK/hand-edited"
 check 'a hand-edited routes line is not turned into configuration' "$(refused "$ROUTER" render "$WORK/hand-edited")" refused
@@ -109,6 +141,10 @@ printf '2\n' > "$KERN_ROUTER_DIR/revision"
 sed -i 's/haproxy:[0-9.]*-alpine/haproxy:99.0.0-alpine/' "$KERN_ROUTER_DIR/compose.yaml"
 check '… nor its image' "$(refused "$ROUTER" add c.example.test kern-edge-c)" refused
 cp "$ROOT/docker/router/compose.yaml" "$KERN_ROUTER_DIR/compose.yaml"
+printf '99\n' > "$KERN_ROUTER_DIR/revision"
+check '… nor by removing a route' "$(refused "$ROUTER" remove a.example.test)" refused
+check '… which stays' "$("$ROUTER" list | grep -c '^a.example.test ')" 1
+printf '2\n' > "$KERN_ROUTER_DIR/revision"
 
 printf '\nTwo installations behind one router\n'
 

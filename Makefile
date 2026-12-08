@@ -11,7 +11,7 @@ include docker/install/Makefile
 # lets at the environment file.
 APP_GID ?= 10001
 
-.PHONY: env pins test-installer test-router vendor build test lint fresh
+.PHONY: env pins test-installer test-env-file test-router vendor build test lint fresh
 
 ## Create apps/api/.env — the one file this installation is configured in.
 ##
@@ -44,6 +44,10 @@ pins:
 ## write — into a scratch file, never apps/api/.env. See scripts/tests/install-optional-services.sh.
 test-installer:
 	@sh scripts/tests/install-optional-services.sh
+
+## How the server scripts read and write apps/api/.env (scripts/env-file.sh), on scratch files. No Docker.
+test-env-file:
+	@sh scripts/tests/env-file.sh
 
 ## The router that shares a server's ports 80 and 443 (ADR 0035): its configuration, then two installations behind
 ## one real router, on their own ports and network. Needs Docker and curl. See scripts/tests/router.sh.
@@ -136,7 +140,8 @@ check-php:
 ## nothing, and the owner's password is blanked inside the running app (docs/SECURITY-FINDINGS.md, the
 ## audit hash finding, part A). So they run as the owner, read from the environment file on the host and
 ## handed to the container by name — never on a command line, where `ps` would show it.
-AS_DB_OWNER = DB_USERNAME="$$(sed -n 's/^DB_OWNER_USERNAME=//p' apps/api/.env)" DB_PASSWORD="$$(sed -n 's/^DB_OWNER_PASSWORD=//p' apps/api/.env)"
+AS_DB_OWNER = DB_USERNAME="$$(ENV_FILE=apps/api/.env; . scripts/env-file.sh; env_value DB_OWNER_USERNAME)" \
+	DB_PASSWORD="$$(ENV_FILE=apps/api/.env; . scripts/env-file.sh; env_value DB_OWNER_PASSWORD)"
 
 check-php-pg:
 	@$(AS_DB_OWNER) docker compose exec -T -e DB_USERNAME -e DB_PASSWORD $(SERVICE) sh -c 'APP_ENV=testing DB_CONNECTION=pgsql DB_DATABASE=kern_test vendor/bin/pest'

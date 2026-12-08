@@ -25,6 +25,14 @@
 # itself and keeps the old one when it fails; then reloads in place, and open connections finish on the old.
 
 set -eu
+# Byte by byte: in a UTF-8 locale `[a-z]` takes letters like é, and a domain or alias must be plain ASCII.
+LC_ALL=C
+export LC_ALL
+
+die() {
+    printf '\n%s\n' "$*" >&2
+    exit 1
+}
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 TEMPLATE_DIR="$ROOT/docker/router"
@@ -35,6 +43,11 @@ ENV_FILE="$ROOT/apps/api/.env"
 # Where the router lives: the environment's, else the one this installation recorded when it joined, else the default.
 ROUTER_DIR="${KERN_ROUTER_DIR:-$(env_value KERN_ROUTER_DIR)}"
 ROUTER_DIR="${ROUTER_DIR:-/srv/kern-router}"
+# A plain absolute path: it is written into each installation's .env and handed to Compose.
+case "$ROUTER_DIR" in *'
+'*) die 'KERN_ROUTER_DIR must be one line.' ;; esac
+printf '%s' "$ROUTER_DIR" | grep -Eqx '/[A-Za-z0-9/._-]*' \
+    || die "KERN_ROUTER_DIR must be a plain absolute path (letters, digits, / . _ -): $ROUTER_DIR"
 # The configuration this script renders. Raised whenever render() changes, so an installation on an older release
 # cannot put an older configuration back on a router a newer one set up (it is shared by every installation here).
 REVISION=2
@@ -43,11 +56,6 @@ REVISION=2
 COMPOSE_MINIMUM=2.24.0
 NL='
 '
-
-die() {
-    printf '\n%s\n' "$*" >&2
-    exit 1
-}
 
 # A domain: lower-case labels of letters, digits and inner hyphens, at least two of them. No IP address: the router
 # routes by the name a browser asks for, and an address carries none. grep -E, not awk: the awk Debian and Ubuntu
@@ -84,6 +92,7 @@ checked() {
 NUMBER='[1-9][0-9]{0,6}'
 DURATION='[1-9][0-9]{0,5}(ms|s|m|h)'
 IPV4='((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])'
+PORT='[1-9][0-9]{0,4}'
 
 # The line of a routes file that is not `domain alias`, or repeats a domain or an alias; nothing when all are good.
 # awk reads the records (a last line with no newline included, exactly as the renderer below does) and finds the
@@ -237,10 +246,9 @@ lock() {
     trap 'exit 143' TERM
 }
 
-# This release's compose file and the router's .env (kept once written: it is the one answer every installation
-# reads its network and address from). Under the lock.
-prepare() {
-    # Never back: the router is every installation's, and the newest release among them decides what it runs.
+# Never back: the router is every installation's, and the newest release among them decides what it runs — its
+# configuration (REVISION) and its image. Asked by apply(), so by every change, under the lock.
+refuse_downgrade() {
     running_revision="$(cat "$ROUTER_DIR/revision" 2>/dev/null || echo 0)"
     case "$running_revision" in *[!0-9]* | '') running_revision=0 ;; esac
     running_version=''
@@ -248,17 +256,26 @@ prepare() {
     if [ "$running_revision" -gt "$REVISION" ] || { [ -n "$running_version" ] && later "$running_version" "$(image_version "$(image)")"; }; then
         die "The router here was set up by a newer release than this installation's. Update this installation first (make update), then run this again. Nothing was changed."
     fi
-    cp "$TEMPLATE_DIR/compose.yaml" "$ROUTER_DIR/compose.yaml"
-    printf '%s\n' "$REVISION" > "$ROUTER_DIR/revision"
+}
+
+# The router's .env and routes on a first run (the .env is kept once written: it is the one answer every
+# installation reads its network and address from). Under the lock.
+prepare() {
     [ -f "$ROUTER_DIR/.env" ] || (umask 077 && cp "$TEMPLATE_DIR/router.env.example" "$ROUTER_DIR/.env")
     [ -f "$ROUTER_DIR/routes" ] || : > "$ROUTER_DIR/routes"
 }
 
-# Renders the routes given, checks the result with HAProxy, and only then makes both current. A running router
-# reloads in place; one not running is left for `start` (on a first join it cannot bind 80 and 443 until this
-# installation's edge has let go of them).
+# Renders the routes given, checks the result with HAProxy, and only then makes them, the configuration, this
+# release's compose file and its revision current — a refusal changes none of them. A running router reloads in
+# place; one not running is left for `start` (on a first join it cannot bind 80 and 443 until this installation's
+# edge has let go of them).
 apply() {
     next_routes="$1"
+    refuse_downgrade
+    # Handed to Compose, not HAProxy, but checked the same way: where the router listens.
+    checked KERN_ROUTER_BIND "$IPV4|::" >/dev/null
+    checked KERN_ROUTER_HTTP_PORT "$PORT" >/dev/null
+    checked KERN_ROUTER_HTTPS_PORT "$PORT" >/dev/null
     mkdir -p "$ROUTER_DIR/conf.next"
 
     # In a subshell, so a refusal (a bad line, a bad setting) leaves nothing half-written behind either.
@@ -273,6 +290,8 @@ apply() {
     mv "$ROUTER_DIR/conf.next/haproxy.cfg" "$ROUTER_DIR/conf/haproxy.cfg"
     rmdir "$ROUTER_DIR/conf.next"
     mv "$next_routes" "$ROUTER_DIR/routes"
+    cp "$TEMPLATE_DIR/compose.yaml" "$ROUTER_DIR/compose.yaml"
+    printf '%s\n' "$REVISION" > "$ROUTER_DIR/revision"
 
     if running; then
         # A reload, not a stop: the master starts workers on the new configuration within a second, and the old

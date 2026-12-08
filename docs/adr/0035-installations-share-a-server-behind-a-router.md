@@ -146,3 +146,11 @@ CI renders with mawk. The lock is taken before anything in the router's folder c
 rather than continuing without it. `scripts/router.sh check-compose` is the one Compose 2.24 check, asked by the
 installer and by `join`/`up`; `valid-domain` is the installer's question about a name. The router listens on IPv4
 by default (`KERN_ROUTER_BIND`): through Docker's proxy every IPv6 visitor would arrive from one address.
+
+**After the second pentest (2026-12-08).** Every change asks the downgrade check — `remove` and `leave` too — and
+this release's compose file and revision are installed only once HAProxy has accepted the configuration. The
+checks run in the C locale (`é` is not a letter there), and the router's folder, listen address and ports are
+checked like its other settings. The environment file has one writer (`scripts/env-file.sh`): locked, one line per
+key, a value with a line break refused, the old text kept until the new is in, and nothing left beside the file
+when a run is stopped; `env_value` reads it as Compose does (the last line, quotes and ` #` comments).
+`scripts/tests/env-file.sh` tests both, with mawk too.

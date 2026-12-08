@@ -101,6 +101,7 @@ smoke:
 		*) port="$$(env_value EDGE_HTTPS_PORT)" ;; \
 	esac; \
 	port="$${port:-443}"; \
+	case "$$port" in *[!0-9]*) echo "Not a port: $$port" >&2; exit 1 ;; esac; \
 	if scripts/router.sh valid-domain "$$site"; then \
 		set -- --resolve "$$site:$$port:127.0.0.1"; base="https://$$site:$$port"; \
 	else \

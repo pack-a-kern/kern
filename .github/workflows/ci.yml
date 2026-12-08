@@ -532,6 +532,9 @@ jobs:
       - name: Installer answers
         run: sh scripts/tests/install-optional-services.sh
 
+      - name: Environment file helpers
+        run: sh scripts/tests/env-file.sh
+
       - name: Router tests
         run: sh scripts/tests/router.sh
 

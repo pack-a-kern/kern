@@ -31,12 +31,12 @@ die() {
 }
 
 # The environment first, so `make update` can check a version before writing it to .env.
-from_env_file() {
-    sed -n "s/^$1=//p" apps/api/.env 2>/dev/null | tail -n 1
-}
-IMAGES="${KERN_IMAGES:-$(from_env_file KERN_IMAGES)}"
-VERSION="${KERN_VERSION:-$(from_env_file KERN_VERSION)}"
-SIGNER="${KERN_IMAGES_SIGNER:-$(from_env_file KERN_IMAGES_SIGNER)}"
+ENV_FILE=apps/api/.env
+# shellcheck source=scripts/env-file.sh
+. scripts/env-file.sh
+IMAGES="${KERN_IMAGES:-$(env_value KERN_IMAGES)}"
+VERSION="${KERN_VERSION:-$(env_value KERN_VERSION)}"
+SIGNER="${KERN_IMAGES_SIGNER:-$(env_value KERN_IMAGES_SIGNER)}"
 
 [ -n "$IMAGES" ] || die 'KERN_IMAGES is empty: this installation builds its own images, and there is nothing to verify.'
 [ -n "$VERSION" ] || die 'KERN_VERSION is empty: there is no release to check the images against.'

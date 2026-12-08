@@ -33,7 +33,7 @@ die() {
 }
 
 release_value() {
-    sed -n "s/^$1=//p" RELEASE | tail -n 1
+    env_value "$1" RELEASE
 }
 
 VERSION="${1:-}"
@@ -72,7 +72,7 @@ if [ "$PHASE" = fetch ]; then
     docker cp "$CONTAINER:/kern/." "$STAGE" >/dev/null
     docker rm "$CONTAINER" >/dev/null
 
-    [ "$(sed -n 's/^KERN_VERSION=//p' "$STAGE/RELEASE")" = "$VERSION" ] \
+    [ "$(env_value KERN_VERSION "$STAGE/RELEASE")" = "$VERSION" ] \
         || die "The files fetched say they are not release $VERSION. Nothing was changed."
 
     # Each file renamed into place, so a script that is running — this one included — keeps reading

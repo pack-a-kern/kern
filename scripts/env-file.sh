@@ -2,63 +2,103 @@
 # Shared by the server scripts that read and write apps/api/.env (install.sh, update.sh, workspace.sh, router.sh)
 # and by the Makefile. Sourced, not run: the caller sets ENV_FILE first.
 
-# The value of KEY in FILE (default ENV_FILE), or nothing: the first line that sets it, as compose and Laravel
-# read it, with one pair of surrounding quotes taken off. The key is matched as text, never as a pattern.
+# The value of KEY in FILE (default ENV_FILE), or nothing, read as Docker Compose reads it — these scripts decide
+# what Compose will run: the last line that sets it; a value in double or single quotes is what is between them;
+# an unquoted one ends before ` #`, and its spaces either side are not part of it. The key is matched as text,
+# never as a pattern. (Laravel takes the first of two lines that set a key, Compose the last: set_env leaves one.)
 env_value() {
     [ -f "${2:-$ENV_FILE}" ] || return 0
     awk -v key="$1" '
-        index($0, key "=") == 1 {
-            value = substr($0, length(key) + 2)
-            if (length(value) >= 2 && (value ~ /^".*"$/ || value ~ /^\047.*\047$/)) value = substr(value, 2, length(value) - 2)
+        index($0, key "=") == 1 { found = 1; value = substr($0, length(key) + 2) }
+        END {
+            if (!found) exit
+            quote = substr(value, 1, 1)
+            if ((quote == "\"" || quote == "\047") && (end = index(substr(value, 2), quote)) > 0) {
+                value = substr(value, 2, end - 1)
+            } else {
+                if ((comment = index(value, " #")) > 0) value = substr(value, 1, comment - 1)
+                sub(/^[ \t]+/, "", value)
+                sub(/[ \t]+$/, "", value)
+            }
             print value
-            exit
         }
     ' "${2:-$ENV_FILE}"
 }
 
-# Remove every line that sets KEY, the same way set_env writes: copied into the file, so it keeps its inode,
-# owner and mode, and a container that has it mounted sees the change.
-unset_env() {
-    _kern_env_tmp="$(umask 077 && mktemp "$ENV_FILE.XXXXXX")" || return 1
-    if ! (umask 077 && awk -v key="$1" 'index($0, key "=") != 1' "$ENV_FILE" > "$_kern_env_tmp"); then
-        rm -f "$_kern_env_tmp"
+# Set KEY to VALUE: in place where the key is already there, and every later line that sets it removed, so the
+# file says one thing to Compose and Laravel alike. A commented line with exactly one space (`# KEY=`) is a
+# placeholder `.env.example` ships for a value whose working default is unset, and is replaced; the indented
+# examples in the prose above it are not, so the documentation survives. Otherwise the line is added at the end.
+# A value with a line break in it is refused: it would be a second line, setting whatever it says.
+set_env() {
+    case "$2" in *'
+'*)
+        printf 'The value for %s has a line break in it; %s was not changed.\n' "$1" "$ENV_FILE" >&2
         return 1
-    fi
-
-    cat "$_kern_env_tmp" > "$ENV_FILE"
-    rm -f "$_kern_env_tmp"
+        ;;
+    esac
+    kern_env_rewrite set "$1" "$2"
 }
 
-# Set one variable in the environment file, keeping the sentence above it that explains what it is.
+# Remove every line that sets KEY.
+unset_env() {
+    kern_env_rewrite unset "$1" ''
+}
+
+# The one writer of the environment file, which holds every credential the installation has.
 #
-# In place where the key is already there. A commented line with exactly one space (`# KEY=`) is a placeholder
-# `.env.example` ships for a value whose working default is unset, and is replaced; the indented examples in the
-# prose above it are not, so the documentation survives. Otherwise the line is added at the end.
-#
-# The value arrives through the environment rather than as an awk `-v`, which would read a backslash in a
-# password as an escape, and is never interpolated into a pattern.
-#
-# The new text is written to a private temporary copy (a umask of its own, scoped to the subshell because a
-# umask is inherited) and then copied *into* the file, not moved over it: the file keeps its inode, owner and
-# mode — whatever the installation chose — and a container that has it mounted sees the change.
-set_env() {
-    # A name of its own beside the file (so on the same filesystem), so two runs never share one; removed when
-    # the rewrite fails too. No trap: the scripts that source this set their own, which one here would replace.
-    _kern_env_tmp="$(umask 077 && mktemp "$ENV_FILE.XXXXXX")" || return 1
-    if ! (umask 077 && KERN_ENV_VALUE="$2" awk -v key="$1" '
-        BEGIN { written = 0 }
-        !written && (index($0, key "=") == 1 || index($0, "# " key "=") == 1) {
+# - One at a time: a lock beside the file (KERN_ENV_LOCK_WAIT seconds to get it), so update.sh, workspace.sh and
+#   router.sh never write over each other's change.
+# - The value arrives through the environment rather than as an awk `-v`, which would read a backslash in a
+#   password as an escape, and is never interpolated into a pattern.
+# - The new text is written to a private copy beside the file (umask 077, the same filesystem) and then copied
+#   *into* the file, not moved over it: the file keeps its inode, owner and mode, and a container that has it
+#   mounted sees the change. A second private copy holds the old text until that has worked, and is put back if
+#   it did not (a full disk); a signal waits until the copy is done.
+# - In a subshell, with traps of its own: the caller's are untouched, and whatever ends it, the copies and the
+#   lock go with it. Kept only if putting the old text back failed, and then said where it is.
+kern_env_rewrite() (
+    lock="$ENV_FILE.lock"
+    tries=0
+    until mkdir "$lock" 2>/dev/null; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge "${KERN_ENV_LOCK_WAIT:-30}" ]; then
+            printf '%s is being changed by another run (or one stopped half-way: remove %s once nothing is running).\n' "$ENV_FILE" "$lock" >&2
+            exit 1
+        fi
+        sleep 1
+    done
+    new=''
+    old=''
+    trap 'rm -f "$new" "$old"; rmdir "$lock" 2>/dev/null || true' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    umask 077
+
+    new="$(mktemp "$ENV_FILE.XXXXXX")" && old="$(mktemp "$ENV_FILE.XXXXXX")" || exit 1
+    KERN_ENV_VALUE="$3" awk -v mode="$1" -v key="$2" '
+        index($0, key "=") == 1 {
+            if (mode == "set" && !written) { print key "=" ENVIRON["KERN_ENV_VALUE"]; written = 1 }
+            next
+        }
+        mode == "set" && !written && index($0, "# " key "=") == 1 {
             print key "=" ENVIRON["KERN_ENV_VALUE"]
             written = 1
             next
         }
         { print }
-        END { if (!written) print key "=" ENVIRON["KERN_ENV_VALUE"] }
-    ' "$ENV_FILE" > "$_kern_env_tmp"); then
-        rm -f "$_kern_env_tmp"
-        return 1
-    fi
+        END { if (mode == "set" && !written) print key "=" ENVIRON["KERN_ENV_VALUE"] }
+    ' "$ENV_FILE" > "$new" || exit 1
+    cat "$ENV_FILE" > "$old" || exit 1
 
-    cat "$_kern_env_tmp" > "$ENV_FILE"
-    rm -f "$_kern_env_tmp"
-}
+    trap '' INT TERM
+    if ! cat "$new" > "$ENV_FILE"; then
+        if cat "$old" > "$ENV_FILE"; then
+            printf '%s could not be written; it is as it was.\n' "$ENV_FILE" >&2
+        else
+            printf '%s could not be written, nor put back. Its previous contents are in %s.\n' "$ENV_FILE" "$old" >&2
+            old=''
+        fi
+        exit 1
+    fi
+)

@@ -10,6 +10,10 @@
 .env
 !/.env
 .env.*.local
+# The environment file's private copies and its lock (scripts/env-file.sh), should a write be killed half-way:
+# each holds every credential the installation has.
+/apps/api/.env.*
+!/apps/api/.env.example
 
 # Dependencies and the caches tools keep beside them, wherever a tool was run from.
 node_modules/
