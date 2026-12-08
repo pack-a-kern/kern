@@ -31,7 +31,9 @@
         <title inertia>{{ config('app.name') }}</title>
 
         @viteReactRefresh
-        @vite(['resources/css/app.css', 'resources/js/app.tsx'])
+        {{-- The page's own script too, so it downloads beside the entry rather than after it: each page is a
+             file of its own (app.tsx), fetched when first opened. --}}
+        @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
         @inertiaHead
     </head>
     <body class="antialiased">

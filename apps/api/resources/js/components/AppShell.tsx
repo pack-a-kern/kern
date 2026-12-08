@@ -631,7 +631,7 @@ function NavRow({
                 {rowBody}
             </button>
         ) : (
-            <Link href={item.href} aria-current={active ? 'page' : undefined} className={rowClass}>
+            <Link href={item.href} prefetch aria-current={active ? 'page' : undefined} className={rowClass}>
                 {rowBody}
             </Link>
         );
@@ -680,6 +680,7 @@ function NavRow({
                                     <li key={child.href}>
                                         <Link
                                             href={child.href}
+                                            prefetch
                                             aria-current={childActive ? 'page' : undefined}
                                             className="nav-item nav-item-child"
                                         >
@@ -715,6 +716,7 @@ function FiscalSnapshot(): JSX.Element | null {
     return (
         <Link
             href={TAXES_HREF}
+            prefetch
             className="border-border hover:border-ring/40 mx-2.5 mt-4 mb-3 block rounded-xl border bg-[#F8FAFC] p-2.5 transition-colors dark:bg-[#2A2C30]"
         >
             <div className="flex items-center justify-between gap-2">
@@ -889,6 +891,7 @@ function BottomNav({ currentUrl: loadedUrl }: { currentUrl: string }): JSX.Eleme
                             <Link
                                 key={page.href}
                                 href={page.href ?? '/'}
+                                prefetch
                                 className="bottom-page"
                                 onClick={() => {
                                     setGoing(page.href ?? null);
@@ -916,6 +919,7 @@ function BottomNav({ currentUrl: loadedUrl }: { currentUrl: string }): JSX.Eleme
                         <Link
                             key={groupKey(item)}
                             href={firstHref(item) ?? '/'}
+                            prefetch
                             className="bottom-tab"
                             onClick={() => {
                                 setGoing(firstHref(item) ?? null);

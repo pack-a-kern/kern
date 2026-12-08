@@ -1,6 +1,6 @@
 import '../css/app.css';
 
-import { createInertiaApp } from '@inertiajs/react';
+import { createInertiaApp, router } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
 import { cspNonce, shareCspNonce } from './lib/cspNonce';
 import { registerServiceWorker } from './lib/registerServiceWorker';
@@ -27,6 +27,8 @@ let appName = '';
  * and the setup screen — a signed-in person is held there until the install can compute (ADR 0027),
  * so it wears its own full-page layout, not the shell whose every destination the gate has closed.
  */
+const PAGES = import.meta.glob<{ default: React.ComponentType }>('./pages/**/*.tsx');
+
 const PAGES_WITHOUT_SHELL = new Set(['home', 'auth/login', 'auth/verify-email', 'setup/index']);
 
 // Before anything renders, so the first dialog's `<style>` already carries the page nonce.
@@ -38,6 +40,22 @@ adoptSubjectFromLink();
 
 const nonce = cspNonce();
 
+// A menu link prefetches its page on hover (`<Link prefetch>`); this fetches the page's script at the same
+// moment, so the click finds both the data and the code already here. A response that is not a page is
+// left alone: the click will say what went wrong.
+router.on('prefetched', (event) => {
+    try {
+        const page: unknown = JSON.parse(event.detail.response.data);
+        const component = typeof page === 'object' && page !== null && 'component' in page ? page.component : null;
+
+        if (typeof component === 'string') {
+            void PAGES[`./pages/${component}.tsx`]?.();
+        }
+    } catch {
+        // Not JSON: nothing to warm.
+    }
+});
+
 void createInertiaApp({
     // On the `<style>` Inertia inserts for its progress bar and its error dialog — see lib/cspNonce.ts.
     // Left out, not passed as undefined, when the page carries none.
@@ -46,15 +64,16 @@ void createInertiaApp({
     // The application's frame around every page but the ones before sign-in — kept mounted between
     // pages, so a click swaps the screen and nothing around it (see AppShell).
     layout: (name) => (PAGES_WITHOUT_SHELL.has(name) ? undefined : AppShell),
+    // Each page is its own file, fetched the first time it is opened: bundled eagerly, the first visit
+    // downloaded every screen of every workspace (one 2 MB script) to show one of them.
     resolve: (name) => {
-        const pages = import.meta.glob<{ default: React.ComponentType }>('./pages/**/*.tsx', { eager: true });
-        const page = pages[`./pages/${name}.tsx`];
+        const page = PAGES[`./pages/${name}.tsx`];
 
         if (!page) {
             throw new Error(`Unknown Inertia page component: ${name}`);
         }
 
-        return page;
+        return page().then((module) => module.default);
     },
     setup({ el, App, props }) {
         appName = appNameFrom(props.initialPage.props);
