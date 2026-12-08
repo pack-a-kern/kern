@@ -112,9 +112,9 @@ it('throttles every public route that takes a POST, bar the one Laravel guards i
 
 it('has routes from every workspace to check in the first place', function (): void {
     // A filter that stopped matching would make the assertions above pass by examining nothing.
-    $keys = array_keys(signInRoutesByKey());
+    $routes = array_keys(signInRoutesByKey());
 
-    expect(count($keys))->toBeGreaterThan(250)
-        ->and(array_filter($keys, static fn (string $key): bool => str_contains($key, 'api/v1/subjects/')))->not->toBeEmpty()
-        ->and(array_filter($keys, static fn (string $key): bool => str_contains($key, 'companies')))->not->toBeEmpty();
+    expect(count($routes))->toBeGreaterThan(250)
+        ->and(array_filter($routes, static fn (string $route): bool => str_contains($route, 'api/v1/subjects/')))->not->toBeEmpty()
+        ->and(array_filter($routes, static fn (string $route): bool => str_contains($route, 'companies')))->not->toBeEmpty();
 });
