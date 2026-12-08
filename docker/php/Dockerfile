@@ -133,6 +133,9 @@ COPY --from=ext-builder /usr/local/etc/php/conf.d /usr/local/etc/php/conf.d
 # libzstd1 comes with the base image at 1.5.7+dfsg-1, which Trivy flags for CVE-2026-124851 (Zstandard
 # information disclosure via an uninitialised buffer, HIGH), fixed in Debian's +deb13u1 (2026-11-25).
 # Drop it once `make pins` reports a base that ships the fixed build.
+#
+# OpenSSL comes at 3.5.7-1~deb13u3, flagged for CVE-2026-107494 and CVE-2026-124709 (QUIC denial of service,
+# HIGH), fixed in Debian's 3.5.10-1~deb13u1. Same rule: drop the three once a base ships it.
 RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -149,6 +152,9 @@ RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
         libkrb5-3=1.21.3-5+deb13u2 \
         libk5crypto3=1.21.3-5+deb13u2 \
         libkrb5support0=1.21.3-5+deb13u2 \
+        libssl3t64=3.5.10-1~deb13u1 \
+        openssl=3.5.10-1~deb13u1 \
+        openssl-provider-legacy=3.5.10-1~deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-kern.ini
