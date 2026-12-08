@@ -196,6 +196,19 @@ return [
         // task; the latest is always the current one. The portal holds acts back to the nineteenth
         // century; the tax law this application reads starts with the Codul fiscal of 2015.
         'min_year' => (int) env('LEGISLATION_MIN_YEAR', 2015),
+
+        // The act types a law can be read as, as the portal files them, without diacritics: an emergency
+        // ordinance is its own type, "ORDONANTA DE URGENTA", not an "ORDONANTA". In config, so an operator
+        // adding "CIRCULARA" needs no code change — `ext_source_documents.document_type` is an
+        // unconstrained string (the BNR importer writes `FX_DAILY`/`FX_YEARLY` through the same column).
+        //
+        // Keep values stable once used: `document_type` is part of `source_documents_identity_unique`, so
+        // re-reading the same act under a renamed type creates a second document rather than a new version
+        // of the first.
+        'document_types' => array_values(array_filter(array_map(
+            trim(...),
+            explode(',', (string) env('OPERATIONS_LEGISLATION_DOCUMENT_TYPES', 'LEGE,ORDONANTA,ORDONANTA DE URGENTA,HOTARARE,ORDIN,DECIZIE')),
+        ))),
     ],
 
     // How the setup screen (ADR 0027) waits while an import it started runs: it re-asks readiness
@@ -207,5 +220,15 @@ return [
         'poll_ms' => (int) env('LEGISLATION_SETUP_POLL_MS', 3000),
         'poll_ceiling_ms' => (int) env('LEGISLATION_SETUP_POLL_CEILING_MS', 180000),
         'ready_redirect_ms' => (int) env('LEGISLATION_SETUP_READY_REDIRECT_MS', 1200),
+    ],
+
+    // The timing of this package's tasks, declared by the application that runs them (`Kern\TaxRomania\TaxOsTasks`).
+    'schedule' => [
+        // Weekly, at night: a law gains a consolidation when an amendment enters into force, a
+        // few times a year — reading it within the week is soon enough, and the night is quiet.
+        'sync' => env('OPERATIONS_CRON_LEGISLATION_SYNC', '0 3 * * 0'),
+        // ADR 0025: no default — the values are in .env.example; a schedule missing is reported by name, unscheduled.
+        'watch' => env('OPERATIONS_CRON_LEGISLATION_WATCH'),
+        'user_agents' => env('OPERATIONS_CRON_SOURCES_USER_AGENTS'),
     ],
 ];

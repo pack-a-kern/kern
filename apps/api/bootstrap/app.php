@@ -7,6 +7,8 @@ use App\Http\Middleware\ConcealWithoutPermission;
 use App\Http\Middleware\ContentSecurityPolicy;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireBootstrapped;
+use App\Http\Middleware\ShowTheActiveWorkspace;
+use App\Http\Middleware\StayInActiveWorkspace;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
@@ -19,16 +21,16 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
+use Kern\Operations\DataTransferObjects\ScheduledTaskDefinition;
+use Kern\Operations\Enums\TaskRunTrigger;
+use Kern\Operations\Jobs\RunOperationTask;
+use Kern\Operations\Services\ScheduledTaskRegistry;
 use Kern\Platform\Identity\Exceptions\AccountSuspendedException;
 use Kern\Platform\Identity\Http\Middleware\EndInactiveAccountSession;
 use Kern\Platform\Identity\Http\Middleware\RecordSessionActivity;
 use Kern\Platform\Identity\Http\Middleware\RequiresRecentVerification;
 use Kern\Platform\Identity\Http\Middleware\RequireVerifiedEmail;
 use Kern\Platform\Tenancy\Exceptions\UnauthorizedTenantAccessException;
-use Kern\TaxRomania\Operations\DataTransferObjects\ScheduledTaskDefinition;
-use Kern\TaxRomania\Operations\Enums\TaskRunTrigger;
-use Kern\TaxRomania\Operations\Jobs\RunOperationTask;
-use Kern\TaxRomania\Operations\Services\ScheduledTaskRegistry;
 use Kern\TaxRomania\Spv\Exceptions\SpvAlreadySignedInException;
 use Kern\TaxRomania\Spv\Exceptions\SpvRunFailedException;
 use Kern\TaxRomania\Spv\Exceptions\SpvSignInRequiredException;
@@ -83,6 +85,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // install is not yet bootstrapped is redirected to the setup checklist (ADR 0027 step
             // 5). It never touches the API, so the requests that make the install ready still run.
             RequireBootstrapped::class,
+            // Before Inertia and every controller: what another workspace owns is not listed in this one.
+            ShowTheActiveWorkspace::class,
             HandleInertiaRequests::class,
         ]);
         // On every request, not the web group: an address no route matches is answered before any
@@ -114,7 +118,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => PermissionMiddleware::class,
             'conceal-without' => ConcealWithoutPermission::class,
             'role' => RoleMiddleware::class,
+            // On each workspace's page group (routes/web.php): its pages open only in it (ADR 0034 §5).
+            'workspace' => StayInActiveWorkspace::class,
         ]);
+        // `guest` sends a signed-in visitor of the sign-in form on to the home of their workspace, whichever it is.
+        $middleware->redirectUsersTo('/workspace');
     })
     ->withSchedule(function (Schedule $schedule): void {
         // A heartbeat the container's healthcheck reads, so "the scheduler is alive" is answered by
@@ -139,7 +147,7 @@ return Application::configure(basePath: dirname(__DIR__))
         //  - the **file**, read by `docker/php/scheduler-healthcheck.php` inside this same
         //    container. Local on purpose: a healthcheck that went red because Redis was down would
         //    restart a scheduler that is working perfectly.
-        //  - the **cache**, read by `Kern\TaxRomania\Operations\Services\ProbeSchedulerStatus` in the
+        //  - the **cache**, read by `Kern\Operations\Services\ProbeSchedulerStatus` in the
         //    `app` container for /admin/operatiuni. That is a *different* container with its own
         //    tmpfs — it cannot see the file at all, and a screen that reported a healthy scheduler
         //    as stalled would be worse than no screen.
@@ -180,8 +188,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // Everything below the heartbeat comes from `ScheduledTaskRegistry`, not from literals
         // here. The split it enforces is the security property, and it is worth stating plainly:
         //
-        //   *which* tasks exist  -> Kern\TaxRomania\Operations\Enums\OperationTask, a closed PHP enum
-        //   *when* they run      -> config/operations.php, env-overridable
+        //   *which* tasks exist  -> Kern\Operations\Tasks\TaskRegistry, declared in code and sealed at boot
+        //   *when* they run      -> each task's package config, env-overridable
         //   *whether* they run   -> scheduled_tasks.enabled, the one runtime-mutable bit
         //
         // So an administrator can pause the BNR import from /admin/operatiuni and it stops within
@@ -219,7 +227,7 @@ return Application::configure(basePath: dirname(__DIR__))
             $schedule->job(new RunOperationTask($definition->task, TaskRunTrigger::SCHEDULED, null))
                 ->cron($cronExpression)
                 ->timezone($definition->timezone)
-                ->name('operations:' . $definition->task->value)
+                ->name('operations:' . $definition->task->key)
                 ->withoutOverlapping();
         }
 
@@ -232,7 +240,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // brief are explicit that re-fetching a multi-megabyte document on a tight loop is abusive
         // to a public service — the defensible cadence for a single, specifically-named document
         // (once one is chosen operationally) is weekly at most, off-peak. It is absent from
-        // `OperationTask` too, and for a second reason: it takes a URL and a document type, which
+        // the declared tasks too, and for a second reason: it takes a URL and a document type, which
         // is an ingestion decision with a provenance consequence (BLUEPRINT.md §7.1), not a button.
     })
     ->withExceptions(function (Exceptions $exceptions): void {

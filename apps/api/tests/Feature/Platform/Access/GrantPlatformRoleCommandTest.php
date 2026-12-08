@@ -2,12 +2,10 @@
 
 declare(strict_types=1);
 
-use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Testing\PendingCommand;
 use Kern\Platform\Access\SuperAdministratorRole;
-use Kern\Platform\Identity\Actions\EraseUser;
 use Kern\Platform\Identity\Enums\UserStatus;
 use Kern\Platform\Identity\Models\User;
 
@@ -62,17 +60,3 @@ it('counts only active super administrators as somebody left', function (string 
 
     expect(SuperAdministratorRole::isHeldBy($last->refresh()))->toBeTrue();
 })->with(['suspended' => [UserStatus::SUSPENDED->value], 'erased' => [UserStatus::DELETED->value]]);
-
-it('takes the roles off accounts erased before erasure did so itself', function (): void {
-    $tombstone = User::factory()->create(['status' => UserStatus::DELETED->value]);
-    $tombstone->assignRole(SuperAdministratorRole::NAME);
-    $active = User::factory()->create();
-    $active->assignRole(SuperAdministratorRole::NAME);
-
-    $migration = require packageRoot(EraseUser::class) . '/database/migrations/2026_10_21_100000_remove_platform_roles_from_erased_accounts.php';
-    assert($migration instanceof Migration && method_exists($migration, 'up'));
-    $migration->up();
-
-    expect($tombstone->refresh()->getRoleNames()->all())->toBe([])
-        ->and(SuperAdministratorRole::isHeldBy($active->refresh()))->toBeTrue();
-});

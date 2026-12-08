@@ -51,19 +51,19 @@ it('is null for a company it does not have', function (): void {
 });
 
 /** A company in Sector 1, principal CAEN 4110 (Rev.2), authorised for 6820 (Rev.2) and 4120 (Rev.3). */
-function nordis(): void
+function exempluImpex(): void
 {
     $place = Kern\Companies\Models\PlaceName::create([
         'county_name' => 'Bucureşti', 'locality_name' => 'Bucureşti Sectorul 1', 'county_siruta_code' => 403, 'locality_siruta_code' => 179132,
     ]);
     Company::create([
-        'cui' => '43314643', 'name' => 'NORDIS HERASTRAU S.R.L.', 'reg_com' => 'J40/15218/2020',
+        'cui' => '12345674', 'name' => 'EXEMPLU IMPEX S.R.L.', 'reg_com' => 'J40/1234/2020',
         'caen_code' => '4110', 'caen_revision' => 'rev2', 'place_name_id' => $place->id,
         'source' => 'onrc',
     ]);
 
     foreach ([['4110', '2'], ['6820', '2'], ['4120', '3'], ['0111', '0']] as [$code, $edition]) {
-        CompanyCaen::create(['reg_com' => 'J40/15218/2020', 'caen_code' => $code, 'caen_version' => $edition, 'source' => 'caen_authorized']);
+        CompanyCaen::create(['reg_com' => 'J40/1234/2020', 'caen_code' => $code, 'caen_version' => $edition, 'source' => 'caen_authorized']);
     }
 
     foreach ([['rev2', '4110', 'Dezvoltare (promovare) imobiliară'], ['rev2', '6820', 'Închirierea bunurilor imobiliare proprii'],
@@ -76,9 +76,9 @@ function nordis(): void
 }
 
 it('names every CAEN code it shows, in the edition it is in', function (): void {
-    nordis();
+    exempluImpex();
 
-    $profile = app(CompanyProfile::class)->forCui('43314643');
+    $profile = app(CompanyProfile::class)->forCui('12345674');
 
     expect($profile->caenLabels)->toBe([
         'rev2:4110' => 'Dezvoltare (promovare) imobiliară',
@@ -90,9 +90,9 @@ it('names every CAEN code it shows, in the edition it is in', function (): void 
 });
 
 it('places the company in its county and locality, from SIRUTA', function (): void {
-    nordis();
+    exempluImpex();
 
-    $profile = app(CompanyProfile::class)->forCui('43314643');
+    $profile = app(CompanyProfile::class)->forCui('12345674');
 
     expect($profile->county?->county_plate)->toBe('B')
         ->and($profile->locality?->name)->toBe('Sector 1')
@@ -100,9 +100,9 @@ it('places the company in its county and locality, from SIRUTA', function (): vo
 });
 
 it('reads a profile in the same number of queries however much the company has', function (): void {
-    nordis();
+    exempluImpex();
     // In the same place: a place costs the same three reads (it, its county, its locality) to any company.
-    Company::create(['cui' => '200', 'name' => 'GOL SRL', 'place_name_id' => Company::query()->findOrFail('43314643')->place_name_id, 'source' => 'onrc']);
+    Company::create(['cui' => '200', 'name' => 'GOL SRL', 'place_name_id' => Company::query()->findOrFail('12345674')->place_name_id, 'source' => 'onrc']);
 
     $count = static function (string $cui): int {
         DB::flushQueryLog();
@@ -112,5 +112,5 @@ it('reads a profile in the same number of queries however much the company has',
         return count(DB::getQueryLog());
     };
 
-    expect($count('43314643'))->toBe($count('200') + 3); // + its ONRC states, the authorised activities and their labels, once each
+    expect($count('12345674'))->toBe($count('200') + 3); // + its ONRC states, the authorised activities and their labels, once each
 });

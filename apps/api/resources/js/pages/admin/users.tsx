@@ -227,7 +227,7 @@ export default function AdminUsers(): JSX.Element {
             await impersonateUser(user.id);
             // A full load, not a client-side visit: every screen behind this one was rendered for
             // somebody else, and the session that fetched it is no longer the session in force.
-            window.location.assign('/dashboard');
+            window.location.assign('/workspace');
         } catch (cause: unknown) {
             toast.error(
                 t((d) => d.pages.adminUsers.loginAsFailed),

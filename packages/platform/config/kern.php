@@ -55,4 +55,10 @@ return [
         'sizes' => env('KERN_PAGE_SIZES'),
         'default' => env('KERN_PAGE_SIZE_DEFAULT'),
     ],
+
+    // How long the health page waits for each service before calling it unreachable. Short on
+    // purpose: the page answers "is it up", and a service that takes longer is not, for a person.
+    'health' => [
+        'timeout_seconds' => (int) env('OPERATIONS_HEALTH_TIMEOUT_SECONDS', 3),
+    ],
 ];

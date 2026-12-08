@@ -23,6 +23,7 @@
         "kern/investments": "@dev",
         "kern/legislation": "@dev",
         "kern/notifications": "@dev",
+        "kern/operations": "@dev",
         "kern/platform": "@dev",
         "kern/tax-romania": "@dev",
         "laravel/framework": "^13.23",
@@ -94,7 +95,13 @@
     },
     "extra": {
         "laravel": {
-            "dont-discover": []
+            "dont-discover": [
+                "kern/companies",
+                "kern/documents",
+                "kern/investments",
+                "kern/legislation",
+                "kern/tax-romania"
+            ]
         },
         "aws/aws-sdk-php": [
             "S3"

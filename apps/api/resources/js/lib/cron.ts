@@ -7,7 +7,7 @@ import type { Dictionary } from '../i18n/dictionary';
  * often enough. The expression itself stays on the screen — it is what the operator would change,
  * and the reading is a gloss on it rather than a replacement.
  *
- * Deliberately not a general cron parser. These expressions come from `config/operations.php`, where
+ * Deliberately not a general cron parser. These expressions come from each package's config, where
  * each is one `env()` away from being anything, so the shapes below are the ones that occur plus the
  * ones a person is likely to write; everything else returns `null` and the caller shows the raw
  * expression alone. A wrong reading of a schedule would be worse than no reading: somebody would

@@ -71,6 +71,10 @@ companies, the switcher included.
 The module's state lives in `apps/api/.env`, written by server commands — never by the web application, and
 never in the Settings screen, so `kern/platform`'s settings know nothing of companies.
 
+> **Since [ADR 0034](0034-an-installation-chooses-its-workspaces.md):** these commands are
+> `make workspace-on|off|purge NAME=companies` and `COMPANIES_ENABLED` is replaced by `KERN_WORKSPACES`. The
+> public domain in the table below was never built.
+
 | Command | What it does | The data |
 |---|---|---|
 | `make companies` | asks the public domain and how its certificate is proved (§4); writes `COMPANIES_ENABLED=true`, `COMPANIES_PUBLIC_DOMAIN` and the edge's list of names; runs `make migrate`; recreates `app`, `queue`, `scheduler` and the edge | the tables are created, empty |

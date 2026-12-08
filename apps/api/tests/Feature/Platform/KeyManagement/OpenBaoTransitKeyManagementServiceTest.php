@@ -101,6 +101,38 @@ it('unwraps a wrapped DEK via the transit decrypt endpoint', function (): void {
     expect($result)->toBe($plaintext);
 });
 
+it('unwraps many DEKs in batches, answering in the order asked', function (): void {
+    $plaintexts = [random_bytes(32), random_bytes(32), random_bytes(32)];
+    $sent = [];
+
+    Http::fake(function ($request) use (&$sent, $plaintexts) {
+        $batch = (array) $request->data()['batch_input'];
+        $sent[] = count($batch);
+        $offset = array_sum(array_slice($sent, 0, -1));
+
+        return Http::response(['data' => ['batch_results' => array_map(
+            static fn (int $i): array => ['plaintext' => base64_encode($plaintexts[$offset + $i])],
+            array_keys($batch),
+        )]]);
+    });
+
+    $wrapped = array_map(static fn (int $i): WrappedDataKey => new WrappedDataKey("vault:v1:k{$i}", 1), [0, 1, 2]);
+
+    expect(makeService(hmacBatchSize: 2)->unwrapDataKeys($wrapped))->toBe($plaintexts)
+        ->and($sent)->toBe([2, 1]);
+});
+
+it('refuses a whole batch when OpenBao reports an error for one of its keys', function (): void {
+    Http::fake([
+        'openbao.test/v1/transit/decrypt/tax-subject-kek' => Http::response(['data' => ['batch_results' => [
+            ['plaintext' => base64_encode(random_bytes(32))],
+            ['error' => 'cipher: message authentication failed'],
+        ]]]),
+    ]);
+
+    makeService()->unwrapDataKeys([new WrappedDataKey('vault:v1:a', 1), new WrappedDataKey('vault:v1:b', 1)]);
+})->throws(KeyManagementException::class);
+
 it('reads the current KEK version via the transit key-info endpoint', function (): void {
     Http::fake([
         'openbao.test/v1/transit/keys/tax-subject-kek' => Http::response([

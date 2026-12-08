@@ -19,6 +19,9 @@ use Kern\Documents\ObjectStore\Exceptions\InvalidObjectKeyException;
  */
 final readonly class ObjectKey
 {
+    /** The folder every document's files are under, in the object store and in quarantine alike. */
+    public const string ROOT = 'subjects';
+
     private function __construct(
         public string $subjectId,
         public string $documentId,
@@ -36,7 +39,7 @@ final readonly class ObjectKey
             $subjectId,
             $documentId,
             $kind,
-            sprintf('subjects/%s/documents/%s/%s', $subjectId, $documentId, $kind->filename()),
+            sprintf('%s/%s/documents/%s/%s', self::ROOT, $subjectId, $documentId, $kind->filename()),
         );
     }
 
@@ -61,7 +64,7 @@ final readonly class ObjectKey
             $subjectId,
             $documentId,
             $kind,
-            sprintf('subjects/%s/documents/%s/parts/%s/%s', $subjectId, $documentId, $partId, $kind->filename()),
+            sprintf('%s/%s/documents/%s/parts/%s/%s', self::ROOT, $subjectId, $documentId, $partId, $kind->filename()),
         );
     }
 
@@ -81,7 +84,7 @@ final readonly class ObjectKey
     public static function fromStoredPath(string $path): self
     {
         $matched = preg_match(
-            '#^subjects/(?<subject>[^/]+)/documents/(?<document>[^/]+)/(?:parts/(?<part>[^/]+)/)?(?<file>[^/]+)$#',
+            '#^' . self::ROOT . '/(?<subject>[^/]+)/documents/(?<document>[^/]+)/(?:parts/(?<part>[^/]+)/)?(?<file>[^/]+)$#',
             $path,
             $matches,
         );

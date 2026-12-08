@@ -75,12 +75,12 @@ it('refuses an unquoted line that, joined with the next, has too many columns â€
 });
 
 it('reads a caret-delimited CSV the way the ONRC dump ships it, BOM and all', function (): void {
-    $path = writeTmp('.csv', "\u{FEFF}DENUMIRE^CUI^FORMA_JURIDICA\nNORDIS HERASTRAU S.R.L.^43314643^SRL\n");
+    $path = writeTmp('.csv', "\u{FEFF}DENUMIRE^CUI^FORMA_JURIDICA\nEXEMPLU IMPEX S.R.L.^12345674^SRL\n");
 
     $rows = iterator_to_array(TabularReader::rows($path, 'csv', '^'));
 
     expect($rows)->toHaveCount(1)
-        ->and($rows[0])->toBe(['denumire' => 'NORDIS HERASTRAU S.R.L.', 'cui' => '43314643', 'forma_juridica' => 'SRL']);
+        ->and($rows[0])->toBe(['denumire' => 'EXEMPLU IMPEX S.R.L.', 'cui' => '12345674', 'forma_juridica' => 'SRL']);
 
     @unlink($path);
 });

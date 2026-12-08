@@ -7,6 +7,7 @@ import { fetchMfaStatus, listSessions } from '../../api/authApi';
 import { Page, PanelButton, Stat, StatGrid, Status } from '../../components/panel';
 import { useTranslation } from '../../i18n';
 import { describeApiFailure } from '../../lib/apiErrors';
+import { useWorkspaces } from '../../lib/sharedProps';
 import type { Profile } from '../../types/account';
 import type { MfaStatus, SessionSummary } from '../../types/auth';
 import AccountCard from './AccountCard';
@@ -33,6 +34,8 @@ import SignInMethods from './SignInMethods';
  */
 export default function AccountPage(): JSX.Element {
     const { t } = useTranslation();
+    // Taxpayers are TaxOS's: their tile and their guarantees only in that workspace.
+    const inTaxOs = useWorkspaces().active === 'taxos';
 
     const [profile, setProfile] = useState<Profile | null>(null);
     const [mfa, setMfa] = useState<MfaStatus | null>(null);
@@ -95,7 +98,13 @@ export default function AccountPage(): JSX.Element {
             });
 
         // Only for the summary tile, counted by the server over every taxpayer in use — the
-        // taxpayers themselves are managed on their own screen.
+        // taxpayers themselves are managed on their own screen. TaxOS's, so asked only there.
+        if (!inTaxOs) {
+            return () => {
+                active = false;
+            };
+        }
+
         void getSubjectCounts().then(
             (loaded) => {
                 if (active) {
@@ -112,7 +121,7 @@ export default function AccountPage(): JSX.Element {
         return () => {
             active = false;
         };
-    }, [reloadToken, describeFailure, t]);
+    }, [reloadToken, describeFailure, t, inTaxOs]);
 
     const reload = (): void => {
         setSessions(null);
@@ -176,15 +185,17 @@ export default function AccountPage(): JSX.Element {
                         sub={t((d) => d.pages.settingsSecurity.stats.sessionsSub)}
                         icon={<MonitorSmartphoneIcon className="size-3.5" aria-hidden="true" />}
                     />
-                    <Stat
-                        label={t((d) => d.pages.account.stats.subjects)}
-                        value={counts === null ? '—' : counts.active}
-                        sub={t((d) => d.pages.account.stats.subjectsSub).replace(
-                            '{count}',
-                            String(counts?.aiConsented ?? 0),
-                        )}
-                        icon={<UsersIcon className="size-3.5" aria-hidden="true" />}
-                    />
+                    {inTaxOs ? (
+                        <Stat
+                            label={t((d) => d.pages.account.stats.subjects)}
+                            value={counts === null ? '—' : counts.active}
+                            sub={t((d) => d.pages.account.stats.subjectsSub).replace(
+                                '{count}',
+                                String(counts?.aiConsented ?? 0),
+                            )}
+                            icon={<UsersIcon className="size-3.5" aria-hidden="true" />}
+                        />
+                    ) : null}
                 </StatGrid>
 
                 <div className="card-columns">
@@ -200,7 +211,7 @@ export default function AccountPage(): JSX.Element {
                     />
                     <PasswordCard hasPassword={profile?.hasPassword ?? false} describeFailure={describeFailure} />
                     <SignInMethods mfa={mfa} onChanged={reload} describeFailure={describeFailure} />
-                    <GuaranteesCard />
+                    <GuaranteesCard taxpayers={inTaxOs} />
                     <AppearanceCard />
                     <NotificationsCard />
                 </div>

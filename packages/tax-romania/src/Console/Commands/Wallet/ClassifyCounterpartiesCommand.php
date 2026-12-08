@@ -16,7 +16,7 @@ use Kern\TaxRomania\Wallet\Models\Counterparty;
 /**
  * Queues the counterparties nobody has answered yet, for every taxpayer that has some.
  *
- * Scheduled — `OperationTask::COUNTERPARTIES_CLASSIFY`, every ten minutes — and runnable by hand from
+ * Scheduled — the `counterparties.classify` task, every ten minutes — and runnable by hand from
  * the Tasks tab. It is what replaced asking during an import: a person uploading a statement no
  * longer waits for a model to read a hundred names, because those names are not a property of the
  * file and the answers are reused every month afterwards.

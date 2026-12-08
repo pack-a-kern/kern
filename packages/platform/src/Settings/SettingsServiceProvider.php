@@ -14,6 +14,7 @@ use Kern\Platform\KeyManagement\Contracts\KeyManagementService;
 use Kern\Platform\KeyManagement\SubjectDekService;
 use Kern\Platform\Routing\PackageRoutes;
 use Kern\Platform\Settings\Infrastructure\SystemDekRepository;
+use Kern\Platform\Settings\Services\InstalledSettings;
 use Kern\Platform\Settings\Services\StoredSettingsOverlay;
 use Kern\Platform\Settings\Support\SystemSecretCipher;
 
@@ -42,7 +43,6 @@ final class SettingsServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../../config/ai/providers.php', 'ai.providers');
-        $this->mergeConfigFrom(__DIR__ . '/../../config/ai/tasks.php', 'ai.tasks');
 
         $this->app->singleton(SystemSecretCipher::class, static function (Application $app): SystemSecretCipher {
             return new SystemSecretCipher(static function () use ($app): SubjectDekService {
@@ -75,6 +75,10 @@ final class SettingsServiceProvider extends ServiceProvider
          * inside a request that has just booted, and re-applying there would undo whatever the code
          * running it had set.
          */
+        // Which settings this installation has — read before the overlay, which would make a stored row for a
+        // package not loaded here look like a defined path.
+        $this->app->instance(InstalledSettings::class, InstalledSettings::from($this->app->make('config')));
+
         $overlay = $this->app->make(StoredSettingsOverlay::class);
         $defaults = $overlay->defaults();
         $overlay->apply();

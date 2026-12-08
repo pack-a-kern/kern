@@ -75,7 +75,7 @@ function financialsTxt(): string
     $rows = [
         // I2 = turnover 800884 (per the dictionary), I13 = current assets 153399, I18 = net profit 104292,
         // I10 = equity 196299, I7 = liabilities -57091, I20 = employees 2.
-        ['43314643', '4110', '52408', '800884', '1570', '144257', '7572', '', '-57091', '66599', '', '196299', '200', '', '153399', '900000', '795708', '61123', '0', '104292', '0', '2'],
+        ['12345674', '4110', '52408', '800884', '1570', '144257', '7572', '', '-57091', '66599', '', '196299', '200', '', '153399', '900000', '795708', '61123', '0', '104292', '0', '2'],
         // Mistyped figures: a head count no column holds, a turnover past any integer — each read as blank.
         ['14399840', '4711', '1', '99999999999999999999', '3', '4', '5', '', '7', '', '', '10', '', '', '13', '14', '15', '16', '', '18', '', '111111111111111'],
         // A filing with no fiscal code — skipped.
@@ -148,7 +148,7 @@ it('maps the I-columns through the dictionary and skips filings with no CUI', fu
         ->and(CompanyFinancial::query()->where('cui', '14399840')->sole()->only(['turnover_lei', 'employees', 'net_profit_lei']))
         ->toBe(['turnover_lei' => null, 'employees' => null, 'net_profit_lei' => 18]);
 
-    $accounts = CompanyFinancial::query()->where('cui', '43314643')->sole();
+    $accounts = CompanyFinancial::query()->where('cui', '12345674')->sole();
 
     expect($accounts->fiscal_year)->toBe(2024)
         ->and($accounts->caen_code)->toBe('4110')
@@ -255,7 +255,7 @@ it('backfills every year from the one given to the latest, oldest first', functi
         ->expectsOutputToContain('Financials WEB_UU_AN2024.txt: success')
         ->assertSuccessful();
 
-    expect(CompanyFinancial::query()->where('cui', '43314643')->orderBy('fiscal_year')->pluck('fiscal_year')->all())->toBe([2022, 2023, 2024]);
+    expect(CompanyFinancial::query()->where('cui', '12345674')->orderBy('fiscal_year')->pluck('fiscal_year')->all())->toBe([2022, 2023, 2024]);
 
     // Again from 2023: each year already read is skipped, nothing is downloaded twice.
     expect(array_map(static fn ($run): string => $run->status->value, app(ImportFinancials::class)->importSince(2023)))
@@ -342,6 +342,6 @@ it('takes each file by the year its own name carries, whatever the dataset title
         ->and($downloaded->getArrayCopy())->not->toContain('web_uu_an2013.txt')
         ->not->toContain('WEB_UU_AN2024.txt')
         ->toContain('webuu2014.csv')
-        ->and(CompanyFinancial::query()->where('cui', '43314643')->orderBy('fiscal_year')->pluck('fiscal_year')->all())
+        ->and(CompanyFinancial::query()->where('cui', '12345674')->orderBy('fiscal_year')->pluck('fiscal_year')->all())
         ->toBe([2014, 2015, 2018, 2020, 2024]);
 });

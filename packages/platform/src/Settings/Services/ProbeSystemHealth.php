@@ -250,7 +250,7 @@ final readonly class ProbeSystemHealth
 
         return $this->probe($key, function () use ($service, $path, $authenticated): ?string {
             $response = $service
-                ->request($this->http, $this->config->integer('operations.health.timeout_seconds'), $authenticated)
+                ->request($this->http, $this->config->integer('kern.health.timeout_seconds'), $authenticated)
                 ->get($service->url($path));
 
             if ($response->failed()) {
@@ -265,21 +265,28 @@ final readonly class ProbeSystemHealth
      * ClamAV speaks its own line protocol rather than HTTP: `zPING\0` is answered with `PONG\0`.
      * Anything else — including a connection that opens and stays silent, which is what a still-
      * loading freshclam looks like — is reported as degraded rather than assumed fine.
+     *
+     * Not configured where nothing scans: the scanner is `kern/documents`' (`documents.clamav`), and an
+     * installation that does not run it — no TaxOS (ADR 0034) — has no scanner to be down.
      */
     private function probeAntivirus(): ComponentHealth
     {
+        if (! $this->config->has('documents.clamav')) {
+            return ComponentHealth::notConfigured('antivirus');
+        }
+
         return $this->probe('antivirus', function (): ?string {
             $host = $this->required->string('documents.clamav.host');
             $port = $this->required->positiveInt('documents.clamav.port');
 
-            $socket = @fsockopen($host, $port, $code, $message, $this->config->integer('operations.health.timeout_seconds'));
+            $socket = @fsockopen($host, $port, $code, $message, $this->config->integer('kern.health.timeout_seconds'));
 
             if ($socket === false) {
                 throw new RuntimeException('unreachable');
             }
 
             try {
-                stream_set_timeout($socket, $this->config->integer('operations.health.timeout_seconds'));
+                stream_set_timeout($socket, $this->config->integer('kern.health.timeout_seconds'));
                 fwrite($socket, "zPING\0");
                 $reply = fread($socket, 16);
             } finally {

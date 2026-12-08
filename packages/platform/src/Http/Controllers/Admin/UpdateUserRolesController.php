@@ -48,12 +48,16 @@ final class UpdateUserRolesController
 
         $validated = $request->validate([
             'roles' => ['present', 'array'],
-            'roles.*' => ['string', Rule::in($catalogue->roles())],
+            'roles.*' => ['string', Rule::in($catalogue->shownRoles())],
         ]);
 
-        /** @var list<string> $roles */
-        $roles = array_values(array_unique($validated['roles']));
         $before = array_values(array_filter($user->getRoleNames()->all(), is_string(...)));
+        // The roles shown where the administrator is are the ones they set; a role from another workspace the
+        // person holds is not listed here, so it is kept rather than taken away unseen (ADR 0034 §5).
+        $kept = array_values(array_diff($before, $catalogue->shownRoles()));
+
+        /** @var list<string> $roles */
+        $roles = array_values(array_unique([...$validated['roles'], ...$kept]));
 
         $actor = $request->user();
         abort_unless($actor !== null, 401);
@@ -62,7 +66,9 @@ final class UpdateUserRolesController
             return SuperAdministratorRole::refusal();
         }
 
-        if ($actor->getKey() === $user->getKey() && $roles === []) {
+        // On what they chose here, not on the hidden roles kept for them: someone left with only another workspace's
+        // role has still taken away every role this screen gives.
+        if ($actor->getKey() === $user->getKey() && array_intersect($roles, $catalogue->shownRoles()) === []) {
             abort(422, __('platform::admin.roles.own_last_role'));
         }
 

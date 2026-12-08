@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Workspaces\InstalledWorkspaces;
+use App\Workspaces\Workspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Kern\Platform\Access\Services\AccessCatalogue;
 use Kern\Platform\Identity\DataTransferObjects\UserDirectoryFilter;
 use Kern\Platform\Identity\Enums\UserStatus;
 use Kern\Platform\Identity\Queries\AdminUserDirectory;
@@ -27,12 +30,12 @@ use Kern\TaxRomania\Subjects\Queries\MembershipRoleCounts;
  */
 final class ShowUsersController
 {
-    public function __invoke(Request $request, AdminUserDirectory $directory, MembershipRoleCounts $roleCounts, PageSizes $sizes): JsonResponse
+    public function __invoke(Request $request, AdminUserDirectory $directory, InstalledWorkspaces $workspaces, PageSizes $sizes, AccessCatalogue $access): JsonResponse
     {
         $validated = $request->validate([
             'email' => ['nullable', 'string', 'max:254'],
             'status' => ['nullable', Rule::enum(UserStatus::class)],
-            'role' => ['nullable', 'string', Rule::in(array_keys(config()->array('access.roles')))],
+            'role' => ['nullable', 'string', Rule::in($access->shownRoles())],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => $sizes->rule(),
         ]);
@@ -47,7 +50,8 @@ final class ShowUsersController
                 page: isset($validated['page']) ? max(1, (int) $validated['page']) : 1,
                 perPage: $sizes->of($validated['per_page'] ?? null),
             )),
-            'roles' => $roleCounts(),
+            // How many hold each role for a taxpayer: a TaxOS table, so only where TaxOS is installed.
+            'roles' => $workspaces->has(Workspace::TaxOs) ? app(MembershipRoleCounts::class)() : [],
             'enforcement' => [
                 // Reported as data rather than written into the UI as copy: when per-subject role
                 // checks are implemented, this flag is what the screen should stop showing.

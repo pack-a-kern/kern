@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# Shared by the server scripts that write apps/api/.env (install.sh, update.sh, companies.sh). Sourced, not run:
+# Shared by the server scripts that write apps/api/.env (install.sh, update.sh, workspace.sh). Sourced, not run:
 # the caller sets ENV_FILE first.
 
 # Set one variable in the environment file, keeping the sentence above it that explains what it is.

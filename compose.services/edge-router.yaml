@@ -1,0 +1,22 @@
+# This installation behind the router that shares the server's ports 80 and 443 (ADR 0035). Listed in COMPOSE_FILE
+# by `make router-join` (and by the installer when it is asked to share the server); `make router-leave` takes it
+# out, and the edge publishes its own ports again.
+#
+# The edge then publishes no port on the host: it joins the router's network under this installation's alias, and
+# nothing reaches it except through the router. Only the edge joins — the app, the database and the rest stay on
+# this installation's own networks.
+services:
+  edge:
+    ports: !reset []
+    environment:
+      # The one address the visitor's address is believed from (the Caddyfile's `listener_wrappers`).
+      - KERN_EDGE_PROXY_FROM=${KERN_ROUTER_ADDRESS:?set KERN_ROUTER_ADDRESS — make router-join writes it}/32
+    networks:
+      router:
+        aliases:
+          - ${KERN_ROUTER_ALIAS:?set KERN_ROUTER_ALIAS — make router-join writes it}
+
+networks:
+  router:
+    name: ${KERN_ROUTER_NETWORK:?set KERN_ROUTER_NETWORK — make router-join writes it}
+    external: true

@@ -61,6 +61,31 @@ final class EloquentSubjectDekRepository implements DekRewrapRepository, Subject
         return null;
     }
 
+    public function findMany(array $subjectIds): array
+    {
+        $found = [];
+
+        foreach (self::TABLES as $table) {
+            $missing = array_values(array_diff($subjectIds, array_keys($found)));
+
+            if ($missing === []) {
+                break;
+            }
+
+            $rows = DB::table($table)
+                ->whereIn('id', $missing)
+                ->whereNotNull('encrypted_dek')
+                ->whereNotNull('dek_kek_version')
+                ->get(['id', 'encrypted_dek', 'dek_kek_version']);
+
+            foreach ($rows as $row) {
+                $found[(string) $row->id] = new WrappedDataKey((string) $row->encrypted_dek, (int) $row->dek_kek_version);
+            }
+        }
+
+        return $found;
+    }
+
     public function save(string $subjectId, WrappedDataKey $wrapped): void
     {
         foreach (self::TABLES as $table) {

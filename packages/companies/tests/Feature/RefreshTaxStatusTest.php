@@ -107,7 +107,7 @@ it('enriches the company base record with ANAF identity and the principal CAEN',
 
     $body = json_encode(['found' => [[
         'date_generale' => [
-            'cui' => 43314643, 'denumire' => 'NORDIS HERASTRAU S.R.L.', 'nrRegCom' => 'J40/15218/2020',
+            'cui' => 12345674, 'denumire' => 'EXEMPLU IMPEX S.R.L.', 'nrRegCom' => 'J40/1234/2020',
             'cod_CAEN' => '4110', 'stare_inregistrare' => 'INREGISTRAT din data 11.11.2020',
             'telefon' => '0700000000', 'data_inreg_Reg_RO_e_Factura' => '2024-01-01', 'statusRO_e_Factura' => true,
             'forma_organizare' => 'PERSOANA JURIDICA',
@@ -124,12 +124,12 @@ it('enriches the company base record with ANAF identity and the principal CAEN',
 
     // 4110 only in Rev.2's nomenclature, and no ONRC list held: Rev.2 (the full rule is PrincipalCaenTest's).
     Kern\Companies\Models\CaenCode::query()->create(['revision' => 'rev2', 'code' => '4110', 'kind' => 'class', 'label' => 'Dezvoltare (promovare) imobiliară']);
-    app(RefreshTaxStatus::class)->refresh('43314643');
+    app(RefreshTaxStatus::class)->refresh('12345674');
 
-    $company = Company::query()->withStatus()->where('cui', '43314643')->sole();
+    $company = Company::query()->withStatus()->where('cui', '12345674')->sole();
 
-    expect($company->name)->toBe('NORDIS HERASTRAU S.R.L.')
-        ->and($company->reg_com)->toBe('J40/15218/2020')
+    expect($company->name)->toBe('EXEMPLU IMPEX S.R.L.')
+        ->and($company->reg_com)->toBe('J40/1234/2020')
         ->and($company->caen_code)->toBe('4110')
         ->and($company->caen_revision)->toBe(CaenRevision::Rev2)
         ->and($company->status)->toBe(CompanyStatus::Active)              // ANAF's word: ONRC holds no state for it
@@ -140,7 +140,7 @@ it('enriches the company base record with ANAF identity and the principal CAEN',
         ->and($company->postal_code)->toBe('014104')
         ->and(json_encode($company->getAttributes(), JSON_THROW_ON_ERROR))->not->toContain('0700000000');   // never the phone
 
-    expect(CompanyTaxStatus::query()->findOrFail('43314643')->efactura_since?->toDateString())->toBe('2024-01-01');
+    expect(CompanyTaxStatus::query()->findOrFail('12345674')->efactura_since?->toDateString())->toBe('2024-01-01');
 });
 
 it('keeps no address for a sole trader — their office is usually their home', function (): void {
@@ -176,21 +176,21 @@ it('reads ANAF\'s radiation as radiated, as the ONRC import does', function (): 
 it('leaves an existing company\'s name and standing to its own source, refreshing only the CAEN', function (): void {
     Storage::fake('companies-test');
     Company::query()->create([
-        'cui' => '43314643', 'name' => 'NORDIS HERASTRAU S.R.L. (ONRC)', 'reg_com' => 'J40/15218/2020',
+        'cui' => '12345674', 'name' => 'EXEMPLU IMPEX S.R.L. (ONRC)', 'reg_com' => 'J40/1234/2020',
         'caen_code' => '6820', 'caen_revision' => 'rev2', 'source' => 'onrc', 'address' => 'Str. ONRC, nr. 1',
     ]);
-    holdsState('J40/15218/2020', CompanyStatus::Dissolving, 1049, 'dizolvare');
+    holdsState('J40/1234/2020', CompanyStatus::Dissolving, 1049, 'dizolvare');
 
     app()->instance(HttpFetcher::class, fakeAnaf(json_encode(['found' => [[
-        'date_generale' => ['cui' => 43314643, 'denumire' => 'OTHER NAME', 'cod_CAEN' => '4110', 'stare_inregistrare' => 'INREGISTRAT'],
+        'date_generale' => ['cui' => 12345674, 'denumire' => 'OTHER NAME', 'cod_CAEN' => '4110', 'stare_inregistrare' => 'INREGISTRAT'],
         'adresa_sediu_social' => ['sdenumire_Strada' => 'Str. ANAF', 'snumar_Strada' => '2'],
     ]], 'notFound' => []], JSON_THROW_ON_ERROR)));
 
-    app(RefreshTaxStatus::class)->refresh('43314643');
+    app(RefreshTaxStatus::class)->refresh('12345674');
 
-    $company = Company::query()->withStatus()->where('cui', '43314643')->sole();
+    $company = Company::query()->withStatus()->where('cui', '12345674')->sole();
 
-    expect($company->name)->toBe('NORDIS HERASTRAU S.R.L. (ONRC)')
+    expect($company->name)->toBe('EXEMPLU IMPEX S.R.L. (ONRC)')
         ->and($company->status)->toBe(CompanyStatus::Dissolving)          // ONRC's states win over ANAF's word
         ->and($company->source)->toBe('onrc')
         ->and($company->address)->toBe('Str. ONRC, nr. 1')

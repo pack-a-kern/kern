@@ -4,6 +4,10 @@
 sign-in, anonymous allowance) and 4 open.
 **Date:** 2026-12-06
 
+> **Superseded in part by [060](060-workspaces.md):** `COMPANIES_ENABLED`, `make companies*` and
+> `scripts/companies.sh` gave way to `KERN_WORKSPACES`; the Imports page is now the shared Tasks screen, and the
+> API-access pages moved from `/companies/access…` to `/companies/api-access…`. Kept below as it was built.
+
 ## What was built
 
 - **The module switch.** `COMPANIES_ENABLED` (strict at boot). Off, `kern/companies` loads no migration,

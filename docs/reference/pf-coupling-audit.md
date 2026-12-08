@@ -83,7 +83,7 @@ producing false-positive redactions of unrelated numbers, which is its own defec
 
 ### 2. `tax_subjects.fiscal_identifier_blind_index` is a single global-uniqueness namespace shared across every future subject type
 
-`database/migrations/2026_09_08_200001_create_tax_subjects_table.php` gives `tax_subjects` one
+`database/migrations/2026_09_08_700000_create_tax_subjects_table.php` gives `tax_subjects` one
 generic `fiscal_identifier_ciphertext`/`fiscal_identifier_blind_index` pair, with the blind index
 **globally unique across the whole table regardless of `type`**. `RegisterPfSubject` populates it
 with the CNP (redundantly with `pf_profiles.cnp_blind_index` — see Finding 3). Nothing in the
@@ -169,7 +169,7 @@ fine is evidence about the architecture") means a silent audit is not a complete
   this module was already written expecting a natural-person-or-business certificate holder,
   independent of this task.
 - **`Kern\Legislation`** — `tax_rules.subject_type` (`database/migrations/
-  2026_09_08_301004_create_tax_rules_table.php`) already exists as a plain, nullable string
+  2026_09_08_702500_create_tax_rules_table.php`) already exists as a plain, nullable string
   (deliberately not a shared enum with `Subjects`, per that migration's own docblock) and already
   accepts an arbitrary value — `'PFA'` needed no schema change, confirmed by this task's own
   `PfaRuleExtensionTest.php` inserting exactly that value.

@@ -120,3 +120,21 @@ it('unwraps again for a subject whose wrapped DEK already existed (e.g. a fresh 
     expect($rehydrated)->toBe($original)
         ->and($counting->unwrapCalls)->toBe(1);
 });
+
+it('preloads many subjects\' DEKs in one read, unwrapping only those it does not hold yet', function (): void {
+    $repository = new InMemoryDekRepository();
+    $kms = new InMemoryKeyManagementService();
+    $creator = new SubjectDekService($kms, $repository);
+    $originals = ['subject-1' => $creator->plaintextDekFor('subject-1'), 'subject-2' => $creator->plaintextDekFor('subject-2')];
+
+    $counting = new CountingKeyManagementService($kms);
+    $service = new SubjectDekService($counting, $repository);
+    $service->plaintextDekFor('subject-1');
+    $service->preload(['subject-1', 'subject-2', 'subject-without-a-dek']);
+
+    // subject-1 was already held; subject-2 is unwrapped once; a subject with none is left to be created on use.
+    expect($counting->unwrapCalls)->toBe(2)
+        ->and($service->plaintextDekFor('subject-2'))->toBe($originals['subject-2'])
+        ->and($counting->unwrapCalls)->toBe(2)
+        ->and($repository->find('subject-without-a-dek'))->toBeNull();
+});

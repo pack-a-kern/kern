@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Http\Inertia\LazilyKeyedOnceProp;
+use App\Workspaces\ActiveWorkspace;
+use App\Workspaces\InstalledWorkspaces;
+use App\Workspaces\Workspace;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Middleware;
@@ -64,6 +67,7 @@ final class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
+        $taxos = app(InstalledWorkspaces::class)->has(Workspace::TaxOs);
 
         return [
             ...parent::share($request),
@@ -76,6 +80,25 @@ final class HandleInertiaRequests extends Middleware
              * From here it reaches the shell, the login screen and the tab title at runtime.
              */
             'appName' => config('app.name'),
+            /*
+             * The workspaces this person may enter, the one they are in, and — once, after a page of another was
+             * answered with this one's home — which that was (ADR 0034 §5). Only those they may enter: the shell
+             * offers no switch to a workspace that would answer 404, and does not learn that it exists.
+             */
+            'workspaces' => static function () use ($request, $user): ?array {
+                if ($user === null) {
+                    return null;
+                }
+
+                $active = app(ActiveWorkspace::class);
+                $crossed = $request->session()->get(ActiveWorkspace::CROSSED_KEY);
+
+                return [
+                    'enterable' => array_map(static fn (Workspace $workspace): string => $workspace->value, $active->enterable($user)),
+                    'active' => $active->of($request)?->value,
+                    'crossed' => is_string($crossed) && Workspace::tryFrom($crossed) !== null ? $crossed : null,
+                ];
+            },
             'auth' => static fn (): ?array => $user === null ? null : [
                 /*
                  * Whether this session is somebody else's.
@@ -95,51 +118,13 @@ final class HandleInertiaRequests extends Middleware
                     // For drawing, never for deciding: a button a person may not use is hidden,
                     // and every route still checks the permission itself. Only what the installation
                     // declares now: a switched-off module's grants may still be in the database until the
-                    // next `kern:access:sync` strips them (`make companies` grants them again), and draw nothing.
+                    // next `kern:access:sync` strips them (`make workspace-on` grants them again), and draw nothing.
                     'permissions' => array_values(array_intersect(
                         array_filter($user->getAllPermissions()->pluck('name')->all(), is_string(...)),
                         app(AccessCatalogue::class)->permissions(),
                     )),
                 ],
             ],
-            /*
-             * The taxpayers the switcher offers: every one this person can work in now.
-             *
-             * Sent once and kept by the browser across visits (an Inertia once prop): each name is
-             * decrypted under its own key, and the list changes far less often than the page does. Its
-             * key carries the user and a version read without decrypting anything, so another account
-             * signing in, or a taxpayer added, renamed, closed or given a picture on any device, makes
-             * the next page send it again.
-             */
-            'subjects' => $user === null ? [] : new LazilyKeyedOnceProp(
-                static fn (): array => array_map(
-                    static fn (SwitcherSubject $subject): array => $subject->toArray(),
-                    app(ActiveSubjectsForUser::class)($user->id),
-                ),
-                // Read when a page is drawn, not on every request: the version is a query.
-                static fn (): string => 'subjects:' . $user->id . ':' . app(ActiveSubjectsForUser::class)->version($user->id),
-            ),
-            /*
-             * The next Declarația unică and its day, for the sidebar every signed-in person has: the
-             * law's, the same for everyone. Sent once and kept by the browser, until Romania's next
-             * midnight, when its count of days moves on.
-             */
-            'filingDeadline' => $user === null ? null : Inertia::once(
-                static fn (): ?array => app(FilingDeadline::class)->next(),
-            )->until(app(FilingDeadline::class)->validUntil()),
-            /*
-             * The currencies this installation works in, for the same reason as the line below it.
-             *
-             * Seven screens record an amount and every one of them needs this list; it used to be two
-             * arrays written into the frontend — `types/wallet.ts` and the dashboard's own copy — which
-             * disagreed with each other and with an API that accepts any ISO 4217 code. Shared from the
-             * setting, so changing it is a save rather than a deploy, and so there is one list.
-             *
-             * A config read, not a query: five strings off a setting that is already overlaid onto
-             * config at boot. The available-currency list, which does read the rates, stays on the
-             * settings screen's own endpoint.
-             */
-            'currencies' => static fn (): array => app(CurrencyCatalogue::class)->enabled(),
             // The page sizes every list accepts and the one it opens at (`KERN_PAGE_SIZES`), so the pager
             // offers what the server takes rather than a list of its own.
             'paging' => static fn (): array => app(PageSizes::class)->toArray(),
@@ -153,14 +138,58 @@ final class HandleInertiaRequests extends Middleware
             'systemHealth' => static fn (): ?array => $user !== null && $user->can('system.settings.view')
                 ? ['down' => app(WatchSystemHealth::class)->down()]
                 : null,
-            // What the upload picker may offer, from the one list that decides what the server
-            // will actually accept. Shared rather than retyped in the dialog: a hand-maintained
-            // copy drifts, and the way it drifts is a picker offering a file the server refuses.
-            'documents' => static fn (): array => [
-                'accept' => SniffedFileType::acceptAttribute(),
-                // Whether the upload screen may offer to clean up a photograph before sending it.
-                'enhances' => app(AiProviderCatalogue::class)->supportsEnhancement(),
-            ],
+            /*
+             * TaxOS's own, only where it is installed (ADR 0034 §4): elsewhere there is no taxpayer, no deadline,
+             * no currency and no document to upload, and the classes that would answer are not loaded.
+             */
+            ...($taxos ? [
+                /*
+                 * The taxpayers the switcher offers: every one this person can work in now.
+                 *
+                 * Sent once and kept by the browser across visits (an Inertia once prop): each name is
+                 * decrypted under its own key, and the list changes far less often than the page does. Its
+                 * key carries the user and a version read without decrypting anything, so another account
+                 * signing in, or a taxpayer added, renamed, closed or given a picture on any device, makes
+                 * the next page send it again.
+                 */
+                'subjects' => $user === null ? [] : new LazilyKeyedOnceProp(
+                    static fn (): array => array_map(
+                        static fn (SwitcherSubject $subject): array => $subject->toArray(),
+                        app(ActiveSubjectsForUser::class)($user->id),
+                    ),
+                    // Read when a page is drawn, not on every request: the version is a query.
+                    static fn (): string => 'subjects:' . $user->id . ':' . app(ActiveSubjectsForUser::class)->version($user->id),
+                ),
+                /*
+                 * The next Declarația unică and its day, for the sidebar every signed-in person has: the
+                 * law's, the same for everyone. Sent once and kept by the browser, until Romania's next
+                 * midnight, when its count of days moves on.
+                 */
+                'filingDeadline' => $user === null ? null : Inertia::once(
+                    static fn (): ?array => app(FilingDeadline::class)->next(),
+                )->until(app(FilingDeadline::class)->validUntil()),
+                /*
+                 * The currencies this installation works in, for the same reason as the line below it.
+                 *
+                 * Seven screens record an amount and every one of them needs this list; it used to be two
+                 * arrays written into the frontend — `types/wallet.ts` and the dashboard's own copy — which
+                 * disagreed with each other and with an API that accepts any ISO 4217 code. Shared from the
+                 * setting, so changing it is a save rather than a deploy, and so there is one list.
+                 *
+                 * A config read, not a query: five strings off a setting that is already overlaid onto
+                 * config at boot. The available-currency list, which does read the rates, stays on the
+                 * settings screen's own endpoint.
+                 */
+                'currencies' => static fn (): array => app(CurrencyCatalogue::class)->enabled(),
+                // What the upload picker may offer, from the one list that decides what the server
+                // will actually accept. Shared rather than retyped in the dialog: a hand-maintained
+                // copy drifts, and the way it drifts is a picker offering a file the server refuses.
+                'documents' => static fn (): array => [
+                    'accept' => SniffedFileType::acceptAttribute(),
+                    // Whether the upload screen may offer to clean up a photograph before sending it.
+                    'enhances' => app(AiProviderCatalogue::class)->supportsEnhancement(),
+                ],
+            ] : []),
         ];
     }
 }

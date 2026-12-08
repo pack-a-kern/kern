@@ -42,7 +42,6 @@ export interface Dictionary {
             overview: string;
             search: string;
             procurement: string;
-            imports: string;
             access: string;
             reference: string;
         };
@@ -51,6 +50,8 @@ export interface Dictionary {
             taxos: string;
             companies: string;
             switchTo: string;
+            /** After an address of another workspace was answered with this one's home. `{name}`: that workspace. */
+            crossed: string;
         };
         sections: {
             records: string;
@@ -58,7 +59,7 @@ export interface Dictionary {
             connections: string;
             system: string;
             register: string;
-            upkeep: string;
+            api: string;
         };
     };
     /** Shared by the companies workspace's screens (ADR 0033). */
@@ -2464,7 +2465,7 @@ export interface Dictionary {
                     exists: string;
                     missing: string;
                     checkFailed: string;
-                    /** Keyed by the task id from `config/ai/tasks.php`. */
+                    /** Keyed by the task id each package declares (`AiTaskModels::declare()`). */
                     tasks: {
                         document_read: string;
                         statement_mapping: string;
@@ -2791,9 +2792,10 @@ export interface Dictionary {
             };
         };
         adminOperations: {
-            /** The screen's own heading and the line under it. */
+            /** The screen's own heading and the line under it — in the register, the line is about its imports. */
             title: string;
             description: string;
+            companiesDescription: string;
             forbidden: string;
             loadFailed: string;
             tasks: {
@@ -2888,11 +2890,7 @@ export interface Dictionary {
             recentRuns: string;
             referenceTitle: string;
             referenceDescription: string;
-            openImports: string;
-        };
-        companiesImports: {
-            title: string;
-            description: string;
+            openTasks: string;
         };
         companiesSearch: {
             title: string;

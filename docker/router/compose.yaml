@@ -1,0 +1,63 @@
+# The router: one per server, in front of every installation on it (ADR 0035). Its own Compose project, run from
+# its own folder (KERN_ROUTER_DIR, default /srv/kern-router) by scripts/router.sh, which copies this file there —
+# never from an installation's folder, so removing an installation never takes the others offline.
+#
+# It owns ports 80 and 443 and forwards each connection by the name asked for: on 443 by SNI, passing the TLS
+# bytes through untouched (it holds no certificate, no key and no secret), on 80 by Host. Each installation's edge
+# joins the network below under its own alias and publishes no port of its own.
+name: kern-router
+
+services:
+  router:
+    image: haproxy:3.4.9-alpine@sha256:20cfe19cceb8d042d967bdfa7f77f51909beb319da5056d8594572620f0a2ceb
+    # Master-worker in the foreground: `kill -s USR2` reloads the configuration in place, and a connection already
+    # open finishes on the old one. No `init`: the master is PID 1 so the signal reaches it.
+    command: ["haproxy", "-W", "-db", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    ports:
+      - "${KERN_ROUTER_HTTP_PORT:-80}:8080"
+      - "${KERN_ROUTER_HTTPS_PORT:-443}:8443"
+    volumes:
+      # The folder, not the file: scripts/router.sh replaces haproxy.cfg by renaming a checked one over it, and a
+      # file mounted on its own would keep showing the old one.
+      - ./conf:/usr/local/etc/haproxy:ro
+    networks:
+      router:
+        # Fixed: the edges believe the visitor's address (the PROXY protocol) from this one address only.
+        ipv4_address: ${KERN_ROUTER_ADDRESS:-172.31.255.2}
+    # The image's own unprivileged user; ports above 1024 inside, so no capability is added back.
+    user: haproxy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Room for KERN_ROUTER_MAXCONN: each connection through it is two sockets.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "${KERN_ROUTER_CPUS:-0.50}"
+          memory: ${KERN_ROUTER_MEMORY:-512M}
+    restart: unless-stopped
+
+networks:
+  router:
+    name: ${KERN_ROUTER_NETWORK:-kern-router}
+    # IPv4 only: an edge believes the visitor's address from the router's one IPv4 address.
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: ${KERN_ROUTER_SUBNET:-172.31.255.0/24}
+          # Edges are given addresses from the upper half only, so the router's fixed one is never taken.
+          ip_range: ${KERN_ROUTER_EDGE_RANGE:-172.31.255.128/25}

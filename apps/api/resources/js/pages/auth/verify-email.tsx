@@ -150,7 +150,7 @@ export default function VerifyEmail(): JSX.Element {
                                 <Button
                                     className="w-full"
                                     onClick={() => {
-                                        window.location.assign('/dashboard');
+                                        window.location.assign('/workspace');
                                     }}
                                 >
                                     <ArrowRight className="size-4" aria-hidden="true" />

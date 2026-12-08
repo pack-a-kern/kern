@@ -15,7 +15,7 @@ use Kern\Legislation\Services\NoteReader;
 use Kern\Platform\Crypto\Concerns\HasUuidPrimaryKey;
 
 /**
- * `ext_source_sections` — see `2026_09_08_301001_create_source_sections_table.php`'s docblock for the
+ * `ext_source_sections` — see `2026_09_08_500900_create_ext_source_sections_table.php`'s docblock for the
  * two columns added beyond `BLUEPRINT.md`'s literal list (`effective_from`/`effective_until`).
  * Immutable once created for a given `document_version_id`, in the same sense
  * `ext_source_document_versions` is: never edited in place; a re-parse

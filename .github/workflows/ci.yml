@@ -325,8 +325,14 @@ jobs:
       - name: Pest
         run: vendor/bin/pest
 
-  # ---------------------------------------------------------------------
-  # Each package on its own — the lane php-tests cannot be.
+      # The suite runs with every workspace installed (phpunit.xml), and boots each one alone for its routes
+      # (tests/Feature/Workspaces). What it cannot do in-process is build a database for one workspace: here
+      # each migrates from nothing on its own, as a new installation that runs only it would (ADR 0034).
+      - name: Each workspace migrates on its own
+        run: |
+          for workspaces in taxos companies; do
+            KERN_WORKSPACES="$workspaces" php artisan migrate:fresh --force
+          done
   # ---------------------------------------------------------------------
   package-suites:
     name: Package suites (kern/*, each installed alone)
@@ -497,6 +503,26 @@ jobs:
         run: node ../../scripts/ci/npm-audit-gate.mjs
 
   # ---------------------------------------------------------------------
+  # The router that shares a server's ports 80 and 443 (ADR 0035): its generated configuration, and two
+  # installations behind one real router on the pinned images — each name to its own, unknown names refused,
+  # the visitor's address kept, a PROXY header sent around the router refused. An image of nobody's
+  # build: HAProxy's own, pinned, so this checks rather than builds.
+  # ---------------------------------------------------------------------
+  router:
+    name: Router — two installations behind one
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: ShellCheck the router's scripts
+        run: shellcheck -x scripts/router.sh scripts/tests/router.sh
+
+      - name: Router tests
+        run: sh scripts/tests/router.sh
+
+  # ---------------------------------------------------------------------
   # Python — apps/processing.
   # ---------------------------------------------------------------------
   python:
@@ -553,7 +579,7 @@ jobs:
   containers:
     name: Containers (${{ matrix.name }})
     runs-on: ubuntu-latest
-    needs: [release-gate, secret-scan, php-quality, php-tests, package-suites, js-api, js-browser-worker, python]
+    needs: [release-gate, secret-scan, php-quality, php-tests, package-suites, js-api, js-browser-worker, python, router]
     # Spelled out, because a skipped job would otherwise skip this one too: on a tag the checks are
     # skipped and release-gate must have passed; anywhere else every check must have.
     if: >-
@@ -565,7 +591,8 @@ jobs:
           && needs.php-tests.result == 'success'
           && needs.package-suites.result == 'success'
           && needs.js-browser-worker.result == 'success'
-          && needs.python.result == 'success')
+          && needs.python.result == 'success'
+          && needs.router.result == 'success')
       ) }}
     permissions:
       contents: read

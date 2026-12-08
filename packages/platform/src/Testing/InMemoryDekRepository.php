@@ -25,6 +25,11 @@ final class InMemoryDekRepository implements SubjectDekRepository
         return $this->wrapped[$subjectId] ?? null;
     }
 
+    public function findMany(array $subjectIds): array
+    {
+        return array_intersect_key($this->wrapped, array_flip($subjectIds));
+    }
+
     public function save(string $subjectId, WrappedDataKey $wrapped): void
     {
         if (isset($this->wrapped[$subjectId])) {

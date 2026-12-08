@@ -1,11 +1,11 @@
 # ADR 0034 — An installation chooses its workspaces: TaxOS, Companies, or both
 
-**Status:** proposed
+**Status:** accepted — steps 1–4 built ([059](../handoff/059-operations-package.md), [060](../handoff/060-workspaces.md)); step 5 built (ADR 0035, [061](../handoff/061-router.md))
 **Date:** 2026-12-07
 **Concerns:** every package's service provider; `kern/tax-romania` (its operations engine moves out);
 `kern/platform` (tenancy); the application's routes, shared
 props and shell (`apps/api`); `compose.yaml` and `compose.services/*`; the installer and server commands
-(`scripts/install.sh`, `scripts/companies.sh`, `docker/install/Makefile`); CI
+(`scripts/install.sh`, `scripts/workspace.sh`, formerly `scripts/companies.sh`, `docker/install/Makefile`); CI
 
 ## Context
 
@@ -80,14 +80,18 @@ task, permission, shared prop or menu entry, and its containers do not start.
     registry from its service provider, as it already declares its permissions:
 
     ```php
-    // CompaniesServiceProvider::boot()
-    $tasks->register(new TaskDefinition(
-        key: 'companies.import_onrc',
-        command: 'companies:import-onrc',
-        module: 'companies',
-        defaultSchedule: '0 3 * * *',
+    // a service provider's boot(TaskRegistry $tasks)
+    $tasks->register(new OperationTask(
+        key: 'fx.import_daily',
+        command: 'kern:fx:import-daily',
+        schedule: 'tax_romania.schedule.fx_import_daily', // the config value holding its cron
     ));
     ```
+
+    The registry is sealed once the application has booted: no row, request or config value can add a
+    task or change a task's command. `kern/operations` declares the core's four; `kern/tax-romania`
+    declares TaxOS's own and those of `kern/legislation` and `kern/investments`; the application declares
+    `kern/companies`' (`App\Companies\CompaniesTasks`), so none of those packages needs `kern/operations`.
 
     The core's own tasks (audit chains, session pruning, health, access sync) are declared by the core. A
     package not loaded declares nothing, so its tasks do not exist there. Task keys and tables
@@ -106,6 +110,17 @@ A workspace's tables are its packages' migrations, loaded only when it is listed
 keeps for code holds for the schema: **no foreign key from core or Companies into TaxOS**, checked by a test that
 reads the migrations. An existing installation keeps its tables when a
 workspace is switched off; the purge (`make workspace-purge`) drops them, as `companies-purge` does today.
+
+*As built:* the rule had one exception when this was written — `kern/audit`'s own migration added
+`audit_events.subject_id` and `audit_chain_heads.subject_id` → `tax_subjects`. Those keys are now added and
+dropped by `kern/tax-romania` (`2026_09_08_703000_add_the_keys_into_tax_subjects`). TaxOS's purge drops its
+tables directly rather than rolling its migrations back. It names its tables from its migration files
+(`App\Workspaces\MigrationTables`) and refuses, before deleting anything, any table no migration is found to
+make and any key into TaxOS from outside the audit tables.
+
+*Migrations merged:* the core's and TaxOS's 163 migrations are one per table in its final state since
+[060](../handoff/060-workspaces.md) — no renames, no irreversible steps, `kern_unaccent` created under its own
+name. A database the old ones built keeps its tables (`Kern\Platform\Database\MergedMigrations`).
 
 ### 4. Routes, controllers, shared props, shell
 
@@ -133,9 +148,12 @@ With both installed, the active workspace is **session state**:
 ### 6. Containers and the installer
 
 - `python-api`, `browser-worker` and `clamav` become a Compose profile started only with TaxOS installed.
+  *As built:* not a profile but the mechanism already there — each is its own `compose.services/*.yaml` in
+  `COMPOSE_FILE`; the installer leaves them out without TaxOS, `workspace-on|off NAME=taxos` adds and removes
+  them (unless `.env` points at one elsewhere).
 - The installer asks where each store goes — an S3 endpoint or the local disk — for whichever workspaces are
   installed. On the local disk the files live in the `app_storage` volume, which the backup then has to
-  include.
+  include. *Not built:* object storage is still asked once, as S3, for every installation.
 - `install.sh` asks which workspaces to install. `make companies`, `companies-off` and `companies-purge` become
   `make workspace-on|off|purge NAME=…`, with the same guards: each refuses while a task runs, migrates as the
   database owner, recreates the workers and syncs the permissions.
@@ -187,7 +205,7 @@ What decides who sees what, and how data is encrypted, is not moved by this deci
 2. `KERN_WORKSPACES`: providers, routes, shared props, the schema rule, the three-way CI.
 3. The shell and the session workspace switch (§5).
 4. The Compose profile and the installer questions; the `make workspace-*` commands.
-5. Later, separately: two installations on one server.
+5. Two installations on one server — built as ADR 0035.
 
 ## Open
 

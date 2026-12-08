@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Storage;
 use Kern\Platform\KeyManagement\Contracts\KeyManagementService;
+use Kern\Platform\Settings\Services\ProbeSystemHealth;
 
 /**
  * The exit code is the whole point of this command: `scripts/install.sh` ends on it, and a non-zero
@@ -32,7 +33,7 @@ beforeEach(function (): void {
 
     // A second is plenty against 127.0.0.1, and keeps a refused probe from holding the suite for
     // the three seconds the health page allows itself.
-    Config::set('operations.health.timeout_seconds', 1);
+    Config::set('kern.health.timeout_seconds', 1);
 });
 
 /** Points the antivirus probe at nothing, which is the one way to make that row fail on purpose. */
@@ -139,4 +140,13 @@ it('reports key management down once the token is about to lapse', function (): 
 
     expect(Artisan::output())->toMatch('/key_management\s+DOWN\s+KEK version 1, access for 2 more days/')
         ->toContain('Did not answer: key_management');
+});
+
+it('reports no scanner as not configured where nothing scans — no TaxOS, no kern/documents', function (): void {
+    // What `documents` holds without kern/documents loaded: nothing (ADR 0034).
+    Config::set('documents', null);
+
+    $antivirus = collect(app(ProbeSystemHealth::class)())->firstWhere('key', 'antivirus');
+
+    expect($antivirus?->state)->toBe('not_configured');
 });

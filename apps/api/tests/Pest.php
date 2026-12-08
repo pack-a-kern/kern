@@ -13,6 +13,8 @@ use Illuminate\Testing\TestResponse;
 use Kern\Legislation\Jobs\ReadPortalSearchPage;
 use Kern\Legislation\Legislatie\PortalSearch;
 use Kern\Legislation\Models\SourceSection;
+use Kern\Operations\Tasks\OperationTask;
+use Kern\Operations\Tasks\TaskRegistry;
 use Kern\Platform\Access\SuperAdministratorRole;
 use Kern\Platform\Identity\Models\User;
 use Kern\Platform\KeyManagement\Contracts\KeyManagementService;
@@ -86,7 +88,7 @@ uses(RefreshDatabase::class)->in('Feature/TaxRomania/Spv');
 uses(RefreshDatabase::class)->in('Feature/Platform/Settings');
 uses(RefreshDatabase::class)->in('Feature/Platform/Notifications');
 uses(RefreshDatabase::class)->in('Feature/Companies');
-uses(RefreshDatabase::class)->in('Feature/TaxRomania/Operations');
+uses(RefreshDatabase::class)->in('Feature/Operations');
 uses(RefreshDatabase::class)->in('Feature/TaxRomania/StatementImport');
 uses(RefreshDatabase::class)->in('Feature/Setup');
 
@@ -734,4 +736,10 @@ function portalSearchId(TestResponse $started): string
     $id = $started->assertStatus(202)->json('id');
 
     return is_string($id) ? $id : throw new LogicException('The portal search started without an id.');
+}
+
+/** The task this installation declares under `$key` — a test naming one that does not exist fails here, by name. */
+function declaredTask(string $key): OperationTask
+{
+    return app(TaskRegistry::class)->find($key) ?? throw new RuntimeException("No task is declared as {$key}.");
 }

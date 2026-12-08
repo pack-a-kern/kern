@@ -53,7 +53,7 @@
         <env name="SOURCES_BROWSER_USER_AGENT" value="Mozilla/5.0 (Test) Chrome/128.0.0.0" force="true"/>
         <env name="CSP_MODE" value="enforce" force="true"/>
         <!-- The companies module on, so its routes, tasks and permissions are covered (ADR 0033). -->
-        <env name="COMPANIES_ENABLED" value="true" force="true"/>
+        <env name="KERN_WORKSPACES" value="taxos,companies" force="true"/>
         <env name="SOURCES_BROWSER_ENGINE" value="chromium" force="true"/>
         <env name="SOURCES_USER_AGENTS_URL" value="https://microlink.io/user-agents.json" force="true"/>
         <env name="OPERATIONS_CRON_SOURCES_USER_AGENTS" value="0 6 * * 3" force="true"/>

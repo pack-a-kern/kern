@@ -118,7 +118,7 @@ final readonly class SourceIngestionService
     /**
      * A concurrent ingestion of the same brand-new content could race between the "does this
      * version exist" read above and this insert; the unique index on `(source_document_id,
-     * content_sha256)` (`2026_09_08_300002_create_source_document_versions_table.php`) is the
+     * content_sha256)` (`2026_09_08_500700_create_ext_source_document_versions_table.php`) is the
      * real guard — this catches the resulting constraint violation and returns the row the other
      * request created instead of failing the whole ingestion.
      */

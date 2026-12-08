@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kern\Notifications\Services;
 
+use Closure;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
@@ -19,8 +20,30 @@ final class NoticeTypes
     /** @var array<string, class-string<NoticeType>> */
     private array $types = [];
 
+    /** @var (Closure(class-string<NoticeType>): bool)|null */
+    private ?Closure $shown = null;
+
     public function __construct(private readonly Container $container)
     {
+    }
+
+    /**
+     * Which kinds a person is shown and may choose about here — set for a request by the application (the kinds of
+     * the workspace they are in). Delivery never asks: a notice of another kind still arrives.
+     *
+     * @param  Closure(class-string<NoticeType>): bool  $shown
+     */
+    public function showOnly(Closure $shown): void
+    {
+        $this->shown = $shown;
+    }
+
+    /** @return array<string, NoticeType> the kinds shown here ({@see self::showOnly()}), by key — every kind until set */
+    public function shown(): array
+    {
+        $shown = $this->shown;
+
+        return $shown === null ? $this->all() : array_filter($this->all(), static fn (NoticeType $type): bool => $shown($type::class));
     }
 
     /** @param class-string<NoticeType> $type */

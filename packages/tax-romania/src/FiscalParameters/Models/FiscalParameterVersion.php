@@ -15,7 +15,7 @@ use Kern\TaxRomania\Database\Factories\FiscalParameterVersionFactory;
 /**
  * `fiscal_parameter_versions` (`BLUEPRINT.md` §6.8) — a value for a period, proposed from what an
  * official text says and approved by a person. See
- * `2026_09_08_301003_create_fiscal_parameter_versions_table.php`'s docblock for the NOT NULL
+ * `2026_09_08_701600_create_fiscal_parameter_versions_table.php`'s docblock for the NOT NULL
  * `source_section_id`, and {@see approveByPerson()} for the one way it becomes `APPROVED`.
  *
  * @property string $id

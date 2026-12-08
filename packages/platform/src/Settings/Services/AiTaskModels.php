@@ -11,7 +11,7 @@ use Kern\Platform\Settings\Enums\SettingKey;
 use RuntimeException;
 
 /**
- * Resolves, for each task named in `config/ai/tasks.php`, the model it will actually use — its own
+ * Resolves, for each task a package declared ({@see self::declare()}), the model it will actually use — its own
  * when one is configured, otherwise the installation's base `ai.model` ({@see
  * ResolveAiProviderCredentials}).
  *
@@ -26,7 +26,34 @@ final readonly class AiTaskModels
         private ConfigRepository $config,
         private ResolveAiProviderCredentials $resolveCredentials,
         private ResolveTaskModel $resolveTaskModel,
+        private InstalledSettings $installed,
     ) {
+    }
+
+    /**
+     * A package adds one of its AI tasks, from its service provider's `boot()` — so a workspace not installed lists
+     * none of its tasks (ADR 0034), as with permissions ({@see \Kern\Platform\Access\Services\AccessCatalogue}).
+     * The platform cannot import a package's code to ask it, and does not need to: the package tells it.
+     *
+     * The embedding model is deliberately not a task: it runs in this installation's own process from
+     * `EMBEDDING_MODEL_ID`, is never asked of an external provider, and so is not checked against a provider's
+     * catalogue (`config/ai/embeddings.php`).
+     *
+     * `$settingKey` is the `SettingKey` holding the task's own model — an admin override over the env default
+     * ({@see ResolveTaskModel}) — or `null` for a task that always uses the base `ai.model`. A key that resolves to
+     * nothing falls back to the base model too, unless `$optional`: then the task is off when unset (a second
+     * reader nobody configured), with no model rather than the base one.
+     *
+     * @param  class-string  $owner  the declaring package's service provider: where the task is shown
+     * @param  string  $id  the task's name, unique across packages
+     */
+    public static function declare(ConfigRepository $config, string $owner, string $id, ?SettingKey $settingKey, bool $optional = false): void
+    {
+        if ($config->has("ai.tasks.{$id}")) {
+            throw new RuntimeException("The AI task {$id} is declared twice.");
+        }
+
+        $config->set("ai.tasks.{$id}", ['setting_key' => $settingKey?->value, 'optional' => $optional, 'owner' => $owner]);
     }
 
     /**
@@ -38,7 +65,8 @@ final readonly class AiTaskModels
      */
     public function all(?AiProviderCredentials $credentials = null): array
     {
-        $tasks = $this->config->get('ai.tasks');
+        // None declared — an installation without the packages that use a model — is an empty list.
+        $tasks = $this->config->get('ai.tasks', []);
 
         if (! is_array($tasks)) {
             throw new RuntimeException('ai.tasks is missing or is not an array.');
@@ -54,6 +82,13 @@ final readonly class AiTaskModels
         foreach ($tasks as $id => $definition) {
             if (! is_string($id) || ! is_array($definition)) {
                 throw new RuntimeException('Each ai.tasks entry must be keyed by a string and hold an array.');
+            }
+
+            // Another workspace's task is not this screen's to list (`InstalledSettings::showOnly()`).
+            $owner = $definition['owner'] ?? null;
+
+            if (is_string($owner) && ! $this->installed->showsProvider($owner)) {
+                continue;
             }
 
             $entries[] = ['id' => $id, 'definition' => $definition];

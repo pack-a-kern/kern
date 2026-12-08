@@ -92,12 +92,13 @@ The monorepo wires packages with a path repository, so no registry is involved.
    permission — only `companies:purge` stays. On Postgres the trigram indexes need `kern_unaccent` and
    `pg_trgm`, which `kern/legislation` installs; standalone, install them before migrating.
 
-   In TaxOS the switch is a make target, never the web application (ADR 0033 §3):
+   In Kern the register is a workspace (ADR 0034): it is on when `KERN_WORKSPACES` lists `companies`, and
+   `COMPANIES_ENABLED` is not read. The switch is a make target, never the web application:
 
    ```bash
-   make companies          # on: COMPANIES_ENABLED=true, the migrations as the database owner, workers restarted
-   make companies-off      # off: nothing is deleted; `make companies` brings it back as it was
-   make companies-purge    # every table, row and evidence file of the module, after "delete companies" is typed
+   make workspace-on NAME=companies     # the migrations as the database owner, workers restarted, permissions added
+   make workspace-off NAME=companies    # nothing is deleted; workspace-on brings it back as it was
+   make workspace-purge NAME=companies  # once off: every table, row and evidence file, after "delete companies" is typed
    ```
 
    Each refuses while a task is running (`kern:operations:running`).
@@ -106,8 +107,9 @@ The monorepo wires packages with a path repository, so no registry is involved.
 
 All configuration is environment-only; see `.env.example` for the annotated list. In brief:
 
-- `COMPANIES_ENABLED` — the module switch, `true` or `false`. Read at boot and strict there: any other value
-  stops the boot by name.
+- `COMPANIES_ENABLED` — the module switch, `true` or `false`, for an application that installs the package on
+  its own (Kern sets it from `KERN_WORKSPACES`). Read at boot and strict there: any other value stops the boot by
+  name.
 - `COMPANIES_API_FAILED_KEYS_PER_MINUTE` — requests a minute one address may make with an invalid API key
   before it is answered 429. A plan's own limits are edited in the admin.
 - `COMPANIES_HTTP_*` — user agent, timeout, and the **allow-list of hosts** the package may fetch from. A
@@ -405,8 +407,8 @@ tagged — the watcher picks it up with no change.
 **One company, on demand:**
 
 ```bash
-php artisan companies:refresh-tax 43314643          # ANAF VAT/activity standing (--force ignores the TTL)
-php artisan companies:fetch-cases 43314643 --name="EXEMPLU SRL"   # court cases, non-personal facts only
+php artisan companies:refresh-tax 12345674          # ANAF VAT/activity standing (--force ignores the TTL)
+php artisan companies:fetch-cases 12345674 --name="EXEMPLU SRL"   # court cases, non-personal facts only
 ```
 
 Nothing is fetched by reading a profile: the read endpoints serve what is stored. An installation decides
@@ -443,12 +445,12 @@ use Kern\Companies\Queries\ProcurementFilter;
 use Kern\Companies\Queries\ProcurementRecords;
 
 $search  = app(CompanySearch::class);
-$company = $search->byCui('RO43314643');            // exact, RO prefix tolerated
-$matches = $search->byName('nordis', limit: 20);
+$company = $search->byCui('RO12345674');            // exact, RO prefix tolerated
+$matches = $search->byName('exemplu', limit: 20);
 $inCaen  = $search->byCaen('4110', 'rev2');          // by principal OR authorised activity
 $mainOnly = $search->byCaen('4110', 'rev2', includeAuthorized: false);  // principal activity only
 
-$profile = app(CompanyProfile::class)->forCui('43314643');
+$profile = app(CompanyProfile::class)->forCui('12345674');
 // $profile->company, ->taxStatus, ->financialYears, ->procurement, ->caseCount, ->recentProcurement
 
 $records = app(ProcurementRecords::class);
@@ -579,8 +581,8 @@ DELETE {prefix}/access/accounts/{id}/keys/{key}       revoke
 From the command line:
 
 ```bash
-php artisan companies:search 43314643
-php artisan companies:search "nordis" --limit=10
+php artisan companies:search 12345674
+php artisan companies:search "exemplu" --limit=10
 ```
 
 ## Testing
@@ -598,7 +600,7 @@ lane is green and the Postgres-specific behaviour is covered by the embedded sui
 
 ## Notes
 
-- ANAF's v9 field mapping is **confirmed against a live response** (CUI 43314643, 2026-12-01), isolated in
+- ANAF's v9 field mapping is **confirmed against a live response** (2026-12-01), isolated in
   `Sources\Anaf`. The data.gov.ro dataset structures (ONRC `OD_*`/`N_*` files, the Ministry of Finance
   `WEB_*_AN` files and their `I1…I20` indicators) are likewise read from the live catalogue and kept in one
   parser each.

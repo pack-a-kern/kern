@@ -642,6 +642,8 @@ function BrowserPanel(props: {
     const valueOf = (key: string): string => props.group.settings.find((setting) => setting.key === key)?.value ?? '';
     const engine = valueOf(BROWSER_ENGINE_KEY);
     const userAgent = valueOf(BROWSER_USER_AGENT_KEY);
+    // The identity requests go out as belongs to the package that sends them; without it, only the proxy is here.
+    const hasIdentity = props.group.settings.some((setting) => setting.key === BROWSER_ENGINE_KEY);
     const general = props.group.settings.filter(
         (setting) =>
             setting.key !== BROWSER_ENGINE_KEY &&
@@ -660,40 +662,45 @@ function BrowserPanel(props: {
             footActions={props.actions}
         >
             <FieldGrid>
-                <FieldSpan>
-                    <Field label={t((d) => words(d).engine)} hint={t((d) => words(d).identityHint)}>
-                        <PanelInput
-                            id="browser.identity.engine"
-                            readOnly
-                            icon={<AppWindowIcon className="size-3.5" />}
-                            value={
-                                (BROWSER_ENGINES as readonly string[]).includes(engine)
-                                    ? t((d) => words(d).engines[engine as BrowserEngine])
-                                    : engine
-                            }
-                            actionEnd={
-                                <PanelButton
-                                    onClick={() => {
-                                        setIdentityOpen(true);
-                                    }}
-                                >
-                                    <PencilIcon className="size-3.5" aria-hidden="true" />
-                                    {t((d) => words(d).change)}
-                                </PanelButton>
-                            }
-                        />
-                    </Field>
-                </FieldSpan>
-                <FieldSpan>
-                    <Field
-                        label={t(
-                            (d) =>
-                                d.pages.adminSettings.settingLabels[BROWSER_USER_AGENT_KEY] ?? BROWSER_USER_AGENT_KEY,
-                        )}
-                    >
-                        <PanelInput id="browser.identity.user_agent" readOnly value={userAgent} />
-                    </Field>
-                </FieldSpan>
+                {hasIdentity ? (
+                    <>
+                        <FieldSpan>
+                            <Field label={t((d) => words(d).engine)} hint={t((d) => words(d).identityHint)}>
+                                <PanelInput
+                                    id="browser.identity.engine"
+                                    readOnly
+                                    icon={<AppWindowIcon className="size-3.5" />}
+                                    value={
+                                        (BROWSER_ENGINES as readonly string[]).includes(engine)
+                                            ? t((d) => words(d).engines[engine as BrowserEngine])
+                                            : engine
+                                    }
+                                    actionEnd={
+                                        <PanelButton
+                                            onClick={() => {
+                                                setIdentityOpen(true);
+                                            }}
+                                        >
+                                            <PencilIcon className="size-3.5" aria-hidden="true" />
+                                            {t((d) => words(d).change)}
+                                        </PanelButton>
+                                    }
+                                />
+                            </Field>
+                        </FieldSpan>
+                        <FieldSpan>
+                            <Field
+                                label={t(
+                                    (d) =>
+                                        d.pages.adminSettings.settingLabels[BROWSER_USER_AGENT_KEY] ??
+                                        BROWSER_USER_AGENT_KEY,
+                                )}
+                            >
+                                <PanelInput id="browser.identity.user_agent" readOnly value={userAgent} />
+                            </Field>
+                        </FieldSpan>
+                    </>
+                ) : null}
                 {general.map((setting) => (
                     <SettingField
                         key={setting.key}
@@ -1606,7 +1613,7 @@ function AiPanel(props: {
     };
 
     // The task id is the backend's contract; its label is the frontend's. Spelled out rather than
-    // indexed so a task added to `config/ai/tasks.php` must be given a name here, and the i18n guard
+    // indexed so a task a package declares must be given a name here, and the i18n guard
     // sees every one of these keys reached.
     const taskLabel = (id: string): string => {
         switch (id) {
@@ -1815,46 +1822,51 @@ function AiPanel(props: {
                         </Field>
                     </FieldSpan>
 
-                    {/* Sits with the model because it is a property of the model: a reasoning model
-                        spends this budget thinking before it answers and needs thousands of it, an
-                        instruct model answers directly and needs far fewer. Both are chosen here. */}
-                    <Field
-                        label={t(
-                            (d) =>
-                                d.pages.adminSettings.settingLabels['ai.extraction_max_tokens'] ??
-                                'ai.extraction_max_tokens',
-                        )}
-                        mark={maxTokensSetting ? <SourceMark setting={maxTokensSetting} /> : null}
-                    >
-                        <PanelInput
-                            type="number"
-                            min={1}
-                            value={valueOf('ai.extraction_max_tokens')}
-                            onChange={(event) => {
-                                props.onDraft('ai.extraction_max_tokens', event.target.value);
-                            }}
-                        />
-                    </Field>
+                    {/* The document reader's own limits: there only where the documents package is installed. */}
+                    {maxTokensSetting !== undefined ? (
+                        <>
+                            {/* Sits with the model because it is a property of the model: a reasoning model
+                                spends this budget thinking before it answers and needs thousands of it, an
+                                instruct model answers directly and needs far fewer. Both are chosen here. */}
+                            <Field
+                                label={t(
+                                    (d) =>
+                                        d.pages.adminSettings.settingLabels['ai.extraction_max_tokens'] ??
+                                        'ai.extraction_max_tokens',
+                                )}
+                                mark={<SourceMark setting={maxTokensSetting} />}
+                            >
+                                <PanelInput
+                                    type="number"
+                                    min={1}
+                                    value={valueOf('ai.extraction_max_tokens')}
+                                    onChange={(event) => {
+                                        props.onDraft('ai.extraction_max_tokens', event.target.value);
+                                    }}
+                                />
+                            </Field>
 
-                    {/* Reading a long statement on a self-hosted model takes minutes; a ceiling that
-                        suits a receipt reports a working model as unreachable. */}
-                    <Field
-                        label={t(
-                            (d) =>
-                                d.pages.adminSettings.settingLabels['ai.extraction_timeout_seconds'] ??
-                                'ai.extraction_timeout_seconds',
-                        )}
-                        mark={timeoutSetting ? <SourceMark setting={timeoutSetting} /> : null}
-                    >
-                        <PanelInput
-                            type="number"
-                            min={1}
-                            value={valueOf('ai.extraction_timeout_seconds')}
-                            onChange={(event) => {
-                                props.onDraft('ai.extraction_timeout_seconds', event.target.value);
-                            }}
-                        />
-                    </Field>
+                            {/* Reading a long statement on a self-hosted model takes minutes; a ceiling that
+                                suits a receipt reports a working model as unreachable. */}
+                            <Field
+                                label={t(
+                                    (d) =>
+                                        d.pages.adminSettings.settingLabels['ai.extraction_timeout_seconds'] ??
+                                        'ai.extraction_timeout_seconds',
+                                )}
+                                mark={timeoutSetting ? <SourceMark setting={timeoutSetting} /> : null}
+                            >
+                                <PanelInput
+                                    type="number"
+                                    min={1}
+                                    value={valueOf('ai.extraction_timeout_seconds')}
+                                    onChange={(event) => {
+                                        props.onDraft('ai.extraction_timeout_seconds', event.target.value);
+                                    }}
+                                />
+                            </Field>
+                        </>
+                    ) : null}
 
                     {/* Two properties of the endpoint, not preferences: capabilities a gateway either
                         implements or does not — `docscanner` (clean up images) and `docling` (turn a
@@ -1919,155 +1931,161 @@ function AiPanel(props: {
                         </div>
                     </FieldSpan>
 
-                    {/* Which model each kind of work uses, read from `config/ai/tasks.php` against the
+                    {/* Which model each kind of work uses, as each package declares its tasks, against the
                         base model, and — on the button, never on open — whether the provider actually
                         serves them. The embedding model is not here: it runs in-process, not on a
-                        provider, so there is nothing to choose and nothing to check. */}
-                    <FieldSpan>
-                        <div className="flex flex-col gap-2">
-                            <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                    <div className="text-xs font-medium">
-                                        {t((d) => d.pages.adminSettings.ai.taskModels.title)}
+                        provider, so there is nothing to choose and nothing to check. Not shown where no installed package
+                        has a task (taskModels is null only while it loads). */}
+                    {taskModels === null || taskModels.length > 0 ? (
+                        <FieldSpan>
+                            <div className="flex flex-col gap-2">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <div className="text-xs font-medium">
+                                            {t((d) => d.pages.adminSettings.ai.taskModels.title)}
+                                        </div>
+                                        <div className="text-muted-foreground text-xs">
+                                            {t((d) => d.pages.adminSettings.ai.taskModels.hint)}
+                                        </div>
                                     </div>
-                                    <div className="text-muted-foreground text-xs">
-                                        {t((d) => d.pages.adminSettings.ai.taskModels.hint)}
-                                    </div>
+                                    <PanelButton
+                                        inline
+                                        disabled={verifying || taskModels === null || taskModels.length === 0}
+                                        onClick={() => {
+                                            void runCheck();
+                                        }}
+                                    >
+                                        <RefreshCw className="size-3.5" aria-hidden="true" />
+                                        {verifying
+                                            ? t((d) => d.pages.adminSettings.ai.taskModels.checking)
+                                            : t((d) => d.pages.adminSettings.ai.taskModels.check)}
+                                    </PanelButton>
                                 </div>
-                                <PanelButton
-                                    inline
-                                    disabled={verifying || taskModels === null || taskModels.length === 0}
-                                    onClick={() => {
-                                        void runCheck();
-                                    }}
-                                >
-                                    <RefreshCw className="size-3.5" aria-hidden="true" />
-                                    {verifying
-                                        ? t((d) => d.pages.adminSettings.ai.taskModels.checking)
-                                        : t((d) => d.pages.adminSettings.ai.taskModels.check)}
-                                </PanelButton>
-                            </div>
 
-                            <ul className="flex flex-col gap-1.5">
-                                {(taskModels ?? []).map((task) => {
-                                    // The verify badge is read against what is saved — `task.model` is
-                                    // the resolved effective model from the server, which catches up
-                                    // after a save (the list is re-read then).
-                                    const exists =
-                                        task.model === null || verification === null || !verification.checkable
-                                            ? null
-                                            : verification.exists[task.model] === true;
-                                    const settingKey = task.settingKey;
-                                    const setting = settingKey !== null ? settingOf(settingKey) : undefined;
-                                    const own = settingKey !== null ? valueOf(settingKey) : '';
-                                    const baseModel = valueOf('ai.model');
-                                    // The task's own model is always offered; the shared list too, so a
-                                    // model can be moved onto a task without loading the provider first.
-                                    const options = [...new Set([...modelOptions, own].filter((m) => m !== ''))].sort(
-                                        (a, b) => a.localeCompare(b),
-                                    );
-                                    const inheritLabel = task.optional
-                                        ? t((d) => d.pages.adminSettings.ai.taskModels.off)
-                                        : t((d) => d.pages.adminSettings.ai.taskModels.useDefault);
+                                <ul className="flex flex-col gap-1.5">
+                                    {(taskModels ?? []).map((task) => {
+                                        // The verify badge is read against what is saved — `task.model` is
+                                        // the resolved effective model from the server, which catches up
+                                        // after a save (the list is re-read then).
+                                        const exists =
+                                            task.model === null || verification === null || !verification.checkable
+                                                ? null
+                                                : verification.exists[task.model] === true;
+                                        const settingKey = task.settingKey;
+                                        const setting = settingKey !== null ? settingOf(settingKey) : undefined;
+                                        const own = settingKey !== null ? valueOf(settingKey) : '';
+                                        const baseModel = valueOf('ai.model');
+                                        // The task's own model is always offered; the shared list too, so a
+                                        // model can be moved onto a task without loading the provider first.
+                                        const options = [
+                                            ...new Set([...modelOptions, own].filter((m) => m !== '')),
+                                        ].sort((a, b) => a.localeCompare(b));
+                                        const inheritLabel = task.optional
+                                            ? t((d) => d.pages.adminSettings.ai.taskModels.off)
+                                            : t((d) => d.pages.adminSettings.ai.taskModels.useDefault);
 
-                                    return (
-                                        <li
-                                            key={task.id}
-                                            className="border-border flex flex-col gap-1.5 rounded-sm border px-2 py-1.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3"
-                                        >
-                                            {/* On a phone the label takes its own line and the control
-                                                and badges wrap underneath; from `sm` up they share one
-                                                line, the control and badges to the right. */}
-                                            <span className="flex min-w-0 items-center gap-1.5 font-medium sm:shrink-0">
-                                                {taskLabel(task.id)}
-                                                {setting ? <SourceMark setting={setting} /> : null}
-                                            </span>
-                                            <span className="flex min-w-0 flex-wrap items-center gap-1.5 sm:justify-end">
-                                                {settingKey === null ? (
-                                                    // `document_read` has no model of its own: it follows
-                                                    // the base model, changed in the Model field above.
-                                                    task.model === null ? (
-                                                        <span className="text-muted-foreground">
-                                                            {t((d) => d.pages.adminSettings.ai.taskModels.off)}
-                                                        </span>
+                                        return (
+                                            <li
+                                                key={task.id}
+                                                className="border-border flex flex-col gap-1.5 rounded-sm border px-2 py-1.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+                                            >
+                                                {/* On a phone the label takes its own line and the control
+                                                    and badges wrap underneath; from `sm` up they share one
+                                                    line, the control and badges to the right. */}
+                                                <span className="flex min-w-0 items-center gap-1.5 font-medium sm:shrink-0">
+                                                    {taskLabel(task.id)}
+                                                    {setting ? <SourceMark setting={setting} /> : null}
+                                                </span>
+                                                <span className="flex min-w-0 flex-wrap items-center gap-1.5 sm:justify-end">
+                                                    {settingKey === null ? (
+                                                        // `document_read` has no model of its own: it follows
+                                                        // the base model, changed in the Model field above.
+                                                        task.model === null ? (
+                                                            <span className="text-muted-foreground">
+                                                                {t((d) => d.pages.adminSettings.ai.taskModels.off)}
+                                                            </span>
+                                                        ) : (
+                                                            <>
+                                                                <code className="font-mono break-all">
+                                                                    {task.model}
+                                                                </code>
+                                                                {task.usesDefault ? (
+                                                                    <Pill>
+                                                                        {t(
+                                                                            (d) =>
+                                                                                d.pages.adminSettings.ai.taskModels
+                                                                                    .default,
+                                                                        )}
+                                                                    </Pill>
+                                                                ) : null}
+                                                            </>
+                                                        )
                                                     ) : (
                                                         <>
-                                                            <code className="font-mono break-all">{task.model}</code>
-                                                            {task.usesDefault ? (
-                                                                <Pill>
-                                                                    {t(
-                                                                        (d) =>
-                                                                            d.pages.adminSettings.ai.taskModels.default,
-                                                                    )}
-                                                                </Pill>
+                                                            {options.length > 0 ? (
+                                                                <PanelSelect
+                                                                    id={settingKey}
+                                                                    className="min-w-0 sm:w-56"
+                                                                    value={own}
+                                                                    emptyLabel={inheritLabel}
+                                                                    placeholder={inheritLabel}
+                                                                    onValueChange={(value) => {
+                                                                        props.onDraft(settingKey, value);
+                                                                    }}
+                                                                    options={options.map((model) => ({
+                                                                        value: model,
+                                                                        label: model,
+                                                                    }))}
+                                                                    aria-label={taskLabel(task.id)}
+                                                                />
+                                                            ) : (
+                                                                <PanelInput
+                                                                    id={settingKey}
+                                                                    className="min-w-0 sm:w-56"
+                                                                    value={own}
+                                                                    placeholder={inheritLabel}
+                                                                    onChange={(event) => {
+                                                                        props.onDraft(settingKey, event.target.value);
+                                                                    }}
+                                                                    aria-label={taskLabel(task.id)}
+                                                                />
+                                                            )}
+                                                            {/* Inheriting (no own model): say what it resolves
+                                                                to — the base model, or off for an optional task. */}
+                                                            {own === '' && !task.optional ? (
+                                                                <span className="text-muted-foreground inline-flex items-center gap-1">
+                                                                    →
+                                                                    <code className="font-mono break-all">
+                                                                        {baseModel !== ''
+                                                                            ? baseModel
+                                                                            : t(
+                                                                                  (d) =>
+                                                                                      d.pages.adminSettings.ai
+                                                                                          .taskModels.off,
+                                                                              )}
+                                                                    </code>
+                                                                </span>
                                                             ) : null}
                                                         </>
-                                                    )
-                                                ) : (
-                                                    <>
-                                                        {options.length > 0 ? (
-                                                            <PanelSelect
-                                                                id={settingKey}
-                                                                className="min-w-0 sm:w-56"
-                                                                value={own}
-                                                                emptyLabel={inheritLabel}
-                                                                placeholder={inheritLabel}
-                                                                onValueChange={(value) => {
-                                                                    props.onDraft(settingKey, value);
-                                                                }}
-                                                                options={options.map((model) => ({
-                                                                    value: model,
-                                                                    label: model,
-                                                                }))}
-                                                                aria-label={taskLabel(task.id)}
-                                                            />
-                                                        ) : (
-                                                            <PanelInput
-                                                                id={settingKey}
-                                                                className="min-w-0 sm:w-56"
-                                                                value={own}
-                                                                placeholder={inheritLabel}
-                                                                onChange={(event) => {
-                                                                    props.onDraft(settingKey, event.target.value);
-                                                                }}
-                                                                aria-label={taskLabel(task.id)}
-                                                            />
-                                                        )}
-                                                        {/* Inheriting (no own model): say what it resolves
-                                                            to — the base model, or off for an optional task. */}
-                                                        {own === '' && !task.optional ? (
-                                                            <span className="text-muted-foreground inline-flex items-center gap-1">
-                                                                →
-                                                                <code className="font-mono break-all">
-                                                                    {baseModel !== ''
-                                                                        ? baseModel
-                                                                        : t(
-                                                                              (d) =>
-                                                                                  d.pages.adminSettings.ai.taskModels
-                                                                                      .off,
-                                                                          )}
-                                                                </code>
-                                                            </span>
-                                                        ) : null}
-                                                    </>
-                                                )}
-                                                {exists === true ? (
-                                                    <Status tone="ok">
-                                                        {t((d) => d.pages.adminSettings.ai.taskModels.exists)}
-                                                    </Status>
-                                                ) : null}
-                                                {exists === false ? (
-                                                    <Status tone="bad">
-                                                        {t((d) => d.pages.adminSettings.ai.taskModels.missing)}
-                                                    </Status>
-                                                ) : null}
-                                            </span>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        </div>
-                    </FieldSpan>
+                                                    )}
+                                                    {exists === true ? (
+                                                        <Status tone="ok">
+                                                            {t((d) => d.pages.adminSettings.ai.taskModels.exists)}
+                                                        </Status>
+                                                    ) : null}
+                                                    {exists === false ? (
+                                                        <Status tone="bad">
+                                                            {t((d) => d.pages.adminSettings.ai.taskModels.missing)}
+                                                        </Status>
+                                                    ) : null}
+                                                </span>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </div>
+                        </FieldSpan>
+                    ) : null}
                 </FieldGrid>
             </Panel>
 
@@ -2552,7 +2570,7 @@ function SourceMark({ setting }: { setting: Setting }): JSX.Element {
  *
  * The question no queue metric answers: the queue can be empty, every worker healthy, and the BNR
  * rates still nine days old because the source published nothing and nobody looked. Each row is a
- * probe with its own staleness rule from `config/operations.php`, not a derived count.
+ * probe with its own staleness rule from `config/tax_romania.php`, not a derived count.
  */
 function DataFreshnessPanel({ platform }: { platform: PlatformData | null }): JSX.Element {
     const { t } = useTranslation();

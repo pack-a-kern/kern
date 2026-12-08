@@ -9,7 +9,7 @@ use Kern\Companies\Support\Value;
 
 /**
  * One company's tax standing, reduced from a `found` entry of ANAF's v9 VAT web service to the flags the
- * record keeps. The field paths below are confirmed against a live v9 response (CUI 43314643, 2026-12-01);
+ * record keeps. The field paths below are confirmed against a live v9 response (2026-12-01);
  * they are still read defensively through this one place, so if ANAF renames a field only this parser
  * changes — nothing downstream does.
  */

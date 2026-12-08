@@ -50,6 +50,17 @@ final class SystemDekRepository implements DekRewrapRepository, SubjectDekReposi
         return new WrappedDataKey((string) $row->encrypted_dek, (int) $row->dek_kek_version);
     }
 
+    public function findMany(array $subjectIds): array
+    {
+        $found = [];
+
+        foreach (DB::table(self::TABLE)->whereIn('scope', $subjectIds)->get(['scope', 'encrypted_dek', 'dek_kek_version']) as $row) {
+            $found[(string) $row->scope] = new WrappedDataKey((string) $row->encrypted_dek, (int) $row->dek_kek_version);
+        }
+
+        return $found;
+    }
+
     public function save(string $subjectId, WrappedDataKey $wrapped): void
     {
         $inserted = DB::table(self::TABLE)->insertOrIgnore([

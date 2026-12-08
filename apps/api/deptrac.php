@@ -66,8 +66,10 @@ return static function (DeptracConfig $config): void {
         DirectoryConfig::create('packages/tax-romania/src/Spv/.*'),
     );
 
-    $operations = Layer::withName('Operations')->collectors(
-        DirectoryConfig::create('packages/tax-romania/src/Operations/.*'),
+    // The operations engine is `kern/operations` now (ADR 0034), governed by Composer like the other packages.
+    // What stayed is TaxOS's own reading of its data's freshness and source allowlist: it reaches no module.
+    $platformData = Layer::withName('PlatformData')->collectors(
+        DirectoryConfig::create('packages/tax-romania/src/PlatformData/.*'),
     );
 
     $statementImport = Layer::withName('StatementImport')->collectors(
@@ -90,7 +92,7 @@ return static function (DeptracConfig $config): void {
         // apart; what it may reach is Composer's business, not this file's.
         ->paths('../../packages/tax-romania/src', '../../packages/tax-romania/database', '../../packages/tax-romania/routes', '../../packages/investments/src/Models')
         ->excludeFiles('#.*/tests/.*#')
-        ->layers($subjects, $fiscalParameters, $fx, $banks, $wallet, $taxEngine, $rental, $declarations, $spv, $operations, $statementImport, $investmentModels)
+        ->layers($subjects, $fiscalParameters, $fx, $banks, $wallet, $taxEngine, $rental, $declarations, $spv, $platformData, $statementImport, $investmentModels)
         ->rulesets(
             // Subjects -> Audit: Kern\TaxRomania\Subjects\Actions\RegisterPfSubject calls
             // AuditChainService::record() (docs/handoff/006-audit-chain.md's sanctioned
@@ -210,14 +212,13 @@ return static function (DeptracConfig $config): void {
             // schema level only, the same precedent `rental_contracts.source_document_id ->
             // documents` already establishes — no Documents grant is needed here.
             Ruleset::forLayer($spv)->accesses($subjects),
-            Ruleset::forLayer($operations),
+            Ruleset::forLayer($platformData),
             // StatementImport -> Wallet, Documents: this module is the one place the two meet, and it
             // exists precisely so neither has to know about the other. A statement is stored as a
             // document (`Kern\Documents\Actions\InitiateDocumentUpload`, read back through
             // the object store), and its reviewed rows become transactions through
             // `Kern\TaxRomania\Wallet\Actions\RecordImportedTransactions` — application services and
-            // DTOs, the sanctioned cross-module shape (`docs/AGENTS.md` §6), with the same
-            // dependency direction `Operations -> Documents` already establishes.
+            // DTOs, the sanctioned cross-module shape (`docs/AGENTS.md` §6).
             //
             // Wallet and Documents gain nothing in return: neither imports anything from here, and
             // nothing outside HTTP depends on this layer.

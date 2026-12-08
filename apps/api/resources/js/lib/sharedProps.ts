@@ -33,6 +33,39 @@ export function useCurrencies(): string[] {
     return Array.isArray(value) ? value.filter((code): code is string => typeof code === 'string') : ['RON'];
 }
 
+/** A workspace this installation may run (ADR 0034): TaxOS, or the company register. */
+export type Workspace = 'taxos' | 'companies';
+
+const WORKSPACES: readonly Workspace[] = ['taxos', 'companies'];
+
+function asWorkspace(value: unknown): Workspace | null {
+    return WORKSPACES.find((workspace) => workspace === value) ?? null;
+}
+
+/**
+ * The workspaces this person may enter, the one they are in — session state, not the address — and, once, the
+ * one whose page was just answered with this one's home (`HandleInertiaRequests`'s `workspaces`).
+ */
+export interface SharedWorkspaces {
+    enterable: Workspace[];
+    active: Workspace | null;
+    crossed: Workspace | null;
+}
+
+export function workspacesFrom(props: unknown): SharedWorkspaces {
+    const value = (props as { workspaces?: { enterable?: unknown; active?: unknown; crossed?: unknown } | null } | null)
+        ?.workspaces;
+    const enterable = Array.isArray(value?.enterable)
+        ? value.enterable.map(asWorkspace).filter((workspace): workspace is Workspace => workspace !== null)
+        : [];
+
+    return { enterable, active: asWorkspace(value?.active), crossed: asWorkspace(value?.crossed) };
+}
+
+export function useWorkspaces(): SharedWorkspaces {
+    return workspacesFrom(usePage().props);
+}
+
 /** The page sizes every list accepts, and the one a list opens at. */
 export interface Paging {
     sizes: number[];

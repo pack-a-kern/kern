@@ -9,6 +9,7 @@ use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Kern\Platform\KeyManagement\Contracts\KeyManagementService;
+use Kern\Platform\KeyManagement\Contracts\UnwrapsDataKeysInBatch;
 use Kern\Platform\KeyManagement\Exceptions\KeyManagementException;
 use Kern\Platform\KeyManagement\ValueObjects\WrappedDataKey;
 
@@ -32,7 +33,7 @@ use Kern\Platform\KeyManagement\ValueObjects\WrappedDataKey;
  * status only — never from the response body (which could, in a misconfigured transit engine,
  * echo request data back) and never from the request (which carries the bearer token).
  */
-final readonly class OpenBaoTransitKeyManagementService implements KeyManagementService
+final readonly class OpenBaoTransitKeyManagementService implements KeyManagementService, UnwrapsDataKeysInBatch
 {
     private const string CIPHERTEXT_PATTERN = '/^vault:v(?<version>\d+):/';
 
@@ -77,8 +78,40 @@ final readonly class OpenBaoTransitKeyManagementService implements KeyManagement
             'ciphertext' => $wrapped->ciphertext,
         ]);
 
-        $plaintextBase64 = $response->json('data.plaintext');
+        return self::plaintextFrom($response->json('data.plaintext'));
+    }
 
+    public function unwrapDataKeys(array $wrapped): array
+    {
+        // In batches, for the same reason as `blindIndexes()`: OpenBao refuses a request body of too many strings.
+        $plaintexts = [];
+
+        foreach (array_chunk($wrapped, $this->hmacBatchSize) as $batch) {
+            $response = $this->post('decrypt', "{$this->transitMount}/decrypt/{$this->keyName}", [
+                'batch_input' => array_map(static fn (WrappedDataKey $key): array => ['ciphertext' => $key->ciphertext], $batch),
+            ]);
+
+            $results = $response->json('data.batch_results');
+
+            if (! is_array($results) || count($results) !== count($batch)) {
+                throw KeyManagementException::malformedResponse('decrypt');
+            }
+
+            foreach (array_values($results) as $result) {
+                // A batch answers 200 with each item's own error inside it: one refused key fails the whole call.
+                if (! is_array($result) || isset($result['error'])) {
+                    throw KeyManagementException::malformedResponse('decrypt');
+                }
+
+                $plaintexts[] = self::plaintextFrom($result['plaintext'] ?? null);
+            }
+        }
+
+        return $plaintexts;
+    }
+
+    private static function plaintextFrom(mixed $plaintextBase64): string
+    {
         if (! is_string($plaintextBase64) || $plaintextBase64 === '') {
             throw KeyManagementException::malformedResponse('decrypt');
         }

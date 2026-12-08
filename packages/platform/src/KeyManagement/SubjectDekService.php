@@ -6,6 +6,7 @@ namespace Kern\Platform\KeyManagement;
 
 use Kern\Platform\KeyManagement\Contracts\KeyManagementService;
 use Kern\Platform\KeyManagement\Contracts\SubjectDekRepository;
+use Kern\Platform\KeyManagement\Contracts\UnwrapsDataKeysInBatch;
 use SodiumException;
 
 /**
@@ -58,6 +59,36 @@ final class SubjectDekService
         }
 
         return $this->cache[$subjectId] = $this->kms->unwrapDataKey($wrapped);
+    }
+
+    /**
+     * Unwraps the DEKs of many subjects at once, into this instance's own cache — one read and, through a KMS that
+     * batches, one round trip, where reading each record's field would cost both per subject. A subject with no DEK
+     * yet is left for {@see self::plaintextDekFor()} to create when it is first needed.
+     *
+     * @param  list<string>  $subjectIds
+     */
+    public function preload(array $subjectIds): void
+    {
+        $wanted = array_values(array_diff(array_unique($subjectIds), array_keys($this->cache)));
+
+        if ($wanted === []) {
+            return;
+        }
+
+        $wrapped = $this->repository->findMany($wanted);
+
+        if ($wrapped === []) {
+            return;
+        }
+
+        $plaintexts = $this->kms instanceof UnwrapsDataKeysInBatch
+            ? $this->kms->unwrapDataKeys(array_values($wrapped))
+            : array_map($this->kms->unwrapDataKey(...), array_values($wrapped));
+
+        foreach (array_keys($wrapped) as $i => $subjectId) {
+            $this->cache[$subjectId] = $plaintexts[$i];
+        }
     }
 
     private static function generateDek(): string

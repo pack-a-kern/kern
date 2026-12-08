@@ -45,7 +45,15 @@ done
 MISSING="$(grep -ohE 'scripts/[A-Za-z0-9_-]+\.sh' "$BUNDLE/Makefile" "$BUNDLE"/scripts/*.sh | sort -u | while IFS= read -r script; do
     case "$script" in
         scripts/generate-certs.sh | scripts/pins.sh) ;; # named in comments only, never called
-        *) [ -x "$BUNDLE/$script" ] || printf '%s\n' "$script" ;;
+        # A script that is run needs its shebang and the executable bit; a library that is only sourced
+        # (scripts/env-file.sh, no shebang) needs only to be there.
+        *)
+            if [ ! -f "$BUNDLE/$script" ]; then
+                printf '%s\n' "$script"
+            elif head -n 1 "$BUNDLE/$script" | grep -q '^#!' && [ ! -x "$BUNDLE/$script" ]; then
+                printf '%s\n' "$script"
+            fi
+            ;;
     esac
 done)"
 for script in $MISSING; do

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e9c6686f94fce99d7782395ae1e1e416",
+    "content-hash": "62e9ac9601971897a02c938f98f65800",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -1838,6 +1838,64 @@
             }
         },
         {
+            "name": "kern/operations",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/operations",
+                "reference": "3f703e46327ff3b12388b9763f522c26d262f5fd"
+            },
+            "require": {
+                "dragonmantank/cron-expression": "^3.4",
+                "illuminate/broadcasting": "^13.0",
+                "illuminate/bus": "^13.0",
+                "illuminate/cache": "^13.0",
+                "illuminate/console": "^13.0",
+                "illuminate/contracts": "^13.0",
+                "illuminate/database": "^13.0",
+                "illuminate/http": "^13.0",
+                "illuminate/queue": "^13.0",
+                "illuminate/routing": "^13.0",
+                "illuminate/support": "^13.0",
+                "illuminate/validation": "^13.0",
+                "kern/audit": "@dev",
+                "kern/notifications": "@dev",
+                "kern/platform": "@dev",
+                "laravel/horizon": "^5.48",
+                "php": "^8.4"
+            },
+            "require-dev": {
+                "orchestra/testbench": "^11.0",
+                "pestphp/pest": "^5.1"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Kern\\Operations\\OperationsServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Kern\\Operations\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Kern\\Operations\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "proprietary"
+            ],
+            "description": "Background tasks for a Laravel application: a registry each installed package declares its tasks into, a run ledger, a schedule switch per task, and the Tasks and Jobs screens' endpoints.",
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
+        },
+        {
             "name": "kern/platform",
             "version": "dev-main",
             "dist": {
@@ -1908,7 +1966,7 @@
             "dist": {
                 "type": "path",
                 "url": "../../packages/tax-romania",
-                "reference": "0803d417b04f64f5ae1e727c5f8a35b5f09d5dfe"
+                "reference": "ccc28626ee463acd479426a8e9e246e848ecf6ea"
             },
             "require": {
                 "ext-bcmath": "*",
@@ -1929,6 +1987,7 @@
                 "kern/investments": "@dev",
                 "kern/legislation": "@dev",
                 "kern/notifications": "@dev",
+                "kern/operations": "@dev",
                 "kern/platform": "@dev",
                 "php": "^8.4"
             },
@@ -14492,6 +14551,7 @@
         "kern/investments": 20,
         "kern/legislation": 20,
         "kern/notifications": 20,
+        "kern/operations": 20,
         "kern/platform": 20,
         "kern/tax-romania": 20
     },

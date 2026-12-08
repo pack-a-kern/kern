@@ -100,3 +100,14 @@ it('leaves a guest to the auth middleware — sent to sign in, not to setup', fu
 
     $this->get('/dashboard')->assertRedirect(route('login'));
 });
+
+it('holds only TaxOS: the company register is not waiting for its legislation', function (): void {
+    notBootstrapped();
+    $this->actingAs(settingsAdminUser());
+
+    $this->get('/dashboard')->assertRedirect('/setup');
+    // The switch out of TaxOS is open while it waits, and the register's pages are not held.
+    $this->post('/workspace/companies')->assertRedirect('/companies');
+    $this->get('/companies')->assertOk();
+    $this->get('/admin/users')->assertOk();
+});

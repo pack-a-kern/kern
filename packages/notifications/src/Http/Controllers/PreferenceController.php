@@ -31,7 +31,7 @@ final readonly class PreferenceController
         $enabled = $this->preferences->forNotifiable(Person::of($request));
         $types = [];
 
-        foreach ($this->types->all() as $key => $type) {
+        foreach ($this->types->shown() as $key => $type) {
             $types[] = [
                 'key' => $key,
                 'label' => $type->label($locale),
@@ -50,7 +50,7 @@ final readonly class PreferenceController
     public function update(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'type' => ['required', 'string', Rule::in($this->types->keys())],
+            'type' => ['required', 'string', Rule::in(array_keys($this->types->shown()))],
             'enabled' => ['required', 'boolean'],
         ]);
 

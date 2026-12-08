@@ -84,4 +84,12 @@ return [
     // into rows, in seconds.
     'processing_timeout_seconds' => env('INVESTMENTS_PROCESSING_TIMEOUT_SECONDS'),
 
+    // The timing of this package's tasks, declared by the application that runs them (`Kern\TaxRomania\TaxOsTasks`).
+    // No default: the values are in .env.example; a schedule missing is reported by name, unscheduled.
+    'schedule' => [
+        'import_government_bonds' => env('OPERATIONS_CRON_INVESTMENTS_IMPORT_GOVERNMENT_BONDS'),
+        // Every weekday after the close.
+        'import_bvb' => env('OPERATIONS_CRON_INVESTMENTS_IMPORT_BVB'),
+    ],
+
 ];

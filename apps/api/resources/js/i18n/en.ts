@@ -32,7 +32,6 @@ export const en = {
             overview: 'Overview',
             search: 'Companies',
             procurement: 'Public procurement',
-            imports: 'Imports',
             access: 'API access',
             reference: 'API reference',
         },
@@ -41,6 +40,7 @@ export const en = {
             taxos: 'TaxOS',
             companies: 'Companies',
             switchTo: 'Switch to {name}',
+            crossed: 'That page is in {name}. Switch to {name} to open it.',
         },
         sections: {
             records: 'Records',
@@ -48,7 +48,7 @@ export const en = {
             connections: 'Connections',
             system: 'Account & system',
             register: 'Register',
-            upkeep: 'Upkeep',
+            api: 'API',
         },
     },
     companies: {
@@ -766,6 +766,7 @@ export const en = {
             AI_CONSENT_REQUIRED: 'Turn on AI for this taxpayer to clean up photos.',
             ACCOUNT_SUSPENDED: 'This account is suspended. Ask an administrator to reactivate it.',
             SUPER_ADMIN_ONLY: 'Only a super administrator can give or remove the super administrator role.',
+            TASK_RUN_AGAIN_FROM_TASKS: 'A failed task is started again from Tasks, as a new run.',
             FAILED_JOB_NOT_REPLAYABLE:
                 'The job itself was not kept, only its error, so there is nothing to re-run. Discard it to clear the list.',
             FISCAL_YEAR_IS_FINAL: 'That year is marked final. Unlock it under Taxes before changing its transactions.',
@@ -3091,6 +3092,8 @@ export const en = {
         adminOperations: {
             title: 'Scheduled tasks',
             description: 'Maintenance tasks, when each runs, and what each run reported.',
+            companiesDescription:
+                'The official sources the register is kept current from: when each runs, how its last run went, and a button to run it now. The reference data comes first – every other import waits for it.',
             forbidden: 'You do not have administrator access to scheduled tasks.',
             loadFailed: 'The operations status could not be loaded.',
             tasks: {
@@ -3275,7 +3278,7 @@ export const en = {
             sourcesHelp:
                 'Imports are run and scheduled from Tasks. "Unchanged" means the published file had not changed since the last import, so nothing was downloaded.',
             empty: 'No source has run yet',
-            emptyHint: 'Start from Imports, with the reference data first; the result shows here.',
+            emptyHint: 'Start from Tasks, with the reference data first; the result shows here.',
             lastRun: 'Latest run',
             lastImport: 'Last import',
             never: 'Never',
@@ -3291,12 +3294,7 @@ export const en = {
             recentRuns: 'Recent runs',
             referenceTitle: 'Other tables',
             referenceDescription: 'Per-company tax status and activities, and the nomenclatures that decode them.',
-            openImports: 'Open Imports',
-        },
-        companiesImports: {
-            title: 'Imports',
-            description:
-                'The official sources the register is kept current from: when each runs, how its last run went, and a button to run it now. The reference data comes first – every other import waits for it.',
+            openTasks: 'Open Tasks',
         },
         companiesSearch: {
             title: 'Companies',

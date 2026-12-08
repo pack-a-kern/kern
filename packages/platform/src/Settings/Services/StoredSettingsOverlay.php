@@ -45,7 +45,7 @@ final readonly class StoredSettingsOverlay
 {
     public const string CACHE_KEY = 'platform.settings.overlay';
 
-    public function __construct(private ConfigRepository $config)
+    public function __construct(private ConfigRepository $config, private InstalledSettings $installed)
     {
     }
 
@@ -57,6 +57,12 @@ final readonly class StoredSettingsOverlay
             if ($setting === null) {
                 // A row for a key this version no longer has. Left where it is rather than deleted: a
                 // downgrade would want it back, and nothing reads it meanwhile.
+                continue;
+            }
+
+            if (! $this->installed->has($setting)) {
+                // A package this installation does not load. Kept, for the day it is installed again (a
+                // workspace switched back on); never set, since setting it would make the path look defined.
                 continue;
             }
 
@@ -74,7 +80,7 @@ final readonly class StoredSettingsOverlay
     {
         $defaults = [];
 
-        foreach (SettingKey::cases() as $setting) {
+        foreach ($this->installed->keys() as $setting) {
             $defaults[$setting->configPath()] = $this->config->get($setting->configPath());
         }
 

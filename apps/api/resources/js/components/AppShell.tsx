@@ -1,4 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
+import { API_ACCESS, API_ACCESS_REFERENCE } from '../lib/apiAccessLinks';
 import {
     ArrowLeftRight,
     Bell,
@@ -52,7 +53,14 @@ import { BOTTOM_BAR } from '../lib/bottomBar';
 import { subscribeToTaxpayerChanges, subscribeToUserNotifications } from '../lib/echo';
 import { formatDate, formatDateTime } from '../lib/format';
 import { parseFilingDeadline } from '../types/fiscalParameters';
-import { refreshSharedAuth, useAppName, useSharedAuth, useSharedSubjects } from '../lib/sharedProps';
+import {
+    refreshSharedAuth,
+    useAppName,
+    useSharedAuth,
+    useSharedSubjects,
+    useWorkspaces,
+    type Workspace,
+} from '../lib/sharedProps';
 import type { Notice } from '../types/notifications';
 import QueueActivity from './QueueActivity';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu';
@@ -63,6 +71,14 @@ import { signOut } from '../lib/signOut';
 import { useSettingsLink } from '../lib/settingsLink';
 import AppMark from './AppMark';
 import { ButtonGroup, EmptyState, PanelButton } from './panel';
+
+/** A row inside a group: always a page of its own. */
+interface NavChild {
+    href: string;
+    label: (d: Dictionary) => string;
+    icon: typeof LayoutDashboard;
+    permission?: string;
+}
 
 interface NavLink {
     /**
@@ -90,7 +106,7 @@ interface NavLink {
      * the law, and the account group (where a taxpayer is created) stay, whatever the count.
      */
     requiresSubject?: boolean;
-    children?: { href: string; label: (d: Dictionary) => string; icon: typeof LayoutDashboard; permission?: string }[];
+    children?: NavChild[];
 }
 
 /**
@@ -200,10 +216,10 @@ const CONNECTION_ITEMS: NavLink[] = [{ href: '/spv', label: (d) => d.nav.spv, ic
 
 /* The account has a page of its own *and* a child, the way `Impozite` does: taxpayers belong to an
    account, so the row navigates and the chevron folds the child in. */
+const ACCOUNT_ITEM: NavLink = { href: '/account', label: (d) => d.nav.accountGroup, icon: UserRound };
+
 const ACCOUNT_GROUP: NavLink = {
-    href: '/account',
-    label: (d) => d.nav.accountGroup,
-    icon: UserRound,
+    ...ACCOUNT_ITEM,
     children: [{ href: '/taxpayers', label: (d) => d.nav.settingsSubjects, icon: Users }],
 };
 
@@ -264,13 +280,32 @@ const NAV_SECTIONS: Array<{ id: string; heading?: (d: Dictionary) => string; ite
     { id: 'system', heading: (d) => d.nav.sections.system, items: [ACCOUNT_GROUP, AUDIT_ITEM, ADMIN_GROUP] },
 ];
 
-/** Who may open the companies workspace (ADR 0033) — SUPER_ADMIN alone, through its `*`. */
-const COMPANIES_PERMISSION = 'companies.view';
+/**
+ * The pages every installation has, whatever it runs (ADR 0034 §4): the account — without its taxpayers, which
+ * are TaxOS's — the audit trail and the administration. Open from either workspace, and all there is for someone
+ * who may enter none.
+ */
+const SHARED_SECTION: (typeof NAV_SECTIONS)[number] = {
+    id: 'system',
+    heading: (d) => d.nav.sections.system,
+    items: [ACCOUNT_ITEM, AUDIT_ITEM, ADMIN_GROUP],
+};
 
 /**
  * The companies workspace: the public record of Romanian companies, which belongs to no taxpayer — so its
  * menu has no taxpayer in it, and none of TaxOS's. What it holds first, then how it is kept up to date.
  */
+/** The register's API: its accounts and keys, and the reference for whoever calls it — a section of the register's own menu. */
+const API_ACCESS_ITEMS: NavLink[] = [
+    { href: API_ACCESS, label: (d) => d.nav.companies.access, icon: KeyRound, permission: 'companies.manage' },
+    {
+        href: API_ACCESS_REFERENCE,
+        label: (d) => d.nav.companies.reference,
+        icon: BookOpen,
+        permission: 'companies.manage',
+    },
+];
+
 const COMPANIES_SECTIONS: typeof NAV_SECTIONS = [
     {
         id: 'companies-home',
@@ -284,39 +319,16 @@ const COMPANIES_SECTIONS: typeof NAV_SECTIONS = [
             { href: '/companies/procurement', label: (d) => d.nav.companies.procurement, icon: Gavel },
         ],
     },
-    {
-        id: 'companies-upkeep',
-        heading: (d) => d.nav.sections.upkeep,
-        items: [
-            { href: '/companies/imports', label: (d) => d.nav.companies.imports, icon: CalendarClock },
-            {
-                href: '/companies/access',
-                label: (d) => d.nav.companies.access,
-                icon: KeyRound,
-                permission: 'companies.manage',
-            },
-            {
-                href: '/companies/access/reference',
-                label: (d) => d.nav.companies.reference,
-                icon: BookOpen,
-                permission: 'companies.manage',
-            },
-        ],
-    },
+    { id: 'companies-api', heading: (d) => d.nav.sections.api, items: API_ACCESS_ITEMS },
+    SHARED_SECTION,
 ];
 
-type Workspace = 'taxos' | 'companies';
-
-/** The workspace a page belongs to, read from its address: everything under `/companies` is the register's. */
-function workspaceOf(currentUrl: string): Workspace {
-    const path = currentUrl.split('?')[0] ?? currentUrl;
-
-    return path === '/companies' || path.startsWith('/companies/') ? 'companies' : 'taxos';
-}
-
-function useWorkspace(): Workspace {
-    return workspaceOf(usePage().url);
-}
+/** Each workspace's menu, and the shared pages alone for someone in none. */
+const SECTIONS_OF: Record<Workspace | 'none', typeof NAV_SECTIONS> = {
+    taxos: NAV_SECTIONS,
+    companies: COMPANIES_SECTIONS,
+    none: [SHARED_SECTION],
+};
 
 /** Every address the menu declares, longest first — see {@link isActive}. */
 const NAV_HREFS: string[] = [...NAV_SECTIONS, ...COMPANIES_SECTIONS]
@@ -746,7 +758,7 @@ function groupKey(item: NavLink): string {
 function useVisibleSections(): typeof NAV_SECTIONS {
     const permissions = useSharedAuth()?.user.permissions ?? [];
     const hasSubject = useSharedSubjects().length > 0;
-    const sections = useWorkspace() === 'companies' ? COMPANIES_SECTIONS : NAV_SECTIONS;
+    const sections = SECTIONS_OF[useWorkspaces().active ?? 'none'];
 
     function allowed(entry: { permission?: string }): boolean {
         return entry.permission === undefined || permissions.includes(entry.permission);
@@ -1001,28 +1013,39 @@ function SidebarNav({ collapsed, currentUrl }: { collapsed: boolean; currentUrl:
     );
 }
 
-/** Where each workspace opens. */
-const WORKSPACE_HOME: Record<Workspace, string> = { taxos: '/dashboard', companies: '/companies' };
+/** Into another workspace: a POST, which the server checks, stores in the session and answers with its home. */
+function switchTo(workspace: Workspace): void {
+    router.post(`/workspace/${workspace}`);
+}
 
 /**
- * TaxOS or the companies register — two menus in one application (ADR 0033). Drawn only for someone who may
- * open the register; everyone else has one workspace and never sees the choice. Pressing one opens its first
- * page; the menu follows from the address. On the rail, one button that crosses to the other.
+ * TaxOS or the company register (ADR 0034 §5). Drawn only for someone who may enter both of those installed;
+ * everyone else has one workspace and never sees the choice. Pressing one switches the session into it and
+ * opens its home. On the rail, one button that crosses to the other.
  */
 function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }): JSX.Element | null {
     const { t } = useTranslation();
-    const workspace = useWorkspace();
-    const permissions = useSharedAuth()?.user.permissions ?? [];
+    const { enterable, active } = useWorkspaces();
 
-    if (!permissions.includes(COMPANIES_PERMISSION)) {
+    if (enterable.length < 2 || active === null) {
         return null;
     }
 
-    const taxos = { value: 'taxos' as const, label: t((d) => d.nav.workspaces.taxos), icon: Calculator };
-    const companies = { value: 'companies' as const, label: t((d) => d.nav.workspaces.companies), icon: Factory };
+    const icons: Record<Workspace, typeof Calculator> = { taxos: Calculator, companies: Factory };
+    const options = enterable.map((value) => ({
+        value,
+        label: t((d) => d.nav.workspaces[value]),
+        icon: icons[value],
+    }));
 
     if (collapsed) {
-        const other = workspace === 'taxos' ? companies : taxos;
+        const other = options.find((option) => option.value !== active);
+
+        if (other === undefined) {
+            return null;
+        }
+
+        const label = t((d) => d.nav.workspaces.switchTo).replace('{name}', other.label);
 
         return (
             <Tooltip>
@@ -1030,17 +1053,15 @@ function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }): JSX.Element |
                     <PanelButton
                         inline
                         className="justify-center px-2"
-                        aria-label={t((d) => d.nav.workspaces.switchTo).replace('{name}', other.label)}
+                        aria-label={label}
                         onClick={() => {
-                            router.visit(WORKSPACE_HOME[other.value]);
+                            switchTo(other.value);
                         }}
                     >
                         <other.icon className="size-4" aria-hidden="true" />
                     </PanelButton>
                 </TooltipTrigger>
-                <TooltipContent side="right">
-                    {t((d) => d.nav.workspaces.switchTo).replace('{name}', other.label)}
-                </TooltipContent>
+                <TooltipContent side="right">{label}</TooltipContent>
             </Tooltip>
         );
     }
@@ -1049,10 +1070,10 @@ function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }): JSX.Element |
         <nav aria-label={t((d) => d.nav.workspaces.label)}>
             <ButtonGroup
                 stretch
-                value={workspace}
-                options={[taxos, companies]}
+                value={active}
+                options={options}
                 onChange={(next) => {
-                    router.visit(WORKSPACE_HOME[next]);
+                    switchTo(next);
                 }}
             />
         </nav>
@@ -1086,7 +1107,7 @@ function SidebarBrand(): JSX.Element {
  */
 function SidebarBody({ collapsed, currentUrl }: { collapsed: boolean; currentUrl: string }): JSX.Element {
     // The register belongs to no taxpayer: in its workspace there is no one to switch to, and no deadline.
-    const taxos = workspaceOf(currentUrl) === 'taxos';
+    const taxos = useWorkspaces().active === 'taxos';
 
     return (
         <>
@@ -1178,6 +1199,7 @@ function readStoredCollapsed(): boolean {
 export default function AppShell({ children }: { children: ReactNode }): JSX.Element {
     const { t } = useTranslation();
     const { url } = usePage();
+    const { active: activeWorkspace, crossed } = useWorkspaces();
     const appName = useAppName();
     const auth = useSharedAuth();
     const [collapsed, setCollapsed] = useState(readStoredCollapsed);
@@ -1198,6 +1220,25 @@ export default function AppShell({ children }: { children: ReactNode }): JSX.Ele
     useEffect(() => {
         return userId === '' ? undefined : subscribeToTaxpayerChanges(userId, refreshSharedAuth);
     }, [userId]);
+
+    // A page of the other workspace was answered with this one's home (`StayInActiveWorkspace`): say so, and
+    // offer the switch that opens it, rather than leave the person wondering where their bookmark went.
+    const crossedName = crossed === null ? '' : t((d) => d.nav.workspaces[crossed]);
+    const switchLabel = t((d) => d.nav.workspaces.switchTo).replace('{name}', crossedName);
+    const crossedNote = t((d) => d.nav.workspaces.crossed).replace('{name}', crossedName);
+
+    useEffect(() => {
+        if (crossed !== null) {
+            toast.info(crossedNote, {
+                action: {
+                    label: switchLabel,
+                    onClick: () => {
+                        switchTo(crossed);
+                    },
+                },
+            });
+        }
+    }, [crossed, crossedNote, switchLabel, url]);
 
     function toggleCollapsed(): void {
         setCollapsed((current) => {
@@ -1257,7 +1298,7 @@ export default function AppShell({ children }: { children: ReactNode }): JSX.Ele
                             mark. From `lg` it is at the sidebar's foot. */}
                         <div className="flex min-w-0 items-center gap-2 lg:hidden">
                             <WorkspaceSwitcher collapsed />
-                            {workspaceOf(url) === 'taxos' && <SubjectSwitcher bare />}
+                            {activeWorkspace === 'taxos' && <SubjectSwitcher bare />}
                         </div>
                         {/*
                             The page says what it is; the shell does not repeat the product name on

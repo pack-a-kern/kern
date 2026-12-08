@@ -7,10 +7,12 @@ namespace Kern\Platform\Identity\Queries;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
+use Kern\Platform\Access\Services\AccessCatalogue;
 use Kern\Platform\Crypto\BlindIndex\BlindIndexHasher;
 use Kern\Platform\Crypto\BlindIndex\Normalizer;
 use Kern\Platform\Identity\DataTransferObjects\UserDirectoryFilter;
 use Kern\Platform\Identity\Models\User;
+use Kern\Platform\KeyManagement\SubjectDekService;
 use Kern\Platform\Money\Shares;
 use Kern\Platform\Tenancy\Contracts\TenantMemberships;
 
@@ -24,8 +26,12 @@ use Kern\Platform\Tenancy\Contracts\TenantMemberships;
  */
 final readonly class AdminUserDirectory
 {
-    public function __construct(private TenantMemberships $memberships, private BlindIndexHasher $hasher)
-    {
+    public function __construct(
+        private TenantMemberships $memberships,
+        private BlindIndexHasher $hasher,
+        private AccessCatalogue $access,
+        private SubjectDekService $deks,
+    ) {
     }
 
     /**
@@ -53,6 +59,8 @@ final readonly class AdminUserDirectory
         $lastSeen = $this->lastSeenAt($ids);
         $memberships = $this->memberships->rolesByUser($ids);
         $platformRoles = $this->platformRolesByUser($ids);
+        // Every row's email is sealed under its own account's key: unwrapped together, not one KMS call per row.
+        $this->deks->preload($ids);
 
         /** @var list<array<string, mixed>> $rows */
         $rows = $users->map(function (User $user) use ($passkeys, $totp, $lastSeen, $memberships, $platformRoles): array {
@@ -125,7 +133,9 @@ final readonly class AdminUserDirectory
         return DB::table('model_has_roles as mhr')
             ->join('roles as r', 'r.id', '=', 'mhr.role_id')
             // The alias the platform registers, not the class name: see PlatformServiceProvider.
-            ->where('mhr.model_type', (new User())->getMorphClass());
+            ->where('mhr.model_type', (new User())->getMorphClass())
+            // Another workspace's role is not listed or counted here, though a person keeps it (ADR 0034 §5).
+            ->whereIn('r.name', $this->access->shownRoles());
     }
 
     /**

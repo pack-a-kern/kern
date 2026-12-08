@@ -32,7 +32,6 @@ export const ro = {
             overview: 'Prezentare',
             search: 'Companii',
             procurement: 'Achiziții publice',
-            imports: 'Importuri',
             access: 'Acces API',
             reference: 'Referință API',
         },
@@ -41,6 +40,7 @@ export const ro = {
             taxos: 'TaxOS',
             companies: 'Companii',
             switchTo: 'Treci la {name}',
+            crossed: 'Pagina aceea este în {name}. Treci la {name} ca s-o deschizi.',
         },
         sections: {
             records: 'Evidență',
@@ -48,7 +48,7 @@ export const ro = {
             connections: 'Conexiuni',
             system: 'Cont și sistem',
             register: 'Registru',
-            upkeep: 'Actualizare',
+            api: 'API',
         },
     },
     companies: {
@@ -769,6 +769,7 @@ export const ro = {
             AI_CONSENT_REQUIRED: 'Activează AI pentru acest contribuabil ca să poți curăța pozele.',
             ACCOUNT_SUSPENDED: 'Acest cont este suspendat. Cere unui administrator să-l reactiveze.',
             SUPER_ADMIN_ONLY: 'Doar un super administrator poate acorda sau retrage rolul de super administrator.',
+            TASK_RUN_AGAIN_FROM_TASKS: 'O sarcină eșuată se pornește din nou din Sarcini, ca rulare nouă.',
             FAILED_JOB_NOT_REPLAYABLE:
                 'Jobul nu s-a păstrat, a rămas doar eroarea, deci nu are ce rula din nou. Elimin-o din listă.',
             FISCAL_YEAR_IS_FINAL: 'Anul e marcat final. Deblochează-l din Impozite înainte să-i modifici tranzacțiile.',
@@ -3102,6 +3103,8 @@ export const ro = {
         adminOperations: {
             title: 'Sarcini programate',
             description: 'Sarcinile de întreținere, când rulează fiecare și ce au raportat la fiecare rulare.',
+            companiesDescription:
+                'Sursele oficiale din care se actualizează registrul: când rulează fiecare, cum a mers ultima rulare și un buton pentru a o rula acum. Datele de referință se importă primele – celelalte importuri le așteaptă.',
             forbidden: 'Nu ai drepturi de administrare pentru sarcini.',
             loadFailed: 'Starea operațiunilor nu a putut fi încărcată.',
             tasks: {
@@ -3288,7 +3291,7 @@ export const ro = {
             sourcesHelp:
                 'Importurile se pornesc și se programează din Sarcini. „Neschimbat” înseamnă că fișierul publicat nu s-a modificat de la ultimul import, deci nu s-a descărcat nimic.',
             empty: 'Nicio sursă nu a rulat încă',
-            emptyHint: 'Pornește din Importuri, cu datele de referință mai întâi; rezultatul apare aici.',
+            emptyHint: 'Pornește din Sarcini, cu datele de referință mai întâi; rezultatul apare aici.',
             lastRun: 'Ultima rulare',
             lastImport: 'Ultimul import',
             never: 'Niciodată',
@@ -3305,12 +3308,7 @@ export const ro = {
             referenceTitle: 'Alte tabele',
             referenceDescription:
                 'Statutul fiscal și activitățile fiecărei firme, plus nomenclatoarele care le decodifică.',
-            openImports: 'Deschide Importurile',
-        },
-        companiesImports: {
-            title: 'Importuri',
-            description:
-                'Sursele oficiale din care se actualizează registrul: când rulează fiecare, cum a mers ultima rulare și un buton pentru a o rula acum. Datele de referință se importă primele – celelalte importuri le așteaptă.',
+            openTasks: 'Deschide Sarcinile',
         },
         companiesSearch: {
             title: 'Companii',

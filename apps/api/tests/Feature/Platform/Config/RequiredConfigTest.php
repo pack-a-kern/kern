@@ -41,7 +41,7 @@ it('refuses a number that is missing, zero, negative or text, naming the setting
 
 it('reads the probes\' ages from config, not from numbers in the code', function (): void {
     // The three settings that used to fall back to 180, 4 and 60 written beside the call.
-    foreach (['operations.scheduler.heartbeat_max_age_seconds', 'operations.freshness.fx_max_age_days', 'operations.freshness.document_stuck_after_minutes'] as $key) {
+    foreach (['operations.scheduler.heartbeat_max_age_seconds', 'tax_romania.freshness.fx_max_age_days', 'tax_romania.freshness.document_stuck_after_minutes'] as $key) {
         expect(app(RequiredConfig::class)->positiveInt($key))->toBeGreaterThan(0);
     }
 });

@@ -1,6 +1,6 @@
 #!/bin/sh
 # The installer's optional services — the processing plane and the browser worker — answered every
-# way they can be: installed here, reached elsewhere, left out. Each answer is fed to the installer's
+# way they can be: installed here, reached elsewhere, left out; and none of TaxOS's without TaxOS. Each answer is fed to the installer's
 # own functions, and the environment file they write is read back.
 #
 # Never the real apps/api/.env: the installer is loaded with KERN_INSTALL_LIBRARY=yes, which stops it
@@ -90,6 +90,38 @@ $elsewhere")
     check 'no token' "$(value "$out" "$token")" '<unset>'
     [ "$service" = browser ] || check 'no plane, so by words alone' "$(value "$out" RETRIEVAL_EMBEDDING_ENABLED)" false
 done
+
+# Without TaxOS, nothing of TaxOS's is asked for or installed: no scanner, no processing plane, no browser.
+printf '\nthe company register alone\n'
+plan=$(printf '2\n' | KERN_INSTALL_LIBRARY=yes sh -c '
+    . "$0"
+    ask_workspaces >/dev/null
+    ask_antivirus
+    ask_processing
+    ask_browser_worker
+    plan_services
+    printf "%s|%s|%s|%s" "$WORKSPACES" "$COMPOSE_LIST" "$PROCESSING_MODE" "$BROWSER_MODE"
+' "$ROOT/scripts/install.sh")
+check 'KERN_WORKSPACES is companies' "${plan%%|*}" companies
+check 'no TaxOS container in COMPOSE_FILE' "$(printf '%s' "$plan" | cut -d'|' -f2 | grep -cE 'clamav|python|browser' || true)" 0
+check 'no processing plane or browser' "$(printf '%s' "$plan" | cut -d'|' -f3-)" 'skip|skip'
+
+# Sharing the server's ports (ADR 0035): asked for a domain, yes by default; never for an IP address, which the
+# router cannot route by.
+printf '\nsharing the server\n'
+share() {
+    printf '%s' "$2" | KERN_INSTALL_LIBRARY=yes EDGE_SITE_ANSWER="$1" sh -c '
+        . "$0"
+        EDGE_SITE="$EDGE_SITE_ANSWER"
+        ask_sharing >/dev/null
+        printf "%s" "$SHARE_SERVER"
+    ' "$ROOT/scripts/install.sh"
+}
+check 'a domain, the default answer: behind the router' "$(share taxos.example.test '
+')" yes
+check 'a domain, answered no: its own ports' "$(share taxos.example.test '2
+')" no
+check 'an IP address: not asked, its own ports' "$(share '' '')" no
 
 [ "$FAILED" = 0 ] || { printf '\nThe installer answered wrongly.\n'; exit 1; }
 printf '\nAll answers written as expected.\n'

@@ -41,7 +41,6 @@ product; the tax arithmetic is the easy part.
 | `Rental` | rental contracts, the rent they owe, and the accruals that follow |
 | `Declarations` | the forms, their versions, drafts, submissions and corrections |
 | `Spv` | ANAF's own mailbox (SPV), read through a browser because there is no API |
-| `Operations` | the scheduled tasks that keep all of that current, and their run history |
 | `Notices` | the kinds of notice it sends — a statement import moved on, a deposit matures — on `kern/notifications` |
 
 One package rather than twelve, deliberately. These modules have one consumer between them — each
@@ -295,12 +294,13 @@ messages, following declarative playbooks (`config/playbooks`). Credentials are 
 code is asked of the person when the portal asks for one, and every act against the authority is
 recorded as somebody's.
 
-### Operations — the tasks
+### The tasks
 
-Every background task is an `Operations\Enums\OperationTask`, scheduled from
-`config/operations.php`, run on the queue, and recorded: each run's outcome, duration and output, for
-the "Tasks" screen. Starting one by hand needs `operations.run`; reading their history,
-`operations.view`.
+The engine is `kern/operations`. This package declares its tasks to it (`TaxOsTasks`), and those of
+`kern/legislation` and `kern/investments`, which TaxOS runs: the exchange rates, the banks, deposits,
+counterparties, SPV sessions, the wallet's reminders, the laws and the bonds. Their crons are in
+`config/tax_romania.php` (`schedule`). `PlatformData` reads how fresh each data set is and the official-source
+allowlist, for the settings screen.
 
 ### Notices — what it tells people
 
@@ -342,7 +342,7 @@ Each file is merged under the application's own; every value in force is in `.en
 | `wallet.php` | deposits: the terms offered, and the limits of opening them from a CSV |
 | `statement_import.php` | formats (CSV, XLSX, XLS, PDF), the parser's limits, rows and rate limits |
 | `banks.php` | the countries and categories kept, kinds of institution, the backfill, the logo folder (`BANKS_LOGOS_PATH`) |
-| `operations.php` | each task's schedule (`OPERATIONS_CRON_*`), staleness rules |
+| `tax_romania.php` | each of its tasks' schedule, how stale each data set may get, the exchange-rate backfill's first year |
 | `spv.php`, `browser_worker.php`, `playbooks/` | the SPV mailbox and the browser that reads it |
 | `ai/statements.php` | what a model is asked about a statement, when consented |
 | `reference/*` | facts about Romania: counties, countries, months, legal-form words, tax categories |

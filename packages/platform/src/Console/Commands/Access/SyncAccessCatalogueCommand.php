@@ -42,7 +42,7 @@ final class SyncAccessCatalogueCommand extends Command
                 $log[] = "permission {$name}";
 
                 if (! $dryRun) {
-                    Permission::create(['name' => $name, 'guard_name' => 'web']);
+                    Permission::create(['name' => $name, 'guard_name' => AccessCatalogue::GUARD]);
                 }
             }
 
@@ -56,7 +56,7 @@ final class SyncAccessCatalogueCommand extends Command
                         continue;
                     }
 
-                    $role = Role::create(['name' => $roleName, 'guard_name' => 'web']);
+                    $role = Role::create(['name' => $roleName, 'guard_name' => AccessCatalogue::GUARD]);
                 }
 
                 if (! $dryRun) {

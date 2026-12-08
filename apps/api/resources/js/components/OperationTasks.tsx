@@ -49,15 +49,15 @@ import type { OperationTaskView, OperationsOverview, TaskRun } from '../types/op
  *
  * ## What a task is, and what this screen therefore contains
  *
- * A *task* is one of six artisan commands named by `Kern\TaxRomania\Operations\Enums\OperationTask`. It
+ * A *task* is an artisan command an installed package declares to `Kern\Operations\Tasks\TaskRegistry`. It
  * is not the same thing as a queue *job*, even though it travels on the queue: `RunOperationTask`
  * wraps it, runs it with a buffered output, and writes the outcome to `task_runs`. That is why a
  * failed import never appears among the failed jobs — and why the queue lives on its own screen
  * (the Jobs tab) rather than here.
  *
  * Three sources define a task, and the separation is the security property: *which* tasks exist is a
- * closed PHP enum, so no database row can ever name a command to execute; *when* they run is
- * `config/operations.php`; *whether* they run is the one database-held bit, and the only thing the
+ * code, closed once the application has booted, so no database row can ever name a command to execute; *when*
+ * they run is its package's config; *whether* they run is the one database-held bit, and the only thing the
  * switch below touches. There is deliberately no schedule editor: a form that could change the first
  * would be remote code execution, and one that could change the second is the standard way a job
  * silently stops running forever.

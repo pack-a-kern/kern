@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kern\TaxRomania;
 
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -14,16 +15,19 @@ use Kern\Legislation\Dependents\SectionDependents;
 use Kern\Legislation\Requirements\NeedResolvers;
 use Kern\Legislation\Requirements\NeedStatus;
 use Kern\Notifications\Services\NoticeTypes;
+use Kern\Operations\Tasks\TaskRegistry;
+use Kern\Platform\Access\Services\AccessCatalogue;
 use Kern\Platform\Crypto\BlindIndex\BlindIndexReindexers;
 use Kern\Platform\Logging\Redactions;
 use Kern\Platform\Routing\ConfiguredRateLimit;
 use Kern\Platform\Routing\PackageRoutes;
+use Kern\Platform\Settings\Enums\SettingKey;
+use Kern\Platform\Settings\Services\AiTaskModels;
 use Kern\TaxRomania\Console\Commands\Banks\BackfillBanksCommand;
 use Kern\TaxRomania\Console\Commands\Banks\ImportBanksCommand;
 use Kern\TaxRomania\Console\Commands\Banks\RefreshBankLogosCommand;
 use Kern\TaxRomania\Console\Commands\Fx\BackfillBnrYearCommand;
 use Kern\TaxRomania\Console\Commands\Fx\ImportBnrDailyRatesCommand;
-use Kern\TaxRomania\Console\Commands\Operations\ListRunningTasksCommand;
 use Kern\TaxRomania\Console\Commands\Spv\CloseExpiredSpvSessionsCommand;
 use Kern\TaxRomania\Console\Commands\TaxEngine\RegisterTaxRulesCommand;
 use Kern\TaxRomania\Console\Commands\Wallet\BackfillCounterpartiesCommand;
@@ -72,6 +76,18 @@ use RuntimeException;
 final class TaxRomaniaServiceProvider extends ServiceProvider
 {
     /**
+     * The kinds of notice this package sends — read by the TaxOS purge too, which deletes them (ADR 0034).
+     *
+     * @var list<class-string<\Kern\Notifications\Contracts\NoticeType>>
+     */
+    private const array NOTICE_TYPES = [
+        StatementImportNotice::class,
+        DepositMaturityNotice::class,
+        HoldingPayoutNotice::class,
+        IssueOnOfferNotice::class,
+    ];
+
+    /**
      * Config this package ships, merged under the application's own.
      *
      * `reference/*` are the lists that are facts about Romania rather than decisions about this
@@ -84,10 +100,10 @@ final class TaxRomaniaServiceProvider extends ServiceProvider
     private const array CONFIG = [
         'banks',
         'fiscal_parameters',
-        'operations',
         'spv',
         'statement_import',
         'subjects',
+        'tax_romania',
         'wallet',
         'ai/statements',
         'reference/counties',
@@ -158,9 +174,12 @@ final class TaxRomaniaServiceProvider extends ServiceProvider
         $this->app->tag($keys, BlindIndexReindexers::TAG);
     }
 
-    public function boot(): void
+    public function boot(TaskRegistry $tasks): void
     {
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
+        $tasks->register(...TaxOsTasks::all());
+        $this->declarePermissions();
+        $this->declareAiTasks();
         // The sentences this package's HTTP layer answers with. `tax-romania::wallet.*` and so on.
         $this->loadTranslationsFrom(__DIR__ . '/../lang', 'tax-romania');
 
@@ -229,7 +248,6 @@ final class TaxRomaniaServiceProvider extends ServiceProvider
                 PostDepositInterestCommand::class,
                 PostHoldingPayoutsCommand::class,
                 RemindMaturingDepositsCommand::class,
-                ListRunningTasksCommand::class,
             ]);
         }
     }
@@ -241,10 +259,10 @@ final class TaxRomaniaServiceProvider extends ServiceProvider
     private function declareNotificationTypes(): void
     {
         $types = $this->app->make(NoticeTypes::class);
-        $types->register(StatementImportNotice::class);
-        $types->register(DepositMaturityNotice::class);
-        $types->register(HoldingPayoutNotice::class);
-        $types->register(IssueOnOfferNotice::class);
+
+        foreach (self::NOTICE_TYPES as $type) {
+            $types->register($type);
+        }
 
         // `kern/investments` raises it when it first reads an issue still on offer; the notice is this package's (ADR 0025 §8).
         Event::listen(IssueOnOffer::class, [AnnounceIssueOnOffer::class, 'handle']);
@@ -293,5 +311,40 @@ final class TaxRomaniaServiceProvider extends ServiceProvider
             '/\b(cod\s+de\s+siguran[țt][ăa])\s*[:=]?\s*\d{4,8}\b/iu',
             '$1: [REDACTED]',
         );
+    }
+
+    private function declarePermissions(): void
+    {
+        $config = $this->app->make(ConfigRepository::class);
+
+        AccessCatalogue::declare($config, self::class, 'fiscal', [
+            // GET /api/v1/fiscal-parameters — the values a tax is computed from, and where each was read.
+            'fiscal.parameters.view',
+            // Approving or rejecting a value, and proposing a new year from the last: what every taxpayer's tax is
+            // then computed from. BLUEPRINT.md §10.4 asks for two reviewers in time; for now one person, named on the
+            // row and in the audit chain.
+            'fiscal.parameters.approve',
+        ], roles: [
+            'ADMIN' => ['fiscal.parameters.view'],
+            'ACCOUNTANT' => ['fiscal.parameters.view'],
+        ]);
+        // Not checked by a route yet: connecting a taxpayer's SPV is theirs and their members' (`tax-subject`).
+        AccessCatalogue::declare($config, self::class, 'spv', ['spv.connect'], notEnforced: ['spv.connect'], roles: [
+            'ADMIN' => ['spv.connect'],
+            'ACCOUNTANT' => ['spv.connect'],
+        ]);
+    }
+
+    private function declareAiTasks(): void
+    {
+        $config = $this->app->make(ConfigRepository::class);
+
+        // Deciding how a bank statement's columns are built — a reasoning job, often a different model from the
+        // document reader (ADR 0021).
+        AiTaskModels::declare($config, self::class, 'statement_mapping', SettingKey::AI_STATEMENT_MAPPING_MODEL);
+        // Giving each counterparty a tax category and a tag.
+        AiTaskModels::declare($config, self::class, 'statement_classification', SettingKey::AI_STATEMENT_CLASSIFICATION_MODEL);
+        // Reading an identity card photograph — a vision job, so this must resolve to a model that can see an image.
+        AiTaskModels::declare($config, self::class, 'id_card', SettingKey::AI_ID_CARD_MODEL);
     }
 }

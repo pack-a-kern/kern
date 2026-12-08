@@ -4,15 +4,21 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Companies\CompaniesTasks;
 use App\Companies\HideCompaniesAuditLines;
 use App\Companies\RecordApiAccessChange;
 use App\Companies\RemovePurgedModuleTraces;
+use App\Workspaces\InstalledWorkspaces;
+use App\Workspaces\LoadedWorkspaces;
+use App\Workspaces\Workspace;
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
 use Kern\Audit\Contracts\RestrictedAuditLines;
 use Kern\Companies\Access\Events\ApiAccessChanged;
 use Kern\Companies\Events\ModulePurged;
+use Kern\Operations\Tasks\TaskRegistry;
 use Kern\Platform\Routing\ConfiguredRateLimit;
 use Laravel\Horizon\Horizon;
 
@@ -22,17 +28,47 @@ final class AppServiceProvider extends ServiceProvider
     {
         $this->keepTestsOffSharedServices();
         $this->app->bind(RestrictedAuditLines::class, HideCompaniesAuditLines::class);
+        $this->app->singleton(InstalledWorkspaces::class, fn (): InstalledWorkspaces => $this->app->make(LoadedWorkspaces::class)->installed);
+        $this->followTheWorkspaces();
     }
 
-    public function boot(): void
+    /*
+     * What the workspaces decide in the packages' own configuration, set before any of them boots.
+     *
+     * The register's switch is `KERN_WORKSPACES` now, not a variable of its own: `kern/companies` still reads
+     * `companies.enabled`, as it does in any application that installs it, and here that is whether the register is
+     * installed — off while it is only loaded to be purged, which is what its purge requires. Without TaxOS there is
+     * no tenant: no table, so no foreign key into one and no taxpayer scope.
+     */
+    private function followTheWorkspaces(): void
+    {
+        $workspaces = $this->app->make(LoadedWorkspaces::class);
+        $config = $this->app->make(ConfigRepository::class);
+
+        $config->set('companies.enabled', $workspaces->installed->has(Workspace::Companies));
+
+        if (! $workspaces->isLoaded(Workspace::TaxOs)) {
+            $config->set('tenancy.table', null);
+        }
+    }
+
+    public function boot(TaskRegistry $tasks): void
     {
         $this->closeHorizonsDashboard();
         $this->keepScriptsAsBuilt();
-        Event::listen(ModulePurged::class, RemovePurgedModuleTraces::class);
-        Event::listen(ApiAccessChanged::class, RecordApiAccessChange::class);
 
-        // kern/companies' lookups, mounted in routes/api.php: one budget per account (config/company_lookups.php).
-        ConfiguredRateLimit::register('company-lookups-per-user', 'company_lookups.rate_limits.per_user', ConfiguredRateLimit::perUser());
+        $workspaces = $this->app->make(LoadedWorkspaces::class);
+
+        if ($workspaces->isLoaded(Workspace::Companies)) {
+            Event::listen(ModulePurged::class, RemovePurgedModuleTraces::class);
+            Event::listen(ApiAccessChanged::class, RecordApiAccessChange::class);
+        }
+
+        if ($workspaces->installed->has(Workspace::Companies)) {
+            $tasks->register(...CompaniesTasks::all());
+            // kern/companies' lookups, mounted in routes/api.php: one budget per account (config/company_lookups.php).
+            ConfiguredRateLimit::register('company-lookups-per-user', 'company_lookups.rate_limits.per_user', ConfiguredRateLimit::perUser());
+        }
     }
 
     /**
@@ -59,7 +95,7 @@ final class AppServiceProvider extends ServiceProvider
      * missing line put every job's payload, and a button that re-runs jobs, on a public address.
      *
      * Nothing here uses the dashboard: the Operations screen reads the same queues and failed jobs
-     * itself, under this application's permissions (`Kern\TaxRomania\Operations`). So the answer is
+     * itself, under this application's permissions (`Kern\Operations`). So the answer is
      * no, for every request, in every environment. Horizon still runs the jobs; only its page is shut.
      */
     private function closeHorizonsDashboard(): void

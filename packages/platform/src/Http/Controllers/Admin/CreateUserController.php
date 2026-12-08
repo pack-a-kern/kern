@@ -32,7 +32,8 @@ final class CreateUserController
         $data = $request->validate([
             'email' => ['required', 'string', 'email', 'max:255'],
             'roles' => ['array'],
-            'roles.*' => ['string', Rule::in($catalogue->roles())],
+            // Only the roles shown where the administrator is (ADR 0034 §5).
+            'roles.*' => ['string', Rule::in($catalogue->shownRoles())],
         ]);
 
         /** @var list<string> $roles */

@@ -23,6 +23,7 @@
         "kern/investments": "@dev",
         "kern/legislation": "@dev",
         "kern/notifications": "@dev",
+        "kern/operations": "@dev",
         "kern/platform": "@dev"
     },
     "require-dev": {

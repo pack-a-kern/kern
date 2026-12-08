@@ -278,7 +278,7 @@ return [
 
         /*
          * The tasks that read a source's history — a bank backfill, a year of exchange rates — which
-         * the default supervisor's sixty seconds stopped part-way (`OperationTask::isLong()`). One
+         * the default supervisor's sixty seconds stopped part-way (`OperationTask::$long`). One
          * process: they download from one publisher at a time, and one at a time is enough.
          */
         'supervisor-operations-long' => [

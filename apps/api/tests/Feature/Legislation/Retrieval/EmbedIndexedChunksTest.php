@@ -75,9 +75,7 @@ it('embeds pending texts and records provenance on the vector, using the determi
  * The ordering this class got wrong once. A provider does not know what produced a vector until it
  * has produced one — the service reports its own name in the response — so asking for the name
  * before the call gets a stand-in, and the stand-in was a different string. The result was one
- * model stored under two names and 1,044 texts cached twice; the migration
- * `2026_10_12_140000_one_vector_per_distinct_chunk_text.php` cleans that up, and this keeps it
- * from coming back. The fake's name is a constant, so only a provider that learns its own name on
+ * model stored under two names and 1,044 texts cached twice; this keeps it from coming back. The fake's name is a constant, so only a provider that learns its own name on
  * the call can catch it.
  */
 it('records the name the provider reports after embedding, not one it offered beforehand', function (): void {

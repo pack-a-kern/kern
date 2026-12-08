@@ -26,7 +26,8 @@ beforeEach(function (): void {
 
 /**
  * `audit_events.subject_id` and `actor_id` carry real foreign keys to `tax_subjects` / `users`
- * (see 2026_09_08_200005_add_identity_foreign_keys_to_audit_tables). A synthetic UUID therefore
+ * (kern/tax-romania's 2026_09_08_703000_add_the_keys_into_tax_subjects and kern/audit's
+ * 2026_09_08_200100_create_audit_events_table). A synthetic UUID therefore
  * no longer satisfies the schema, so these helpers create the real rows the chain refers to.
  */
 function auditSubjectId(): string

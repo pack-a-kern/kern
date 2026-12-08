@@ -170,10 +170,10 @@ function CompaniesOverviewBody(): JSX.Element {
                             <PanelButton
                                 primary
                                 onClick={() => {
-                                    router.visit('/companies/imports');
+                                    router.visit('/admin/tasks');
                                 }}
                             >
-                                {t((d) => d.pages.companiesOverview.openImports)}
+                                {t((d) => d.pages.companiesOverview.openTasks)}
                             </PanelButton>
                         }
                     />

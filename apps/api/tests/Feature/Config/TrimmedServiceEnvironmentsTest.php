@@ -9,12 +9,13 @@ declare(strict_types=1);
  * `reverb` takes `env_file: []` and names the few variables it needs (compose.yaml), because it is the one PHP
  * process the internet reaches directly. A variable read strictly at boot and missing from that list does not
  * fail a test, a build or a deploy: the container crash-loops, and the browsers' live updates fail with
- * nothing but a WebSocket error. That is how `COMPANIES_ENABLED` (`CompaniesModule::read()`) first shipped.
+ * nothing but a WebSocket error. That is how `COMPANIES_ENABLED` (`CompaniesModule::read()`), now
+ * `KERN_WORKSPACES`, first shipped.
  *
  * The file is read where it is: in CI the whole repository is checked out; inside the dev container only
  * `apps/api` is mounted, so there the test says it cannot look rather than passing on nothing.
  */
-const BOOT_REQUIRED_VARIABLES = ['COMPANIES_ENABLED'];
+const BOOT_REQUIRED_VARIABLES = ['KERN_WORKSPACES'];
 
 it('gives every trimmed-environment service the variables the boot requires', function (): void {
     $file = base_path('../../compose.yaml');

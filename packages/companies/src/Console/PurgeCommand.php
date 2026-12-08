@@ -22,14 +22,14 @@ use Kern\Companies\Models\SeapDirectAcquisition;
 use Kern\Companies\Models\SourceRun;
 
 /**
- * Removes the module and everything it holds (ADR 0033 §3) — `make companies-purge` calls it twice:
+ * Removes the module and everything it holds (ADR 0033 §3) — `make workspace-purge NAME=companies` calls it twice (through `kern:workspace:purge`):
  *
  *  - `--check`, in the running application: what would be deleted, and a refusal while an import is running;
  *  - then, once the operator has typed the confirmation and the module is switched off, with `--confirmed` in
  *    the `migrate` service, the one connection allowed to drop a table.
  *
  * The tables go through their own migrations (each `down()`), so their rows in `migrations` go with them and a
- * later `make companies` starts from nothing. Only this package's migrations are reset, whatever else has run.
+ * later `make workspace-on NAME=companies` starts from nothing. Only this package's migrations are reset, whatever else has run.
  */
 final class PurgeCommand extends Command
 {
@@ -37,7 +37,7 @@ final class PurgeCommand extends Command
 
     protected $signature = 'companies:purge
         {--check : Report what would be deleted, and refuse while an import is running; delete nothing}
-        {--confirmed : The operator has already typed the confirmation (make companies-purge asks it)}';
+        {--confirmed : The operator has already typed the confirmation (make workspace-purge asks it)}';
 
     protected $description = 'Delete the companies module: its tables, its migrations, its evidence files. Irreversible.';
 
@@ -55,7 +55,7 @@ final class PurgeCommand extends Command
         }
 
         if ($module->enabled) {
-            $this->error('The module is on. Switch it off first (make companies-off): nothing may write while it is removed.');
+            $this->error('The module is on. Switch it off first (make workspace-off NAME=companies): nothing may write while it is removed.');
 
             return self::FAILURE;
         }
@@ -83,7 +83,7 @@ final class PurgeCommand extends Command
         }
 
         $events->dispatch(new ModulePurged($dropped, $objects));
-        $this->info('The companies module is removed. make companies would start it again from nothing.');
+        $this->info('The companies module is removed. make workspace-on NAME=companies would start it again from nothing.');
 
         return self::SUCCESS;
     }
@@ -107,7 +107,7 @@ final class PurgeCommand extends Command
         }
 
         if ($running->isNotEmpty()) {
-            $this->line('Wait for it to finish, or switch the module off first (make companies-off), which stops it.');
+            $this->line('Wait for it to finish, or switch the module off first (make workspace-off NAME=companies), which stops it.');
 
             return self::FAILURE;
         }

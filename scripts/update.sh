@@ -102,9 +102,21 @@ printf '── Checking each image was signed by the CI that built it\n'
 KERN_VERSION="$VERSION" scripts/verify-images.sh
 
 set_env KERN_VERSION "$VERSION"
-# The companies module (ADR 0033) is read at boot and refuses to guess whether it is on. An installation older
-# than it has no such line and never had the module: off, until `make companies`.
-grep -q '^COMPANIES_ENABLED=' "$ENV_FILE" || set_env COMPANIES_ENABLED false
+# The workspaces (ADR 0034) are read at boot, with no default. An installation older than them ran TaxOS, and the
+# company register too where COMPANIES_ENABLED=true: the same, named the new way, and the old switch removed.
+if ! grep -q '^KERN_WORKSPACES=' "$ENV_FILE"; then
+    if grep -q '^COMPANIES_ENABLED=true$' "$ENV_FILE"; then set_env KERN_WORKSPACES taxos,companies; else set_env KERN_WORKSPACES taxos; fi
+fi
+sed -i '/^COMPANIES_ENABLED=/d' "$ENV_FILE"
+
+# Behind the router (ADR 0035): its pinned image and configuration follow this release too, before the edge is
+# recreated on the network it provides. Every other installation behind it keeps being served while it reloads.
+case ":$(awk -F'=' 'index($0, "COMPOSE_FILE=") == 1 { sub(/^[^=]*=/, ""); print; exit }' "$ENV_FILE"):" in
+    *:compose.services/edge-router.yaml:*)
+        printf '── Bringing the router to release %s\n' "$VERSION"
+        scripts/router.sh up
+        ;;
+esac
 
 printf '── Migrating and starting release %s\n' "$VERSION"
 docker compose run --rm -T migrate

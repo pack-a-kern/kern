@@ -1,7 +1,8 @@
 # ADR 0030 — The AI tasks and their models are listed, and checked against the provider
 
 **Status:** accepted, 2026-11-22; amended 2026-11-23 to make each task's model editable on the card
-(see "Amendment" below)
+(see "Amendment" below). *Later (ADR 0034):* the task list is no longer one platform config file — each
+package declares its own tasks (`AiTaskModels::declare()`), so an installation lists only its packages' tasks.
 
 ## Context
 

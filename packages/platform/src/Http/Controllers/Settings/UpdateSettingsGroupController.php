@@ -13,6 +13,7 @@ use Kern\Platform\Settings\Enums\SettingGroup;
 use Kern\Platform\Settings\Enums\SettingKey;
 use Kern\Platform\Settings\Enums\SettingType;
 use Kern\Platform\Settings\Repositories\SettingsRepository;
+use Kern\Platform\Settings\Services\InstalledSettings;
 use Kern\Platform\Settings\Services\ResolveSettings;
 
 /**
@@ -33,6 +34,7 @@ final readonly class UpdateSettingsGroupController
     public function __construct(
         private SettingsRepository $settings,
         private ResolveSettings $resolver,
+        private InstalledSettings $installed,
     ) {
     }
 
@@ -40,7 +42,8 @@ final readonly class UpdateSettingsGroupController
     {
         $settingGroup = SettingGroup::tryFrom($group);
 
-        if ($settingGroup === null) {
+        // A group none of whose settings this installation has is as unknown as one that does not exist.
+        if ($settingGroup === null || ! in_array($settingGroup, $this->installed->groups(), true)) {
             return new JsonResponse(['message' => 'Unknown settings group.'], 404);
         }
 
@@ -50,7 +53,7 @@ final readonly class UpdateSettingsGroupController
         ])['settings'];
 
         $allowed = [];
-        foreach ($settingGroup->keys() as $key) {
+        foreach ($this->installed->inGroup($settingGroup) as $key) {
             $allowed[$key->value] = $key;
         }
 

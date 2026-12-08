@@ -40,9 +40,11 @@ COPY docker/redis/entrypoint.sh docker/redis/
 COPY docker/php/scheduler-healthcheck.php docker/php/
 # The folder only: a certificate of the server's own is put there by the installer, never shipped.
 COPY docker/caddy/certs/.gitkeep docker/caddy/certs/
+# The router a server's installations share (ADR 0035): scripts/router.sh copies these to its own folder.
+COPY docker/router/compose.yaml docker/router/router.env.example docker/router/
 
 # The installer, the updater and the signature check; the server's Makefile is docker/install/Makefile.
-COPY scripts/install.sh scripts/update.sh scripts/companies.sh scripts/env-file.sh scripts/verify-images.sh scripts/host-addresses.sh scripts/
+COPY scripts/install.sh scripts/update.sh scripts/workspace.sh scripts/router.sh scripts/env-file.sh scripts/verify-images.sh scripts/host-addresses.sh scripts/
 COPY docker/install/Makefile ./
 
 # The environment file's template: the application's, then each package's.

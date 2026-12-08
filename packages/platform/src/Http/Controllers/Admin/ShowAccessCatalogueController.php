@@ -21,7 +21,8 @@ final class ShowAccessCatalogueController
 {
     public function __invoke(Request $request, AccessCatalogue $catalogue): JsonResponse
     {
-        $roles = Role::query()->with('permissions')->orderBy('name')->get();
+        // Another workspace's roles and groups are not shown here (ADR 0034 §5).
+        $roles = Role::query()->with('permissions')->whereIn('name', $catalogue->shownRoles())->orderBy('name')->get();
 
         $granted = [];
 
@@ -33,7 +34,7 @@ final class ShowAccessCatalogueController
 
         $groups = [];
 
-        foreach ($catalogue->groups() as $group => $permissions) {
+        foreach ($catalogue->shownGroups() as $group => $permissions) {
             // A group that declares its own `<group>.view` is a module only its viewers may know is installed
             // (the companies, ADR 0033): to anyone else the matrix shows no trace of it.
             if (in_array("{$group}.view", $permissions, true) && $request->user()?->can("{$group}.view") !== true) {

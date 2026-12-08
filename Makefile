@@ -11,7 +11,7 @@ include docker/install/Makefile
 # lets at the environment file.
 APP_GID ?= 10001
 
-.PHONY: env pins test-installer vendor build test lint fresh
+.PHONY: env pins test-installer test-router vendor build test lint fresh
 
 ## Create apps/api/.env — the one file this installation is configured in.
 ##
@@ -44,6 +44,11 @@ pins:
 ## write — into a scratch file, never apps/api/.env. See scripts/tests/install-optional-services.sh.
 test-installer:
 	@sh scripts/tests/install-optional-services.sh
+
+## The router that shares a server's ports 80 and 443 (ADR 0035): its configuration, then two installations behind
+## one real router, on their own ports and network. Needs Docker and curl. See scripts/tests/router.sh.
+test-router:
+	@sh scripts/tests/router.sh
 
 ## Install the PHP dependencies into apps/api/vendor, for development.
 ##
@@ -151,7 +156,7 @@ check-php-pg:
 ##
 ## Points at `kern_pkg_test`, a database of its own, because these suites migrate from nothing.
 check-packages:
-	@for p in audit notifications platform documents legislation investments tax-romania; do \
+	@for p in audit notifications platform operations documents legislation investments tax-romania; do \
 		echo "── kern/$$p"; \
 		$(AS_DB_OWNER) docker compose exec -T -e DB_USERNAME -e DB_PASSWORD $(SERVICE) sh -lc "cd /var/packages/$$p && vendor/bin/pest" || exit 1; \
 	done
@@ -169,7 +174,7 @@ check-packages:
 ## root-owned files in your tree.
 packages-install:
 	docker compose exec -T postgres sh -lc 'psql -U $$POSTGRES_USER -d postgres -tc "SELECT 1 FROM pg_database WHERE datname = '"'"'kern_pkg_test'"'"'" | grep -q 1 || createdb -U $$POSTGRES_USER kern_pkg_test'
-	@for p in audit notifications platform documents legislation investments tax-romania; do \
+	@for p in audit notifications platform operations documents legislation investments tax-romania; do \
 		echo "── kern/$$p"; \
 		(cd packages/$$p && composer install --no-interaction \
 			--ignore-platform-req=php --ignore-platform-req=ext-sodium \

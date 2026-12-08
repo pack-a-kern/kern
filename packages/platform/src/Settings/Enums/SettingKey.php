@@ -278,7 +278,10 @@ enum SettingKey: string
             self::SOURCES_BROWSER_USER_AGENT, self::SOURCES_BROWSER_ENGINE, self::SOURCES_CRAWLER_NAME,
             self::SOURCES_CRAWLER_CONTACT, self::BROWSER_PROXY_ENABLED, self::BROWSER_PROXY_SERVER,
             self::BROWSER_PROXY_USERNAME, self::BROWSER_PROXY_PASSWORD,
-            self::BROWSER_PROXY_PLAYBOOKS => SettingGroup::BROWSER,
+            self::BROWSER_PROXY_PLAYBOOKS,
+            // How long this installation waits on its browser worker. Not an SPV value: the worker drives whatever
+            // a playbook describes, and SPV is one of those things.
+            self::BROWSER_WORKER_TIMEOUT_SECONDS => SettingGroup::BROWSER,
 
             self::LEGISLATION_PORTAL_SEARCH, self::LEGISLATION_PORTAL_PAGES,
             self::LEGISLATION_PORTAL_TIMEOUT_SECONDS => SettingGroup::LEGISLATION_PORTAL,
@@ -287,9 +290,6 @@ enum SettingKey: string
             self::FX_CURRENCIES => SettingGroup::FX,
 
             self::SPV_MESSAGES_WINDOW_DAYS, self::SPV_CHALLENGE_TTL_SECONDS => SettingGroup::SPV,
-            // How long this installation waits on its browser worker. Not an SPV value: the worker
-            // drives whatever a playbook describes, and SPV is one of those things.
-            self::BROWSER_WORKER_TIMEOUT_SECONDS => SettingGroup::SPV,
 
             self::IDENTITY_REGISTRATION_ENABLED, self::IDENTITY_EMAIL_VERIFICATION_REQUIRED,
             self::SECURITY_WEBAUTHN_CHALLENGE_TTL_SECONDS, self::SECURITY_WEBAUTHN_TIMEOUT_MS,

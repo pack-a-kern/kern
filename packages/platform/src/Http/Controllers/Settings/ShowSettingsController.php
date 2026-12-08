@@ -6,6 +6,7 @@ namespace Kern\Platform\Http\Controllers\Settings;
 
 use Illuminate\Http\JsonResponse;
 use Kern\Platform\Settings\Enums\SettingGroup;
+use Kern\Platform\Settings\Services\InstalledSettings;
 use Kern\Platform\Settings\Services\ResolveSettings;
 
 /**
@@ -16,7 +17,7 @@ use Kern\Platform\Settings\Services\ResolveSettings;
  */
 final readonly class ShowSettingsController
 {
-    public function __construct(private ResolveSettings $resolver)
+    public function __construct(private ResolveSettings $resolver, private InstalledSettings $installed)
     {
     }
 
@@ -38,7 +39,7 @@ final readonly class ShowSettingsController
             'groups' => $groups,
             'known_groups' => array_map(
                 static fn (SettingGroup $g): string => $g->value,
-                SettingGroup::cases(),
+                $this->installed->groups(),
             ),
         ]);
     }

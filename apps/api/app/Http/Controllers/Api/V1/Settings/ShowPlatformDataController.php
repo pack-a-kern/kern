@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Settings;
 
 use Illuminate\Http\JsonResponse;
-use Kern\TaxRomania\Operations\DataTransferObjects\FreshnessItem;
-use Kern\TaxRomania\Operations\DataTransferObjects\SourceRegistryEntry;
-use Kern\TaxRomania\Operations\Services\ProbeDataFreshness;
-use Kern\TaxRomania\Operations\Services\ProbeSchedulerStatus;
-use Kern\TaxRomania\Operations\Services\ReadSourceAllowlist;
+use Kern\Operations\Services\ProbeSchedulerStatus;
+use Kern\TaxRomania\PlatformData\DataTransferObjects\FreshnessItem;
+use Kern\TaxRomania\PlatformData\DataTransferObjects\SourceRegistryEntry;
+use Kern\TaxRomania\PlatformData\Services\ProbeDataFreshness;
+use Kern\TaxRomania\PlatformData\Services\ReadSourceAllowlist;
 
 /**
  * `GET /api/v1/settings/platform-data` — what this installation has ingested, and where from.
@@ -18,7 +18,7 @@ use Kern\TaxRomania\Operations\Services\ReadSourceAllowlist;
  * `config/sources.php` mirrored into `ext_official_sources`, read-only by design — see
  * {@see ReadSourceAllowlist}. Data freshness is the other side of the same question: which of those
  * sources has actually produced something recently, and how stale it is allowed to get before the
- * screen says so (`config/operations.php`'s `freshness` block).
+ * screen says so (`config/tax_romania.php`'s `freshness` block).
  *
  * One endpoint rather than three because the settings screen renders them together and they answer
  * one question between them: "BNR is allowed", "BNR last delivered nine days ago" and "the thing

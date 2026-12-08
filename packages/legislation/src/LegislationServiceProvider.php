@@ -30,6 +30,8 @@ use Kern\Legislation\Retrieval\Query\SearchSettings;
 use Kern\Legislation\Storage\RawSourceObjectStore;
 use Kern\Platform\Routing\ConfiguredRateLimit;
 use Kern\Platform\Routing\PackageRoutes;
+use Kern\Platform\Settings\Enums\SettingKey;
+use Kern\Platform\Settings\Services\AiTaskModels;
 use RuntimeException;
 
 /**
@@ -128,6 +130,12 @@ final class LegislationServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
+        $config = $this->app->make(ConfigRepository::class);
+        // Reading a paragraph of law to pull a fiscal parameter from it.
+        AiTaskModels::declare($config, self::class, 'law_reader', SettingKey::AI_LAW_READER_MODEL);
+        // An optional second opinion on the law, asked after the first and approved by a person. Off when unset,
+        // rather than falling back to the first reader's model.
+        AiTaskModels::declare($config, self::class, 'law_second_reader', SettingKey::AI_LAW_SECOND_READER_MODEL, optional: true);
         // The sentences this package's HTTP layer answers with. `legislation::laws.*`.
         $this->loadTranslationsFrom(__DIR__ . '/../lang', 'legislation');
 

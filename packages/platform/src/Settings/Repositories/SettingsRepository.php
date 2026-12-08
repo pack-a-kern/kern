@@ -31,7 +31,7 @@ final readonly class SettingsRepository
      * whole seconds no matter how the migration declared the column, making two updates within
      * the same second indistinguishable — exactly the bug `latestUpdateMeta()` exists to avoid.
      * Found empirically: the `settings` table's `updated_at`/`created_at` columns were already
-     * `timestamp(6)` (`database/migrations/2026_09_09_300001_create_settings_table.php`) when
+     * `timestamp(6)` (`database/migrations/2026_09_08_100800_create_settings_table.php`) when
      * this was still failing, which is what pointed at the query-builder's own formatting instead
      * of the schema. Formatting explicitly to a string here, instead of handing Carbon objects to
      * the query builder, is the fix.

@@ -24,10 +24,12 @@ use Kern\Documents\Quarantine\QuarantineObjectStore;
 use Kern\Documents\Scanning\ClamdVirusScanner;
 use Kern\Documents\Scanning\ScannerBackedUploadScanner;
 use Kern\Documents\Scanning\VirusScanner;
+use Kern\Platform\Access\Services\AccessCatalogue;
 use Kern\Platform\Http\StackService;
 use Kern\Platform\KeyManagement\SubjectDekService;
 use Kern\Platform\Routing\ConfiguredRateLimit;
 use Kern\Platform\Routing\PackageRoutes;
+use Kern\Platform\Settings\Services\AiTaskModels;
 use Kern\Platform\Settings\Services\ResolveAiProviderCredentials;
 use Kern\Platform\Uploads\Contracts\UploadScanner;
 
@@ -142,6 +144,22 @@ final class DocumentsServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
+        // Neither is checked by a route yet: a taxpayer's documents are theirs and their members' (`tax-subject`).
+        AccessCatalogue::declare(
+            $this->app->make(ConfigRepository::class),
+            self::class,
+            'documents',
+            ['documents.view', 'documents.decrypt'],
+            notEnforced: ['documents.view', 'documents.decrypt'],
+            roles: [
+                'ADMIN' => ['documents.view', 'documents.decrypt'],
+                'ACCOUNTANT' => ['documents.view', 'documents.decrypt'],
+                'VIEWER' => ['documents.view'],
+            ],
+        );
+        // Reading an uploaded document (a receipt, an invoice) with a vision model. The base model itself: the
+        // reader has no override, so this row is where `ai.model` is seen in use.
+        AiTaskModels::declare($this->app->make(ConfigRepository::class), self::class, 'document_read', null);
         // The sentences this package's HTTP layer answers with. `documents::enhancement.*`.
         $this->loadTranslationsFrom(__DIR__ . '/../lang', 'documents');
 

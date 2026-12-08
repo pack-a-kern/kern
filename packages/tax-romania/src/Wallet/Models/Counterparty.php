@@ -25,9 +25,8 @@ use Kern\TaxRomania\Wallet\Enums\ProposalSource;
  * Every other blind index in this schema sits beside its own ciphertext for exactly this reason.
  *
  * The cost is genuinely one more encrypted field: it is sealed under the same taxpayer's DEK as the
- * copy on the transaction, so there is no additional key, principal or exposure surface. See this
- * table's `2026_09_27_100000_give_counterparties_the_name_they_index` migration for the whole
- * argument, and `Kern\Platform\Console\Commands\KeyManagement\ReindexBlindIndexesCommand` for what
+ * copy on the transaction, so there is no additional key, principal or exposure surface. See
+ * `Kern\Platform\Console\Commands\KeyManagement\ReindexBlindIndexesCommand` for what
  * it makes possible.
  *
  * @property string $id

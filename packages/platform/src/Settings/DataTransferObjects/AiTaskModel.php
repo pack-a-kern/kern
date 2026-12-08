@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Kern\Platform\Settings\DataTransferObjects;
 
 /**
- * One AI task and the model name it will use, as resolved from `config/ai/tasks.php` against the
+ * One AI task and the model name it will use, as declared by its package ({@see \Kern\Platform\Settings\Services\AiTaskModels::declare()}) against the
  * installation's configured base model.
  *
  * `model` is the name that will actually be sent — the task's own, or the base `ai.model` it falls

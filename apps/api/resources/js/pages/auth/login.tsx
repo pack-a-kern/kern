@@ -59,12 +59,13 @@ type Mode = 'password' | 'mfa' | 'recovery' | 'register';
 /** How many boxes the authenticator grid has. TOTP is six digits everywhere this app talks to. */
 const OTP_LENGTH = 6;
 
-function goToDashboard(): void {
-    // Full navigation, not an Inertia visit — the dashboard page is behind `auth` middleware and
+function goToWorkspace(): void {
+    // Full navigation, not an Inertia visit — the workspace's home is behind `auth` middleware and
     // this guarantees the freshly-authenticated session cookie is what the next document load
     // uses (resources/js/lib/csrf.ts's docblock explains why auth transitions avoid client-side
     // routing entirely).
-    window.location.assign('/dashboard');
+    // `/workspace` opens the home of the person's workspace, whichever the installation runs (ADR 0034).
+    window.location.assign('/workspace');
 }
 
 export default function Login(): JSX.Element {
@@ -136,7 +137,7 @@ export default function Login(): JSX.Element {
                 if (result.mfaRequired) {
                     setMode('mfa');
                 } else {
-                    goToDashboard();
+                    goToWorkspace();
                 }
             },
             (d) => d.auth.genericSignInError,
@@ -161,7 +162,7 @@ export default function Login(): JSX.Element {
         await attempt(
             async () => {
                 await completeMfaChallenge(code);
-                goToDashboard();
+                goToWorkspace();
             },
             (d) => d.auth.genericMfaError,
         );
@@ -179,7 +180,7 @@ export default function Login(): JSX.Element {
             >[0]['optionsJSON'];
             const assertion = await startAuthentication({ optionsJSON: optionsJson });
             await completePasskeyLogin(assertion as unknown as Record<string, unknown>);
-            goToDashboard();
+            goToWorkspace();
         } catch (cause) {
             // The browser's own names for "closed the window" and "timed out" — SimpleWebAuthn keeps them.
             if (cause instanceof Error && (cause.name === 'NotAllowedError' || cause.name === 'AbortError')) {

@@ -25,6 +25,9 @@ use Throwable;
  */
 final readonly class IssuerProfiles
 {
+    /** The disk the logos are kept on (`config/filesystems.php`). */
+    public const string LOGO_DISK = 'issuer_logos';
+
     public function __construct(
         private InvestmentsConfig $config,
         private SourceIngestionService $ingestion,
@@ -123,12 +126,12 @@ final readonly class IssuerProfiles
             $etag = hash('sha256', $fetched->body);
 
             // Unchanged since last time, and the file is still on disk: nothing to rewrite.
-            if ($stored?->logo_etag === $etag && $stored->logo_path !== null && Storage::disk('issuer_logos')->exists($stored->logo_path)) {
+            if ($stored?->logo_etag === $etag && $stored->logo_path !== null && Storage::disk(self::LOGO_DISK)->exists($stored->logo_path)) {
                 return $keep;
             }
 
             $path = "{$key}.{$extension}";
-            Storage::disk('issuer_logos')->put($path, $fetched->body);
+            Storage::disk(self::LOGO_DISK)->put($path, $fetched->body);
 
             return ['logo_path' => $path, 'logo_mime' => $type, 'logo_etag' => $etag];
         } catch (Throwable $e) {

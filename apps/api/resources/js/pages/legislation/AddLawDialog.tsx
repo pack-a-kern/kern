@@ -43,7 +43,7 @@ export default function AddLawDialog({
     onWatched,
 }: {
     open: boolean;
-    /** The act types a law can be read as — `config/operations.php`, as the portal files them. */
+    /** The act types a law can be read as — `legislation.form.document_types`, as the portal files them. */
     types: string[];
     /** The years an act is looked for in, from `config/legislation.php` to this one. */
     years: { min: number; max: number } | null;

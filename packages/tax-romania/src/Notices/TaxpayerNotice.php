@@ -7,7 +7,6 @@ namespace Kern\TaxRomania\Notices;
 use Illuminate\Database\Eloquent\Model;
 use Kern\Notifications\Contracts\NoticeType;
 use Kern\Platform\Tenancy\Contracts\TenantGate;
-use Kern\TaxRomania\Operations\Enums\OperationTask;
 
 /**
  * What every notice this product sends has in common: it is about one taxpayer.
@@ -57,8 +56,7 @@ abstract readonly class TaxpayerNotice implements NoticeType
     {
         /** @var list<int> $distances */
         $distances = config('wallet.deposit.reminder_days', []);
-        // Read from the list, not by dotted path: the task's key has a dot of its own.
-        $cron = config()->array('operations.schedule.expressions', [])[OperationTask::WALLET_MATURITY_REMINDERS->value] ?? '';
+        $cron = config('tax_romania.schedule.wallet_maturity_reminders');
         $cron = is_string($cron) ? $cron : '';
 
         return [

@@ -19,13 +19,4 @@ enum SettingGroup: string
     case SPV = 'spv';
     case SECURITY = 'security';
     case BANKS = 'banks';
-
-    /** @return list<SettingKey> */
-    public function keys(): array
-    {
-        return array_values(array_filter(
-            SettingKey::cases(),
-            fn (SettingKey $key): bool => $key->group() === $this,
-        ));
-    }
 }

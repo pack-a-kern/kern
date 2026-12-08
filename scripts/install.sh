@@ -242,7 +242,7 @@ confirm() {
 # The environment file
 # ---------------------------------------------------------------------------
 
-# set_env KEY VALUE — scripts/env-file.sh, shared with update.sh and companies.sh.
+# set_env KEY VALUE — scripts/env-file.sh, shared with update.sh and workspace.sh.
 # shellcheck source=scripts/env-file.sh
 . scripts/env-file.sh
 
@@ -292,6 +292,12 @@ preflight() {
     docker compose version >/dev/null 2>&1 \
         || die 'docker compose is not available. This needs Compose v2 — `docker compose version` must answer.'
 
+    # 2.24 or later: the router's edge overlay takes the edge's ports away with `!reset` (ADR 0035), which an older
+    # Compose reads as a list and publishes 80 and 443 anyway.
+    compose_version="$(docker compose version --short 2>/dev/null | sed 's/^v//')"
+    [ "$(printf '%s\n2.24.0\n' "$compose_version" | sort -V | tail -n 1)" = "$compose_version" ] \
+        || die "docker compose $compose_version is too old; this needs 2.24 or later."
+
     docker info >/dev/null 2>&1 \
         || die 'The docker daemon is not answering. Start it, or add this user to the docker group.'
 
@@ -332,6 +338,8 @@ HSTS_LINE='Strict-Transport-Security max-age=31536000'
 EDGE_DNS_TOKEN=''
 TLS_NOTE=''
 EDGE_CERT_FILE=''
+# Whether this installation stands behind the router that shares the server's ports 80 and 443 (ADR 0035).
+SHARE_SERVER=no
 EDGE_KEY_FILE=''
 
 DB_LOCAL=yes
@@ -350,6 +358,8 @@ VAULT_LOCAL=yes
 VAULT_ADDR=''
 VAULT_CA=''
 VAULT_TOKEN=''
+
+WORKSPACES=taxos
 
 CLAMAV_LOCAL=yes
 CLAMAV_HOST_ANSWER=clamav
@@ -535,7 +545,32 @@ ask_vault() {
     VAULT_TOKEN="$ANSWER"
 }
 
+ask_workspaces() {
+    choose 'What this installation runs — make workspace-on|off NAME=… changes it later (ADR 0034)' 1 \
+        "TaxOS — a person's own taxes: documents, bank statements, SPV, the laws" \
+        'Companies — the public register of Romanian companies, and API access to it' \
+        'Both, with a switch between them'
+
+    case "$CHOICE" in
+        1) WORKSPACES=taxos ;;
+        2) WORKSPACES=companies ;;
+        3) WORKSPACES=taxos,companies ;;
+    esac
+}
+
+# The scanner, the processing plane and the browser are TaxOS's: without it, none is asked for or installed.
+runs_taxos() {
+    case ",$WORKSPACES," in *,taxos,*) return 0 ;; esac
+    return 1
+}
+
 ask_antivirus() {
+    if ! runs_taxos; then
+        CLAMAV_LOCAL=none
+
+        return 0
+    fi
+
     choose 'Virus scanner (ClamAV) — required, because an upload that cannot be scanned is refused' 1 \
         'Install ClamAV here (1.5 GB of memory, and it downloads its signatures on first start)' \
         'Use a clamd I already run'
@@ -610,6 +645,12 @@ ask_optional_service() {
 }
 
 ask_processing() {
+    if ! runs_taxos; then
+        PROCESSING_MODE=skip
+
+        return 0
+    fi
+
     ask_optional_service 'Document AI — reads PDFs and bank statements' \
         'Install the processing plane here (1 GB of memory)' \
         'Use a processing plane I already run' \
@@ -632,6 +673,12 @@ ask_processing() {
 }
 
 ask_browser_worker() {
+    if ! runs_taxos; then
+        BROWSER_MODE=skip
+
+        return 0
+    fi
+
     ask_optional_service 'SPV automation — the browser robot that signs in to ANAF' \
         'Install the browser worker here (2 GB of memory, 3.6 GB of disk)' \
         'Use a browser worker I already run' \
@@ -714,6 +761,23 @@ SERVICE_NAMES='edge app queue scheduler reverb'
 RAM_NEEDED_MB="$RAM_ALWAYS_MB"
 DISK_NEEDED_GB="$DISK_ALWAYS_GB"
 
+# Several installations on one server — TaxOS for one client, the register for the public — each need ports 80 and
+# 443, and only one program can own them. Behind the router each keeps its own edge and certificates, and the
+# router passes every connection to the one whose name was asked for. Yes by default, so a second installation
+# later changes nothing about this one. Only for a domain: the router routes by name, and an IP address has none.
+ask_sharing() {
+    if [ -z "$EDGE_SITE" ]; then
+        SHARE_SERVER=no
+        return 0
+    fi
+
+    choose 'Will other installations share this server (its ports 80 and 443)?' 1 \
+        "Yes, or perhaps later — a router owns 80 and 443 and sends each name to its installation" \
+        'No — this installation publishes 80 and 443 itself'
+
+    if [ "$CHOICE" = 1 ]; then SHARE_SERVER=yes; else SHARE_SERVER=no; fi
+}
+
 include_service() {
     COMPOSE_LIST="$COMPOSE_LIST:compose.services/$1.yaml"
     SERVICE_NAMES="$SERVICE_NAMES $2"
@@ -725,7 +789,8 @@ plan_services() {
     [ "$DB_LOCAL" = no ] || include_service postgres postgres "$RAM_POSTGRES_MB" "$DISK_POSTGRES_GB"
     [ "$REDIS_LOCAL" = no ] || include_service redis redis "$RAM_REDIS_MB" "$DISK_REDIS_GB"
     [ "$VAULT_LOCAL" = no ] || include_service openbao openbao "$RAM_OPENBAO_MB" "$DISK_OPENBAO_GB"
-    [ "$CLAMAV_LOCAL" = no ] || include_service clamav clamav "$RAM_CLAMAV_MB" "$DISK_CLAMAV_GB"
+    # TaxOS's three; workspace.sh (TAXOS_SERVICES) adds and removes the same ones later.
+    [ "$CLAMAV_LOCAL" != yes ] || include_service clamav clamav "$RAM_CLAMAV_MB" "$DISK_CLAMAV_GB"
     [ "$PROCESSING_MODE" != local ] || include_service python python-api "$RAM_PYTHON_MB" "$DISK_PYTHON_GB"
     [ "$BROWSER_MODE" != local ] || include_service browser browser-worker "$RAM_BROWSER_MB" "$DISK_BROWSER_GB"
 }
@@ -733,8 +798,14 @@ plan_services() {
 print_summary() {
     heading 'This is what will be installed'
 
+    printf '  workspaces     %s\n' "$WORKSPACES"
     printf '  address        https://%s\n' "$SITE_HOST"
     printf '  TLS            %s\n' "$TLS_NOTE"
+    if [ "$SHARE_SERVER" = yes ]; then
+        printf '  ports 80, 443  through the router the installations on this server share (%s)\n' "${KERN_ROUTER_DIR:-/srv/kern-router}"
+    else
+        printf '  ports 80, 443  published by this installation\n'
+    fi
     printf '  containers     %s\n' "$SERVICE_NAMES"
     if [ -n "$KERN_IMAGES" ]; then
         printf '  images         %s, release %s, signed by %s\n' "$KERN_IMAGES" "$KERN_VERSION" "$KERN_IMAGES_SIGNER"
@@ -749,7 +820,7 @@ print_summary() {
     [ "$DB_LOCAL" = yes ] || printf '    database         %s:%s\n' "$DB_HOST" "$DB_PORT"
     [ "$REDIS_LOCAL" = yes ] || printf '    redis            %s:%s\n' "$REDIS_HOST_ANSWER" "$REDIS_PORT_ANSWER"
     [ "$VAULT_LOCAL" = yes ] || printf '    key vault        %s\n' "$VAULT_ADDR"
-    [ "$CLAMAV_LOCAL" = yes ] || printf '    virus scanner    %s:%s\n' "$CLAMAV_HOST_ANSWER" "$CLAMAV_PORT_ANSWER"
+    [ "$CLAMAV_LOCAL" != no ] || printf '    virus scanner    %s:%s\n' "$CLAMAV_HOST_ANSWER" "$CLAMAV_PORT_ANSWER"
     [ "$PROCESSING_MODE" != remote ] || printf '    document AI      %s\n' "$PROCESSING_URL_ANSWER"
     [ "$BROWSER_MODE" != remote ] || printf '    SPV automation   %s\n' "$BROWSER_URL_ANSWER"
     [ "$MAIL_MODE" != smtp ] || printf '    email            %s:%s\n' "$MAIL_HOST_ANSWER" "$MAIL_PORT_ANSWER"
@@ -914,6 +985,8 @@ write_environment_file() {
         set_env CLAMAV_PORT "$CLAMAV_PORT_ANSWER"
     fi
 
+    set_env KERN_WORKSPACES "$WORKSPACES"
+
     set_env AWS_ENDPOINT "$STORAGE_ENDPOINT"
     set_env AWS_CA_CERT "$STORAGE_CA"
     set_env AWS_ACCESS_KEY_ID "$STORAGE_KEY"
@@ -1040,6 +1113,13 @@ install_from_answers() {
         docker compose build
     fi
 
+    if [ "$SHARE_SERVER" = yes ]; then
+        step 'Joining the router that shares ports 80 and 443'
+        # Before the stack: the edge joins the router's network, which has to exist first. Created with the
+        # router when this is the server's first installation; a route added to it when it is not.
+        scripts/router.sh join --router-only
+    fi
+
     step 'Starting the stack'
     start_stack
 
@@ -1116,6 +1196,11 @@ repair() {
     if [ -n "$(env_value KERN_IMAGES)" ]; then
         pull_images
     fi
+
+    # Behind the router: its network has to be there before the edge can join it.
+    case ":$(env_value COMPOSE_FILE):" in
+        *:compose.services/edge-router.yaml:*) scripts/router.sh up ;;
+    esac
 
     step 'Starting the stack'
     start_stack
@@ -1195,7 +1280,9 @@ fi
 
 preflight
 
+ask_workspaces
 ask_how_it_is_reached
+ask_sharing
 ask_database
 ask_cache
 ask_vault

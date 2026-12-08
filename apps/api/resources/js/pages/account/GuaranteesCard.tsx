@@ -12,7 +12,7 @@ import { useTranslation } from '../../i18n';
  * "where does my data go?" is owed the whole answer, and a screen that lists only the toggles
  * implies everything else is negotiable.
  */
-export default function GuaranteesCard(): JSX.Element {
+export default function GuaranteesCard({ taxpayers }: { taxpayers: boolean }): JSX.Element {
     const { t } = useTranslation();
 
     return (
@@ -22,18 +22,23 @@ export default function GuaranteesCard(): JSX.Element {
             icon={<ShieldIcon className="size-4" />}
         >
             <RowList>
-                <Row
-                    title={t((d) => d.pages.settingsPrivacy.guarantees.encryption)}
-                    subtitle={t((d) => d.pages.settingsPrivacy.guarantees.encryptionHint)}
-                >
-                    <Pill tone="locked">{t((d) => d.pages.settingsPrivacy.alwaysOn)}</Pill>
-                </Row>
-                <Row
-                    title={t((d) => d.pages.settingsPrivacy.guarantees.localFirst)}
-                    subtitle={t((d) => d.pages.settingsPrivacy.guarantees.localFirstHint)}
-                >
-                    <Pill tone="locked">{t((d) => d.pages.settingsPrivacy.alwaysOn)}</Pill>
-                </Row>
+                {/* A taxpayer's documents and how they are read: TaxOS's, so only there. */}
+                {taxpayers ? (
+                    <>
+                        <Row
+                            title={t((d) => d.pages.settingsPrivacy.guarantees.encryption)}
+                            subtitle={t((d) => d.pages.settingsPrivacy.guarantees.encryptionHint)}
+                        >
+                            <Pill tone="locked">{t((d) => d.pages.settingsPrivacy.alwaysOn)}</Pill>
+                        </Row>
+                        <Row
+                            title={t((d) => d.pages.settingsPrivacy.guarantees.localFirst)}
+                            subtitle={t((d) => d.pages.settingsPrivacy.guarantees.localFirstHint)}
+                        >
+                            <Pill tone="locked">{t((d) => d.pages.settingsPrivacy.alwaysOn)}</Pill>
+                        </Row>
+                    </>
+                ) : null}
                 <Row
                     title={t((d) => d.pages.settingsPrivacy.guarantees.audit)}
                     subtitle={t((d) => d.pages.settingsPrivacy.guarantees.auditHint)}

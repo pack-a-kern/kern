@@ -135,6 +135,7 @@ isolated box, talking to the others over a private network.
 | `clamav` | The virus scanner. Every uploaded file is scanned before the application will use it, and an upload that cannot be scanned is refused. | `compose.services/clamav.yaml` |
 | `python-api` | A small Python service the application uses internally: it extracts text from PDFs and computes search embeddings. It never touches the database. | `compose.services/python.yaml` |
 | `browser-worker` | A real headless Chrome (Playwright) that does what a *playbook* tells it — URLs, selectors, what each page looks like, all sent with the request. It signs in to SPV, and reads the legislation portal when **Settings → Legislation portal** says to search it or read its pages through a browser. It knows no website of its own, and it gets no database password: if it is compromised it still cannot read the database. `app` and `queue` reach it on `browser_net`, which carries no database, cache or key manager; every page it opens goes through its own egress proxy, which refuses any host the playbook does not name and any address in a private network. | `compose.services/browser.yaml` |
+| `router` | **Only on a server shared by several installations** (below). HAProxy in front of every installation's `edge`: owns ports 80 and 443 and forwards each connection by the name asked for, without decrypting it. Its own Compose project, in its own folder. | `docker/router/compose.yaml` |
 | `mailpit` | **Development only.** A fake mail server with a web inbox, so outgoing mail can be read instead of sent. | `compose.dev.yaml` |
 
 ### Which of them start: `COMPOSE_FILE`
@@ -158,6 +159,51 @@ dev overrides. Two things to know:
 
 The repository root `.env` is a symlink to `apps/api/.env`, so compose and Laravel read the same
 file.
+
+### Several installations on one server: the router (ADR 0035)
+
+Two installations — TaxOS for one client and the company register for the public, say — are two folders, each
+with its own `.env`, database, users and domain. Only one program can own ports 80 and 443, so a server that runs
+more than one puts a **router** (HAProxy) in front of them all:
+
+```
+browser ──443──► router ──(by the name asked for)──► edge of installation A ──► its app
+                       └────────────────────────────► edge of installation B ──► its app
+```
+
+- **It reads only the name.** On 443 it reads the name in the TLS hello and passes the encrypted bytes on as they
+  are: no certificate, key or secret is in it, and it sees no request. Each installation keeps its own
+  certificates and renewals. On 80 it forwards by `Host`, so ACME challenges and redirects still work.
+- **An unknown name is refused** (closed on 443, `421` on 80). There is no default installation to fall into.
+- **The visitor's address is kept.** The router sends it ahead of each connection (the PROXY protocol), and an
+  edge believes it from the router's fixed address only; one sent from anywhere else is refused. Login throttling,
+  sessions and the audit log see the visitor, not the router.
+- **It lives in its own folder,** `KERN_ROUTER_DIR` (default `/srv/kern-router`), as its own Compose project:
+  `compose.yaml`, `.env` (its ports, network and address), `routes` (`domain alias` per line) and the
+  configuration generated from them. Removing an installation never removes the router.
+- **It is never given the Docker socket.** Installations are added by whoever runs `make` on the server.
+- **One visitor cannot take every installation offline.** Connections at once and new connections per ten seconds
+  are capped per source address (`KERN_ROUTER_PER_SOURCE_CONNECTIONS`, `KERN_ROUTER_PER_SOURCE_RATE` in the
+  router's `.env`); everyone together is capped by `KERN_ROUTER_MAXCONN`.
+- **It is never downgraded.** The newest release among the installations decides its image and configuration; an
+  older one is refused until it is updated.
+
+The installer asks *"Will other installations share this server?"* for an installation reached by a domain (yes
+by default). Afterwards:
+
+```bash
+make router-join      # put this installation behind the router (creating it if needed); seconds offline
+make router-status    # is it running, and which domains it routes where
+make router-leave     # back to its own ports 80 and 443 — refused while another installation still uses the router
+make router-update    # the router on this release's pinned image (make update does it too)
+```
+
+A second installation on the same server is installed the same way, from its own folder, answering yes: the
+router is already there, and only a route is added. An installation reached by IP address cannot be routed (an
+address carries no name) and keeps its own ports.
+
+The first time, the router's folder must be writable by the user running `make` — once:
+`sudo mkdir -p /srv/kern-router && sudo chown "$(id -un)" /srv/kern-router`.
 
 ### What development adds
 
@@ -488,7 +534,8 @@ to carry on from there, or when you want to see what it did.
    installation 2026-10-20.
 
 6. **Create the roles, then the first administrator.** Access control is a database-backed roles
-   system (ADR 0014) — `SUPER_ADMIN`, `ADMIN`, `ACCOUNTANT`, `VIEWER` — not an environment variable.
+   system (ADR 0014) — `SUPER_ADMIN` and `ADMIN`, plus `ACCOUNTANT` and `VIEWER` where TaxOS is installed —
+   not an environment variable.
    ```bash
    docker compose exec app php artisan kern:access:sync
    docker compose exec -T app php artisan kern:admin:create --stdin you@example.ro

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Workspaces\ActiveWorkspace;
+use App\Workspaces\Workspace;
 use Closure;
 use Illuminate\Http\Request;
 use Kern\Legislation\Requirements\ReadinessReport;
@@ -49,7 +51,8 @@ final readonly class RequireBootstrapped
      * Everything needed to *finish* bootstrapping, and nothing that needs the install already to be.
      * `taxes.rules` approves the minimum wage; `legislation`/`legislation.law` read Cod Fiscal into
      * force; `setup` is where the gate sends people and must not redirect to itself; `account` and
-     * `auth.logout` are the person's own, always theirs; `verify-email` is where `RequireVerifiedEmail`
+     * `auth.logout` are the person's own, always theirs; `workspace` and `workspace.switch` lead out of TaxOS,
+     * which is not waiting for anything anywhere else; `verify-email` is where `RequireVerifiedEmail`
      * sends an unproven address and must stay reachable through this gate too; `csp-report` is the
      * browser's own.
      *
@@ -67,9 +70,11 @@ final readonly class RequireBootstrapped
         'verify-email',
         'auth.logout',
         'csp-report',
+        'workspace',
+        'workspace.switch',
     ];
 
-    public function __construct(private ReadinessReport $readiness)
+    public function __construct(private ActiveWorkspace $workspace)
     {
     }
 
@@ -79,13 +84,19 @@ final readonly class RequireBootstrapped
             return $next($request);
         }
 
+        // The legislation it waits for is TaxOS's: someone in another workspace — or in an installation without
+        // TaxOS, where the class that answers is not even loaded — has nothing here to wait for.
+        if ($this->workspace->of($request) !== Workspace::TaxOs) {
+            return $next($request);
+        }
+
         // Never the API — see the class docblock: walling it would make the install impossible to
         // make ready. Only a browser navigation is held.
         if ($request->expectsJson()) {
             return $next($request);
         }
 
-        $isBootstrapped = ($this->readiness)()['is_bootstrapped'] === true;
+        $isBootstrapped = app(ReadinessReport::class)()['is_bootstrapped'] === true;
         $route = $request->route()?->getName();
 
         if ($isBootstrapped) {

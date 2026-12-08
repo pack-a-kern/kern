@@ -24,18 +24,18 @@ use Kern\Platform\Settings\Repositories\SettingsRepository;
  */
 final readonly class ResolveSettings
 {
-    public function __construct(private SettingsRepository $settings)
+    public function __construct(private SettingsRepository $settings, private InstalledSettings $installed)
     {
     }
 
     /** @return list<ResolvedSetting> */
     public function forGroup(SettingGroup $group): array
     {
-        return $this->resolve($group->keys());
+        return $this->resolve($this->installed->inGroup($group));
     }
 
     /**
-     * Every group, from one read of the table.
+     * Every group shown here, from one read of the table.
      *
      * @return array<string, list<ResolvedSetting>> keyed by group
      */
@@ -43,11 +43,11 @@ final readonly class ResolveSettings
     {
         $out = [];
 
-        foreach (SettingGroup::cases() as $group) {
+        foreach ($this->installed->groups() as $group) {
             $out[$group->value] = [];
         }
 
-        foreach ($this->resolve(SettingKey::cases()) as $setting) {
+        foreach ($this->resolve($this->installed->shown()) as $setting) {
             $out[$setting->key->group()->value][] = $setting;
         }
 

@@ -25,6 +25,14 @@ interface SubjectDekRepository
     public function find(string $subjectId): ?WrappedDataKey;
 
     /**
+     * The wrapped DEKs of many subjects in one read; one with none yet is left out.
+     *
+     * @param  list<string>  $subjectIds
+     * @return array<string, WrappedDataKey> by subject id
+     */
+    public function findMany(array $subjectIds): array;
+
+    /**
      * Persist the wrapped DEK for a subject that does not have one yet. Implementations must
      * treat this as create-only (idempotent create, e.g. an insert guarded by a unique
      * constraint) — `SubjectDekService` calls this exactly once per subject, the first time a

@@ -10,7 +10,8 @@ declare(strict_types=1);
 
 return [
 
-    // Whether the module is on (ADR 0033): written by `make companies` / `make companies-off`, never by the web app.
+    // Whether the module is on (ADR 0033), never set by the web app. In Kern it follows KERN_WORKSPACES (ADR 0034) and
+    // this variable is not read; an application that installs the package on its own sets it.
     'enabled' => env('COMPANIES_ENABLED'),
 
     'http' => [
@@ -120,5 +121,22 @@ return [
         'correction_days' => env('COMPANIES_PROCUREMENT_CORRECTION_DAYS'),
     ],
 
+    // When the application runs these imports as its own background tasks (`/logs`), rather than through
+    // `schedule` above. The defaults are the timings these imports have always had, so an installation whose
+    // environment predates this block keeps its schedule. At night and spread apart, so two large open-data
+    // reads never overlap; each importer compares the published file's metadata first, so a run that finds
+    // nothing new costs one request.
+    'tasks' => [
+        // Weekly, an hour before the rest: everything else needs it loaded.
+        'import_references' => env('OPERATIONS_CRON_COMPANIES_IMPORT_REFERENCES', '0 1 * * 1'),
+        'import_onrc' => env('OPERATIONS_CRON_COMPANIES_IMPORT_ONRC', '0 2 * * *'),
+        'import_authorized_caen' => env('OPERATIONS_CRON_COMPANIES_IMPORT_AUTHORIZED_CAEN', '30 2 * * *'),
+        // Weekly: the Ministry publishes the year's accounts once, then corrects them a few times.
+        'import_financials' => env('OPERATIONS_CRON_COMPANIES_IMPORT_FINANCIALS', '0 4 * * 1'),
+        // Daily: ADR republishes a quarter or adds the next one.
+        'import_procurement_reports' => env('OPERATIONS_CRON_COMPANIES_IMPORT_PROCUREMENT_REPORTS', '0 5 * * *'),
+        // Every five minutes: each round checks a slice of the companies whose ANAF standing is due.
+        'refresh_tax_statuses' => env('OPERATIONS_CRON_COMPANIES_REFRESH_TAX_STATUSES', '*/5 * * * *'),
+    ],
 
 ];

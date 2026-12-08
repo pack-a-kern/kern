@@ -3,6 +3,8 @@
 **Status:** accepted
 **Date:** 2026-09-09
 **Supersedes:** nothing. Extends the schedule introduced in `bootstrap/app.php` at Milestone 4.
+**Amended by:** ADR 0034 — the enum became tasks each package declares to a registry sealed at boot,
+in `kern/operations`. The decision below (code says *which* tasks, config *when*, the database only *whether*) stands.
 
 ## Context
 
@@ -67,7 +69,7 @@ stuck in `RUNNING` is itself the diagnostic.
   into a web form is not a capability worth the failure mode it introduces.
 - `kern:legislation:ingest` is absent from the enum. It takes a source code, a URL and a document
   type — an ingestion decision with a provenance consequence (`BLUEPRINT.md` §7.1), not a button.
-  `tests/Feature/TaxRomania/Operations/OperationTaskTest.php` asserts its absence, so adding it later is
+  `tests/Feature/Operations/OperationTaskTest.php` asserts its absence, so adding it later is
   a deliberate act with a failing test to answer for.
 - The official-source allowlist is rendered read-only. It is declared in `config/sources.php` and
   re-mirrored onto `official_sources` at every fetch, and `AllowlistedHttpFetcher` checks the config

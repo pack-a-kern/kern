@@ -151,8 +151,7 @@ final class BlindIndexColumns
                 hasher: $app->make(BlindIndexHasher::class),
             ),
 
-            // Re-keyable only because the rule now carries the name it indexes — see that table's
-            // `2026_09_27_100000_give_counterparties_the_name_they_index` migration.
+            // Re-keyable only because the rule carries the name it indexes — see `Counterparty`.
             'kern.reindexer.counterparty-rules' => static fn (Application $app): BlindIndexReindexer => new EloquentColumnReindexer(
                 label: 'counterparties.counterparty_blind_index',
                 query: static fn (): Builder => Counterparty::query()->withoutGlobalScope(TenantScope::class),

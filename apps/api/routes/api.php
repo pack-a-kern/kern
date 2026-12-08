@@ -6,6 +6,8 @@ use App\Companies\KeyApiReference;
 use App\Http\Controllers\Api\V1\Admin\ShowUsersController;
 use App\Http\Controllers\Api\V1\Documents\CreateTransactionFromDocumentController;
 use App\Http\Controllers\Api\V1\Settings\ShowPlatformDataController;
+use App\Workspaces\InstalledWorkspaces;
+use App\Workspaces\Workspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Route;
 use Kern\Companies\CompaniesModule;
@@ -33,9 +35,13 @@ use Kern\Companies\Http\CompaniesRoutes;
  * Wallet's, and not in `kern/tax-romania`, because a document is Documents' — a package cannot reach
  * into another, and this is exactly the seam between them.
  */
-Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])->group(function (): void {
-    Route::post('documents/{document}/transaction', CreateTransactionFromDocumentController::class);
-});
+$workspaces = app(InstalledWorkspaces::class);
+
+if ($workspaces->has(Workspace::TaxOs)) {
+    Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])->group(function (): void {
+        Route::post('documents/{document}/transaction', CreateTransactionFromDocumentController::class);
+    });
+}
 
 /*
  * The two administrative endpoints that compose a package's facts with this product's.
@@ -48,18 +54,21 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
 Route::middleware(['auth:web', 'permission:users.view'])
     ->get('v1/admin/users', ShowUsersController::class);
 
-Route::middleware(['auth:web', 'permission:system.settings.view'])
-    ->get('v1/settings/platform-data', ShowPlatformDataController::class);
+// How fresh TaxOS's data is (the BNR rates, the laws): only where TaxOS is installed.
+if ($workspaces->has(Workspace::TaxOs)) {
+    Route::middleware(['auth:web', 'permission:system.settings.view'])
+        ->get('v1/settings/platform-data', ShowPlatformDataController::class);
+}
 
 /*
  * The company register — `kern/companies` ships the controllers and registers no route itself, since it
- * runs without this platform's accounts and permissions too. This is where they meet, and only while the
- * module is switched on (`make companies`, ADR 0033): off, none of these paths exists. Inside, everything is
+ * runs without this platform's accounts and permissions too. This is where they meet, and only where the
+ * register is installed (`KERN_WORKSPACES`, ADR 0034): elsewhere none of these paths exists. Inside, everything is
  * `companies.view`, and API access `companies.manage` — both held by SUPER_ADMIN alone, so no other role
  * learns the register is there. The lookups keep a per-account budget, a stolen session walking CUIs being
  * what it bounds. Programs read the same lookups with an API key, outside the web group: routes/companies-api.php.
  */
-if (app(CompaniesModule::class)->enabled) {
+if ($workspaces->has(Workspace::Companies)) {
     Route::prefix('v1/companies')->middleware(['conceal-without:' . CompaniesModule::PERMISSION_VIEW, 'auth:web'])->group(function (): void {
         CompaniesRoutes::status();
         Route::middleware('conceal-without:' . CompaniesModule::PERMISSION_MANAGE)->group(static function (): void {

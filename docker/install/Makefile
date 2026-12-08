@@ -10,7 +10,7 @@
 
 SERVICE ?= app
 
-.PHONY: compose-file install tls-ca up update down logs shell reload smoke migrate logos logos-off companies companies-off companies-purge
+.PHONY: compose-file install tls-ca up update down logs shell reload smoke migrate logos logos-off workspace-on workspace-off workspace-purge router-join router-leave router-status router-update
 
 ## Refuse to run compose without a service list.
 ##
@@ -102,23 +102,45 @@ smoke:
 migrate: compose-file
 	docker compose run --rm migrate
 
-## Switch the companies module on: its tables, its permissions, its screens (ADR 0033). Usage: make companies
+## Switch a workspace on: taxos or companies (ADR 0034). Usage: make workspace-on NAME=companies
 ##
-## The module is off in a new installation. This writes COMPANIES_ENABLED=true, runs the migrations as the
-## database owner (only then are the module's tables created), recreates the processes that read it and adds
-## its permissions — which only SUPER_ADMIN holds. Nothing is imported yet: Companies → Imports, reference
-## data first. Refuses while a task is running. Every step is in scripts/companies.sh.
-companies: compose-file
-	@scripts/companies.sh on
+## Adds it to KERN_WORKSPACES, and for TaxOS its containers to COMPOSE_FILE (unless .env points at ones
+## elsewhere); runs the migrations as the database owner, so its tables are created; recreates the processes
+## that read it and adds its permissions. For the register, nothing is imported yet: Admin → Tasks,
+## reference data first. Refuses while a task is running. Every step is in scripts/workspace.sh.
+# NAME reaches the script through the environment (make exports a command-line variable), never pasted into the
+# shell line, where `$(...)` in it would run before the script checks the name.
+workspace-on: compose-file
+	@scripts/workspace.sh on "$$NAME"
 
-## Switch the companies module off. Its tables, rows and files are kept; `make companies` brings it back.
-companies-off: compose-file
-	@scripts/companies.sh off
+## Switch a workspace off. Its tables, rows and files are kept; workspace-on brings it back. The last one
+## cannot be switched off. Usage: make workspace-off NAME=companies
+workspace-off: compose-file
+	@scripts/workspace.sh off "$$NAME"
 
-## Delete the companies module and everything it holds — tables, migrations, evidence files, permissions,
-## task history — after the confirmation is typed. Irreversible. Refuses while an import is running.
-companies-purge: compose-file
-	@scripts/companies.sh purge
+## Delete a switched-off workspace and everything it holds — tables, files, permissions, task history — after
+## its name is typed. Irreversible; the audit trail keeps its lines. Usage: make workspace-purge NAME=companies
+workspace-purge: compose-file
+	@scripts/workspace.sh purge "$$NAME"
+
+## Put this installation behind the router that shares the server's ports 80 and 443 with other installations
+## (ADR 0035), creating the router if there is none. Needs a domain (KERN_EDGE_SITE); a few seconds offline
+## while the edge hands its ports to the router. Every step is in scripts/router.sh.
+router-join: compose-file
+	@scripts/router.sh join
+
+## Take this installation out of the router: it publishes its own ports 80 and 443 again. Refused while another
+## installation still uses the router, which keeps those ports.
+router-leave: compose-file
+	@scripts/router.sh leave
+
+## Whether the router is running, and every domain it routes on this server.
+router-status:
+	@scripts/router.sh status
+
+## The router on this release's pinned image, its configuration written again. `make update` does it too.
+router-update:
+	@scripts/router.sh up
 
 ## Serve bank logos from a folder on the host, read-only, no copying. Usage: make logos DIR=/abs/path
 ##

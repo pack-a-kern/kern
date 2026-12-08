@@ -46,36 +46,19 @@ return [
             'operations.run',
         ],
 
-        'fiscal' => [
-            // GET /api/v1/fiscal-parameters — the values a tax is computed from, and where each was read.
-            'fiscal.parameters.view',
-            // Approving or rejecting a value, and proposing a new year from the last: what every
-            // taxpayer's tax is then computed from. BLUEPRINT.md §10.4 asks for two reviewers in
-            // time; for now one person, named on the row and in the audit chain.
-            'fiscal.parameters.approve',
-        ],
-
-        'documents' => [
-            'documents.view',
-            'documents.decrypt',
-        ],
-
-        'spv' => [
-            'spv.connect',
-        ],
+        // A package adds its own group from its service provider (`AccessCatalogue::declare()`), and only where it
+        // is installed: `fiscal` and `spv` (kern/tax-romania), `documents` (kern/documents), `companies`.
     ],
 
     // Permissions that nothing checks yet. The Permissions screen renders these greyed with a
     // "not enforced" marker rather than a tick, so the matrix never overstates what is in force.
-    'not_enforced' => [
-        'documents.view',
-        'documents.decrypt',
-        'spv.connect',
-    ],
+    // A package names its own (`AccessCatalogue::declare()`).
+    'not_enforced' => [],
 
     // Platform roles. `SUPER_ADMIN` deliberately holds everything, including permissions that are
     // not yet enforced, so that enforcing one later does not lock the operator out of the screen
-    // that grants it.
+    // that grants it. A package gives roles its own permissions as it declares them, and adds the roles
+    // only it needs (`ACCOUNTANT`, `VIEWER` come with TaxOS) — so an installation without it has neither.
     'roles' => [
         'SUPER_ADMIN' => ['*'],
         'ADMIN' => [
@@ -86,19 +69,6 @@ return [
             // official source is a SUPER_ADMIN action: both change what the installation does to
             // taxpayer data, and neither is reversible by re-clicking.
             'operations.view',
-            'fiscal.parameters.view',
-            'documents.view',
-            'documents.decrypt',
-            'spv.connect',
-        ],
-        'ACCOUNTANT' => [
-            'fiscal.parameters.view',
-            'documents.view',
-            'documents.decrypt',
-            'spv.connect',
-        ],
-        'VIEWER' => [
-            'documents.view',
         ],
     ],
 

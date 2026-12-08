@@ -24,7 +24,7 @@ beforeEach(fn () => referencesLoaded());
 function onrcFirms(): array
 {
     return [
-        'nordis' => ['NORDIS HERASTRAU S.R.L.', '43314643', 'J40/15218/2020', '11/11/2020', 'ROONRC.J40/15218/2020', 'SRL',
+        'impex' => ['EXEMPLU IMPEX S.R.L.', '12345674', 'J40/1234/2020', '11/11/2020', 'ROONRC.J40/1234/2020', 'SRL',
             'România', 'Bucureşti Sectorul 1', 'Bucureşti', 'Bld. Aviatorilor', '41', '', '', '3', '', '011853', '1', 'CAM. 8'],
         // A sole trader with no fiscal code — CUI 0 — must be skipped.
         'soleTrader' => ['FLORIAN I.LUIZA PF', '0', 'F40/35/1991', '22/02/1991', 'ROONRC.F40/35/1991', 'PF',
@@ -43,7 +43,7 @@ final class OnrcFiles implements HttpFetcher
     /** @var list<list<string>> */
     public array $firms;
 
-    public string $states = "COD_INMATRICULARE^COD\nJ40/15218/2020^1048\nJ40/15218/2020^2069\nJ12/100/2010^1049\n";
+    public string $states = "COD_INMATRICULARE^COD\nJ40/1234/2020^1048\nJ40/1234/2020^2069\nJ12/100/2010^1049\n";
 
     public string $decoder = "COD^DENUMIRE\n1048^funcțiune\n1049^dizolvare\n1074^întrerupere temporară de activitate\n"
         . "1084^radiată\n1107^insolvență\n2069^sediu expirat\n2071^sediu radiat\n";
@@ -132,21 +132,21 @@ it('imports the company base record from OD_FIRME, skipping sole traders with no
         ->and(Company::query()->count())->toBe(2)
         ->and(Company::query()->where('cui', '0')->exists())->toBeFalse();
 
-    $nordis = onrcCompany('43314643');
+    $impex = onrcCompany('12345674');
 
-    expect($nordis->name)->toBe('NORDIS HERASTRAU S.R.L.')
-        ->and($nordis->reg_com)->toBe('J40/15218/2020')
-        ->and($nordis->legal_form)->toBe('SRL')
-        ->and($nordis->place?->county_name)->toBe('Bucureşti')
-        ->and($nordis->place?->locality_name)->toBe('Bucureşti Sectorul 1')
-        ->and($nordis->postal_code)->toBe('011853')
-        ->and($nordis->registered_at->format('Y-m-d'))->toBe('2020-11-11')
-        ->and($nordis->address)->toContain('Bld. Aviatorilor')
-        ->and($nordis->raw_object_key)->toBe($run->evidence_key)
-        ->and($nordis->missing_since)->toBeNull()
-        ->and($nordis->status)->toBe(CompanyStatus::Unknown)      // no states read yet: honestly unknown
+    expect($impex->name)->toBe('EXEMPLU IMPEX S.R.L.')
+        ->and($impex->reg_com)->toBe('J40/1234/2020')
+        ->and($impex->legal_form)->toBe('SRL')
+        ->and($impex->place?->county_name)->toBe('Bucureşti')
+        ->and($impex->place?->locality_name)->toBe('Bucureşti Sectorul 1')
+        ->and($impex->postal_code)->toBe('011853')
+        ->and($impex->registered_at->format('Y-m-d'))->toBe('2020-11-11')
+        ->and($impex->address)->toContain('Bld. Aviatorilor')
+        ->and($impex->raw_object_key)->toBe($run->evidence_key)
+        ->and($impex->missing_since)->toBeNull()
+        ->and($impex->status)->toBe(CompanyStatus::Unknown)      // no states read yet: honestly unknown
         // Its place's spelling is in the dictionary — unresolved, as no SIRUTA is loaded here.
-        ->and($nordis->place?->locality_siruta_code)->toBeNull();
+        ->and($impex->place?->locality_siruta_code)->toBeNull();
 });
 
 it('keeps every state a company holds, and reads a company\'s standing from them', function (): void {
@@ -160,18 +160,18 @@ it('keeps every state a company holds, and reads a company\'s standing from them
         ->and(CompanyState::query()->findOrFail(1048)->main)->toBeTrue();
 
     // Active and with an expired office lease at once — both kept; the lease is a mention, not a standing.
-    expect(CompanyStateCode::query()->where('reg_com', 'J40/15218/2020')->orderBy('code')->pluck('code')->all())->toBe([1048, 2069])
-        ->and(onrcCompany('43314643')->status)->toBe(CompanyStatus::Active)
+    expect(CompanyStateCode::query()->where('reg_com', 'J40/1234/2020')->orderBy('code')->pluck('code')->all())->toBe([1048, 2069])
+        ->and(onrcCompany('12345674')->status)->toBe(CompanyStatus::Active)
         ->and(onrcCompany('12345678')->status)->toBe(CompanyStatus::Dissolving);
 });
 
 it('takes the most severe of several states, and never reads a struck-out office as a struck-out company', function (): void {
     $files = onrcFiles();
-    $files->states = "COD_INMATRICULARE^COD\nJ40/15218/2020^1048\nJ40/15218/2020^2071\nJ12/100/2010^1074\nJ12/100/2010^1107\n";
+    $files->states = "COD_INMATRICULARE^COD\nJ40/1234/2020^1048\nJ40/1234/2020^2071\nJ12/100/2010^1074\nJ12/100/2010^1107\n";
 
     importOnrc();
 
-    expect(onrcCompany('43314643')->status)->toBe(CompanyStatus::Active)       // 2071 "sediu radiat" is the office
+    expect(onrcCompany('12345674')->status)->toBe(CompanyStatus::Active)       // 2071 "sediu radiat" is the office
         ->and(onrcCompany('12345678')->status)->toBe(CompanyStatus::Insolvent);  // suspended and insolvent: insolvent
 });
 
@@ -195,13 +195,13 @@ it('writes only the state that changed, and the standing follows', function (): 
     $files = onrcFiles();
     importOnrc();
 
-    $files->states = "COD_INMATRICULARE^COD\nJ40/15218/2020^1048\nJ40/15218/2020^2069\nJ12/100/2010^1084\n";
+    $files->states = "COD_INMATRICULARE^COD\nJ40/1234/2020^1048\nJ40/1234/2020^2069\nJ12/100/2010^1084\n";
     $files->nextEdition();
     $run = app(ImportCompanyStatus::class)->import(100);    // 1 of 3 pairs is a third of this tiny register
 
     expect($run->message)->toBe('3 rows in the file: 1 added, 1 removed.')
         ->and(onrcCompany('12345678')->status)->toBe(CompanyStatus::Radiated)
-        ->and(onrcCompany('43314643')->status)->toBe(CompanyStatus::Active);
+        ->and(onrcCompany('12345674')->status)->toBe(CompanyStatus::Active);
 });
 
 it('rewrites a changed company, marks one no longer listed, and clears the mark when it returns', function (): void {
@@ -209,16 +209,16 @@ it('rewrites a changed company, marks one no longer listed, and clears the mark 
     importOnrc();
     $firms = onrcFirms();
 
-    // Nordis renamed; Exemplu gone from the register.
-    $renamed = $firms['nordis'];
-    $renamed[0] = 'NORDIS HERASTRAU HOLDING S.R.L.';
+    // Exemplu Impex renamed; Exemplu gone from the register.
+    $renamed = $firms['impex'];
+    $renamed[0] = 'EXEMPLU IMPEX HOLDING S.R.L.';
     $files->firms = [$renamed, $firms['soleTrader']];
     $files->nextEdition();
     $run = app(ImportCompanies::class)->import(100);
 
     expect($run->message)->toBe('1 companies in the file: 0 added, 1 changed, 1 no longer listed, 0 listed again.')
-        ->and(onrcCompany('43314643')->name)->toBe('NORDIS HERASTRAU HOLDING S.R.L.')
-        ->and(onrcCompany('43314643')->raw_object_key)->toBe($run->evidence_key)
+        ->and(onrcCompany('12345674')->name)->toBe('EXEMPLU IMPEX HOLDING S.R.L.')
+        ->and(onrcCompany('12345674')->raw_object_key)->toBe($run->evidence_key)
         ->and(onrcCompany('12345678')->missing_since)->not->toBeNull()
         ->and(onrcCompany('12345678')->name)->toBe('EXEMPLU SRL');          // kept, as it was
 
@@ -243,7 +243,7 @@ it('refuses a file that would remove more than the allowed share, unless this ru
     expect(CompanyStateCode::query()->count())->toBe(3);
 
     // A broken firm register: one of the two companies left out.
-    $files->firms = [onrcFirms()['nordis']];
+    $files->firms = [onrcFirms()['impex']];
     expect(fn () => app(ImportCompanies::class)->import())
         ->toThrow(SnapshotRefused::class, 'more than the 10% allowed');
     expect(Company::query()->whereNotNull('missing_since')->count())->toBe(0);
@@ -261,7 +261,7 @@ it('keeps the last row of a company the register lists twice', function (): void
     $firms = onrcFirms();
     $again = $firms['exemplu'];
     $again[0] = 'EXEMPLU SRL (CORECTAT)';
-    $files->firms = [$firms['exemplu'], $firms['nordis'], $again];
+    $files->firms = [$firms['exemplu'], $firms['impex'], $again];
 
     $run = app(ImportCompanies::class)->import();
 
@@ -278,8 +278,8 @@ it('keeps the registration a company lives under, and the ones it held before as
     $before = ['SENSIBLU SRL', '9378655', 'J40/3006/1997', '18/04/1997', 'ROONRC.J40/3006/1997', 'SRL',
         'România', 'Bucureşti Sectorul 4', 'Bucureşti', 'B-dul MARASESTI', '2', 'LOT 1', '', '', '', '', '4', ''];
     // The struck-out one is listed last: the last row must not win.
-    $files->firms = [$firms['nordis'], $now, $before];
-    $files->states = "COD_INMATRICULARE^COD\nJ40/15218/2020^1048\nJ2007000673234^1048\nJ40/3006/1997^1084\n";
+    $files->firms = [$firms['impex'], $now, $before];
+    $files->states = "COD_INMATRICULARE^COD\nJ40/1234/2020^1048\nJ2007000673234^1048\nJ40/3006/1997^1084\n";
 
     importOnrc(100);
 
@@ -303,7 +303,7 @@ it('keeps the registration a company lives under, and the ones it held before as
         ->assertJsonPath('former_registrations.0.status', CompanyStatus::Radiated->value);
 
     // Rewritten whole each run: a file that no longer lists the old registration leaves no former one.
-    $files->firms = [$firms['nordis'], $now];
+    $files->firms = [$firms['impex'], $now];
     $files->nextEdition();
     importOnrc(100);
 

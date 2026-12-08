@@ -9,6 +9,7 @@ use Kern\Documents\DocumentsServiceProvider;
 use Kern\Investments\InvestmentsServiceProvider;
 use Kern\Legislation\LegislationServiceProvider;
 use Kern\Notifications\NotificationsServiceProvider;
+use Kern\Operations\OperationsServiceProvider;
 use Kern\Platform\KeyManagement\Contracts\KeyManagementService;
 use Kern\Platform\PlatformServiceProvider;
 use Kern\Platform\Testing\InMemoryKeyManagementService;
@@ -37,6 +38,7 @@ abstract class TestCase extends Testbench
             AuditServiceProvider::class,
             NotificationsServiceProvider::class,
             PlatformServiceProvider::class,
+            OperationsServiceProvider::class,
             DocumentsServiceProvider::class,
             LegislationServiceProvider::class,
             InvestmentsServiceProvider::class,

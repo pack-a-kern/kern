@@ -92,3 +92,19 @@ it('gives a User its own independent DEK, distinct from any TaxSubject\'s', func
         ->and($subjectRow->encrypted_dek)->not->toBeNull()
         ->and($userRow->encrypted_dek)->not->toBe($subjectRow->encrypted_dek);
 });
+
+it('finds many wrapped DEKs at once, across both tables, leaving out a row with none yet', function (): void {
+    $withKey = User::factory()->create();
+    $subject = new TaxSubject();
+    $subject->type = SubjectType::PF;
+    $subject->country_code = 'RO';
+    $subject->status = SubjectStatus::ACTIVE;
+    $subject->save();
+
+    $found = app(\Kern\TaxRomania\Subjects\Infrastructure\EloquentSubjectDekRepository::class)
+        ->findMany([(string) $withKey->id, (string) $subject->id]);
+
+    // The account got its key with its sealed email; the bare subject has none until a field is sealed.
+    expect(array_keys($found))->toBe([(string) $withKey->id])
+        ->and($found[(string) $withKey->id]->ciphertext)->toBe((string) dekRow('users', (string) $withKey->id)->encrypted_dek);
+});

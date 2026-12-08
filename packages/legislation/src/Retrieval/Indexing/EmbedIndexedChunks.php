@@ -81,8 +81,8 @@ final readonly class EmbedIndexedChunks
         }
 
         // Asked after the call, never before: the name must be the one the service reported for
-        // these very vectors. Asking first is what stored one model under two names — see the
-        // migration `2026_10_12_140000_one_vector_per_distinct_chunk_text.php`.
+        // these very vectors. Asking first once stored one model under two names, and 1,044 texts
+        // cached twice.
         $modelIdentifier = $this->provider->modelIdentifier();
         $hashes = array_keys($texts);
 

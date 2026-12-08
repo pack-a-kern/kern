@@ -19,6 +19,7 @@ parameters:
         - ../../packages/tax-romania/database/migrations
         - ../../packages/platform/database/migrations
         - ../../packages/companies/database/migrations
+        - ../../packages/operations/database/migrations
     paths:
         # `../../packages/*` is `<repository>/packages` from the host and `/var/packages` from
         # inside a container whose root is `/var/www/html` — the same files Composer symlinks into
@@ -32,6 +33,7 @@ parameters:
         - ../../packages/tax-romania/src
         - ../../packages/platform/src
         - ../../packages/companies/src
+        - ../../packages/operations/src
         - app
         - bootstrap/app.php
         - bootstrap/providers.php

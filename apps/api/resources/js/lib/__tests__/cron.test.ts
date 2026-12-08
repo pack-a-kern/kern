@@ -13,7 +13,7 @@ describe('describeCron', () => {
     it('reads the schedules this installation ships with', () => {
         const say = t(en);
 
-        // Every expression in config/operations.php, so the screen never falls back for its own
+        // Every expression the packages' configs default to, so the screen never falls back for its own
         // defaults — the fallback exists for what an operator writes, not for what we wrote.
         expect(describeCron('0 14 * * 1-5', say)).toBe('Weekdays at 14:00');
         expect(describeCron('15 0 * * *', say)).toBe('Every day at 00:15');

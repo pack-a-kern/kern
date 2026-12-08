@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 use Kern\Investments\Models\IssuerProfile;
+use Kern\Investments\Services\IssuerProfiles;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
@@ -22,7 +23,7 @@ final class ShowIssuerLogoController
     public function __invoke(Request $request, string $key): Response|BinaryFileResponse
     {
         $profile = IssuerProfile::query()->where('issuer_key', $key)->first();
-        $disk = Storage::disk('issuer_logos');
+        $disk = Storage::disk(IssuerProfiles::LOGO_DISK);
 
         if ($profile?->logo_path === null || ! $disk->exists($profile->logo_path)) {
             return response('', Response::HTTP_NOT_FOUND);

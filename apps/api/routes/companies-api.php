@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Workspaces\InstalledWorkspaces;
+use App\Workspaces\Workspace;
 use Illuminate\Support\Facades\Route;
-use Kern\Companies\CompaniesModule;
 use Kern\Companies\Http\CompaniesRoutes;
 
 /*
@@ -14,11 +15,12 @@ use Kern\Companies\Http\CompaniesRoutes;
 | Mounted at /api/v1/data by bootstrap/app.php, outside the web group: a key holder has no session, no cookie
 | and no CSRF token, and needs none — `Authorization: Bearer <key>` is the whole credential. The key, its
 | account and the account's plan limits are checked by the package's own middleware; keys are made and revoked
-| in Companies → API access. Only while the module is switched on: off, none of these paths exists.
+| in Companies → API access. Only where the register is installed (`KERN_WORKSPACES`): elsewhere none of these
+| paths exists.
 |
 */
 
-if (app(CompaniesModule::class)->enabled) {
+if (app(InstalledWorkspaces::class)->has(Workspace::Companies)) {
     Route::prefix('companies')->middleware(CompaniesRoutes::API_KEY_MIDDLEWARE)->group(static function (): void {
         CompaniesRoutes::summary();
         CompaniesRoutes::lookups();

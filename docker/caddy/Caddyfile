@@ -61,6 +61,21 @@
 		# from no one else. Whole directives, for the reason `KERN_EDGE_ACME_DNS` is one.
 		{$KERN_EDGE_TRUSTED_PROXIES}
 		{$KERN_EDGE_CLIENT_IP_HEADERS}
+
+		# The visitor's address, behind the router that shares this server's ports 80 and 443 (ADR 0035). The router
+		# passes TLS through untouched, so every connection arrives from its address; it sends the visitor's ahead of
+		# each one (the PROXY protocol, v2), and that is believed from the router's fixed address only
+		# (KERN_EDGE_PROXY_FROM, written by compose.services/edge-router.yaml). From anywhere else — and from
+		# everywhere on an installation reached directly, where it is empty — a connection that opens with a PROXY
+		# header is refused, so the address cannot be forged around the router. One without it is served as before.
+		listener_wrappers {
+			proxy_protocol {
+				timeout 5s
+				allow {$KERN_EDGE_PROXY_FROM}
+				fallback_policy reject
+			}
+			tls
+		}
 	}
 }
 

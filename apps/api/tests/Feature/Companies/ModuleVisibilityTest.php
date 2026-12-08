@@ -8,11 +8,11 @@ use App\Companies\RemovePurgedModuleTraces;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Testing\PendingCommand;
 use Kern\Companies\Events\ModulePurged;
+use Kern\Operations\Enums\TaskRunTrigger;
+use Kern\Operations\Jobs\RunOperationTask;
+use Kern\Operations\Models\TaskRun;
+use Kern\Operations\Services\TaskRunRecorder;
 use Kern\Platform\Identity\Models\User;
-use Kern\TaxRomania\Operations\Enums\OperationTask;
-use Kern\TaxRomania\Operations\Enums\TaskRunTrigger;
-use Kern\TaxRomania\Operations\Models\TaskRun;
-use Kern\TaxRomania\Operations\Services\TaskRunRecorder;
 use Laravel\Horizon\Contracts\JobRepository;
 use Mockery;
 use Spatie\Permission\Models\Permission;
@@ -40,13 +40,13 @@ it('keeps a failed companies job on the Jobs screen, but not its error, from any
     // The list is Horizon's, read straight from Redis; one failed task job stands in for it.
     $job = (object) [
         'id' => 'job-1',
-        'name' => 'Kern\\TaxRomania\\Operations\\Jobs\\RunOperationTask',
+        'name' => 'Kern\\Operations\\Jobs\\RunOperationTask',
         'queue' => 'long',
         'connection' => 'redis',
         'status' => 'failed',
-        'payload' => json_encode(['pushedAt' => '1765000000', 'data' => ['command' => 'O:1:"x":1:{s:4:"task";' . serialize(OperationTask::COMPANIES_IMPORT_ONRC) . '}']]),
+        'payload' => json_encode(['pushedAt' => '1765000000', 'data' => ['command' => serialize(new RunOperationTask(declaredTask('companies.import_onrc'), TaskRunTrigger::SCHEDULED, null))]]),
         'failed_at' => '1765000100',
-        'exception' => "RuntimeException: NORDIS HERASTRAU S.R.L. refused\n#0 /var/packages/…",
+        'exception' => "RuntimeException: EXEMPLU IMPEX S.R.L. refused\n#0 /var/packages/…",
     ];
     $jobs = function (User $viewer) use ($job): array {
         $horizon = Mockery::mock(JobRepository::class);
@@ -59,11 +59,11 @@ it('keeps a failed companies job on the Jobs screen, but not its error, from any
     };
 
     expect($jobs(person('ADMIN'))['exception'])->toBeNull()
-        ->and($jobs(person('SUPER_ADMIN'))['exception'])->toBe('RuntimeException: NORDIS HERASTRAU S.R.L. refused');
+        ->and($jobs(person('SUPER_ADMIN'))['exception'])->toBe('RuntimeException: EXEMPLU IMPEX S.R.L. refused');
 });
 
 it('lists the module\'s tasks only on its own screen, and only to a super administrator', function (): void {
-    $import = OperationTask::COMPANIES_IMPORT_REFERENCES->value;
+    $import = 'companies.import_references';
 
     $keys = fn (User $user, string $query = ''): array => (array) $this->actingAs($user)->getJson('/api/v1/operations' . $query)
         ->assertOk()->json('tasks.*.key');
@@ -74,7 +74,7 @@ it('lists the module\'s tasks only on its own screen, and only to a super admini
 });
 
 it('hides a module task\'s runs, run and switch from anyone without the module', function (): void {
-    $task = OperationTask::COMPANIES_IMPORT_REFERENCES->value;
+    $task = 'companies.import_references';
     $admin = person('ADMIN');
     verifySession();
 
@@ -83,12 +83,12 @@ it('hides a module task\'s runs, run and switch from anyone without the module',
 });
 
 it('keeps the module\'s running tasks out of an administrator\'s activity', function (): void {
-    app(TaskRunRecorder::class)->start(OperationTask::COMPANIES_IMPORT_REFERENCES, TaskRunTrigger::MANUAL, null);
+    app(TaskRunRecorder::class)->start(declaredTask('companies.import_references'), TaskRunTrigger::MANUAL, null);
 
     $this->actingAs(person('ADMIN'))->getJson('/api/v1/operations/activity')
-        ->assertOk()->assertDontSee(OperationTask::COMPANIES_IMPORT_REFERENCES->value);
+        ->assertOk()->assertDontSee('companies.import_references');
     $this->actingAs(person('SUPER_ADMIN'))->getJson('/api/v1/operations/activity')
-        ->assertOk()->assertSee(OperationTask::COMPANIES_IMPORT_REFERENCES->value);
+        ->assertOk()->assertSee('companies.import_references');
 });
 
 it('leaves the module\'s permissions out of the matrix an administrator reads', function (): void {
@@ -103,7 +103,7 @@ it('says whether a task is running, for the module switch to wait on', function 
     /** @var PendingCommand $idle */
     $idle->assertSuccessful()->run();
 
-    app(TaskRunRecorder::class)->start(OperationTask::ACCESS_SYNC, TaskRunTrigger::MANUAL, null);
+    app(TaskRunRecorder::class)->start(declaredTask('access.sync'), TaskRunTrigger::MANUAL, null);
 
     $busy = $this->artisan('kern:operations:running');
     /** @var PendingCommand $busy */
@@ -112,11 +112,11 @@ it('says whether a task is running, for the module switch to wait on', function 
 
 it('clears what the purged module left in the installation\'s tables', function (): void {
     $recorder = app(TaskRunRecorder::class);
-    $recorder->start(OperationTask::COMPANIES_IMPORT_REFERENCES, TaskRunTrigger::MANUAL, null);
-    $recorder->start(OperationTask::ACCESS_SYNC, TaskRunTrigger::MANUAL, null);
+    $recorder->start(declaredTask('companies.import_references'), TaskRunTrigger::MANUAL, null);
+    $recorder->start(declaredTask('access.sync'), TaskRunTrigger::MANUAL, null);
 
     app(RemovePurgedModuleTraces::class)->handle(new ModulePurged(['ext_companies'], 0));
 
     expect(Permission::query()->where('name', 'like', 'companies.%')->count())->toBe(0)
-        ->and(TaskRun::query()->pluck('task_key')->all())->toBe([OperationTask::ACCESS_SYNC->value]);
+        ->and(TaskRun::query()->pluck('task_key')->all())->toBe(['access.sync']);
 });

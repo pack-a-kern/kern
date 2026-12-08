@@ -109,10 +109,10 @@ it('answers a program holding a key, statelessly, and never shows the secret aga
     expect($secret)->toMatch('/^[0-9a-f-]{36}\|.{40,}$/');
     expect(DB::table('companies_api_keys')->value('token'))->toBe(hash('sha256', explode('|', $secret, 2)[1]));
 
-    $this->withToken($secret)->getJson('/api/v1/data/companies/43314643')->assertNotFound();   // reached: no such company
+    $this->withToken($secret)->getJson('/api/v1/data/companies/12345674')->assertNotFound();   // reached: no such company
     $this->withToken($secret)->getJson('/api/v1/data/companies/summary')->assertOk()->assertJsonMissingPath('sources');
     $this->withToken($secret)->getJson('/api/v1/data/companies/status')->assertNotFound();      // the operator's, never a key's
-    $this->withToken($secret)->getJson('/api/v1/data/companies/43314643')->assertCookieMissing(text(config('session.cookie')));
+    $this->withToken($secret)->getJson('/api/v1/data/companies/12345674')->assertCookieMissing(text(config('session.cookie')));
 
     $this->actingAs($manager)->getJson("/api/v1/companies/access/accounts/{$account}")
         ->assertOk()->assertJsonPath('keys.0.name', 'production')->assertJsonMissingPath('keys.0.token')
@@ -122,7 +122,7 @@ it('answers a program holding a key, statelessly, and never shows the secret aga
 it('refuses a missing, malformed, unknown or tampered key with the same words', function (string $presented): void {
     keyed($this, manager());
 
-    $this->withToken($presented)->getJson('/api/v1/data/companies/43314643')
+    $this->withToken($presented)->getJson('/api/v1/data/companies/12345674')
         ->assertUnauthorized()->assertJsonPath('message', 'A valid API key is required.')->assertHeader('WWW-Authenticate', 'Bearer');
 })->with([
     'not our form' => 'abc',
