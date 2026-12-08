@@ -45,7 +45,12 @@
 # docker/caddy/build/ commits the whole graph with its hashes; `-mod=readonly` fails the build rather
 # than resolve anything not written there, and `go mod verify` checks each download against go.sum.
 # To move a version: `go get` it in that directory with this builder image, `go mod tidy`, commit both.
-FROM caddy:2.11.7-builder-alpine@sha256:95a5e7e2692b5eb9545aadc5b90a39f6f509bee59c9508a493f83ee902eaef63 AS builder
+#
+# Go's own image rather than caddy:*-builder: the build is a plain `go build` (no xcaddy), and the builder
+# image lagged a Go security release (net/http GO-2026-6859, fixed in 1.27.4). go.mod's `go` line is the
+# floor, so an older toolchain refuses rather than build the binary without the fix. `govulncheck ./...`
+# in docker/caddy/build with this image says which advisories the binary reaches.
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 WORKDIR /src
 COPY docker/caddy/build/ ./
 RUN go mod download \
