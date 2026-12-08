@@ -19,6 +19,8 @@ use Laravel\Horizon\Http\Middleware\Authenticate as HorizonAuthenticate;
  * A route is public only by being written here, with the reason. A public route that stops existing fails
  * too, so the list cannot keep a door open for a route added later at the same address.
  */
+const SIGNIN_GUARDED_BY_LARAVEL = 'GET|POST broadcasting/auth';
+
 const SIGNIN_PUBLIC_ROUTES = [
     // The landing page: a signed-in person is sent to their workspace, anyone else to login or home.
     'GET /',
@@ -31,7 +33,7 @@ const SIGNIN_PUBLIC_ROUTES = [
     // Refused unless an administrator opened registration (RegistrationController, RegistrationPolicy).
     'POST api/v1/auth/register',
     // Laravel answers 403 itself to anyone not signed in, before any channel is authorised.
-    'GET|POST broadcasting/auth',
+    SIGNIN_GUARDED_BY_LARAVEL,
     // A browser sends CSP violation reports without credentials; throttled.
     'POST csp-report',
     // The container health probe: says only that the process answers.
@@ -41,6 +43,18 @@ const SIGNIN_PUBLIC_ROUTES = [
 function signInRouteKey(RoutingRoute $route): string
 {
     return implode('|', array_values(array_diff($route->methods(), ['HEAD']))) . ' ' . $route->uri();
+}
+
+/** @return array<string, RoutingRoute> every route of the application, by method and address */
+function signInRoutesByKey(): array
+{
+    $routes = [];
+
+    foreach (Route::getRoutes()->getRoutes() as $route) {
+        $routes[signInRouteKey($route)] = $route;
+    }
+
+    return $routes;
 }
 
 function signInAsked(RoutingRoute $route): bool
@@ -61,23 +75,17 @@ function signInAsked(RoutingRoute $route): bool
 }
 
 it('asks who is calling on every route that is not named public', function (): void {
-    $open = [];
-
-    foreach (Route::getRoutes()->getRoutes() as $route) {
-        if (! signInAsked($route) && ! in_array(signInRouteKey($route), SIGNIN_PUBLIC_ROUTES, true)) {
-            $open[] = signInRouteKey($route);
-        }
-    }
+    $open = array_keys(array_filter(
+        signInRoutesByKey(),
+        static fn (RoutingRoute $route, string $key): bool => ! signInAsked($route) && ! in_array($key, SIGNIN_PUBLIC_ROUTES, true),
+        ARRAY_FILTER_USE_BOTH,
+    ));
 
     expect($open)->toBe([]);
 });
 
 it('names only public routes that exist, and that do not already ask', function (): void {
-    $routes = [];
-
-    foreach (Route::getRoutes()->getRoutes() as $route) {
-        $routes[signInRouteKey($route)] = $route;
-    }
+    $routes = signInRoutesByKey();
 
     foreach (SIGNIN_PUBLIC_ROUTES as $key) {
         expect($routes)->toHaveKey($key);
@@ -86,14 +94,10 @@ it('names only public routes that exist, and that do not already ask', function 
 });
 
 it('throttles every public route that takes a POST, bar the one Laravel guards itself', function (): void {
-    $routes = [];
-
-    foreach (Route::getRoutes()->getRoutes() as $route) {
-        $routes[signInRouteKey($route)] = $route;
-    }
+    $routes = signInRoutesByKey();
 
     foreach (SIGNIN_PUBLIC_ROUTES as $key) {
-        if (! str_contains(explode(' ', $key)[0], 'POST') || $key === 'GET|POST broadcasting/auth') {
+        if (! str_contains(explode(' ', $key)[0], 'POST') || $key === SIGNIN_GUARDED_BY_LARAVEL) {
             continue;
         }
 
@@ -108,7 +112,7 @@ it('throttles every public route that takes a POST, bar the one Laravel guards i
 
 it('has routes from every workspace to check in the first place', function (): void {
     // A filter that stopped matching would make the assertions above pass by examining nothing.
-    $keys = array_map(signInRouteKey(...), Route::getRoutes()->getRoutes());
+    $keys = array_keys(signInRoutesByKey());
 
     expect(count($keys))->toBeGreaterThan(250)
         ->and(array_filter($keys, static fn (string $key): bool => str_contains($key, 'api/v1/subjects/')))->not->toBeEmpty()

@@ -43,10 +43,6 @@ case "$NAME" in
     *) die 'Usage: scripts/workspace.sh on|off|purge taxos|companies (make workspace-on NAME=taxos, …).' ;;
 esac
 
-env_value() {
-    awk -F'=' -v key="$1" 'index($0, key "=") == 1 { sub(/^[^=]*=/, ""); print; exit }' "$ENV_FILE"
-}
-
 # The installed workspaces, comma-separated, without NAME — and with it, at the end.
 without_name() {
     printf '%s' "$(env_value KERN_WORKSPACES)" | tr ',' '\n' | grep -vx "$NAME" | paste -sd, - || true

@@ -63,6 +63,9 @@ check 'a name that is not a domain is refused' "$(refused "$ROUTER" add 'a.test;
 check 'an IP address is refused' "$(refused "$ROUTER" add 192.0.2.10 kern-edge-a)" refused
 check 'an alias that is not a plain name is refused' "$(refused "$ROUTER" add a.example.test 'edge a')" refused
 check 'a name with a line break in it is refused' "$(refused "$ROUTER" add "$(printf 'a.example.test\n}{ bind :9999')" kern-edge-a)" refused
+check 'removing with no domain is refused' "$(refused "$ROUTER" remove)" refused
+check 'the installer asks the same rule: a domain' "$(refused "$ROUTER" valid-domain Tax.Example.Test)" accepted
+check '… a single label is not one' "$(refused "$ROUTER" valid-domain localhost)" refused
 
 "$ROUTER" add a.example.test kern-edge-a >/dev/null
 "$ROUTER" add B.Example.Test kern-edge-b >/dev/null
@@ -86,6 +89,18 @@ printf 'a.example.test kern-edge-a\nb.example.test 203.0.113.9:443#' > "$WORK/no
 check '… nor one on a last line with no newline' "$(refused "$ROUTER" render "$WORK/no-newline")" refused
 printf 'a.example.test kern-edge-a\nb.example.test kern-edge-a\n' > "$WORK/shared-alias"
 check '… nor two domains on one alias' "$(refused "$ROUTER" render "$WORK/shared-alias")" refused
+
+# The awk Debian and Ubuntu ship by default (mawk) ignores `{m,n}` in a pattern; a check written with one refused
+# every route there. The same files, rendered with it: CI installs it, so this runs there.
+if command -v mawk >/dev/null 2>&1; then
+    mkdir -p "$WORK/mawk"
+    ln -s "$(command -v mawk)" "$WORK/mawk/awk"
+    printf 'a.example.test kern-edge-a\nb.example.test kern-edge-b\n' > "$WORK/good"
+    check 'with mawk, good routes render' "$(PATH="$WORK/mawk:$PATH" refused "$ROUTER" render "$WORK/good")" accepted
+    check '… and a bad one is still refused' "$(PATH="$WORK/mawk:$PATH" refused "$ROUTER" render "$WORK/no-newline")" refused
+else
+    printf '  skip  mawk is not installed here (CI runs these)\n'
+fi
 
 # A router set up by a newer release is not put back by an older one.
 printf '99\n' > "$KERN_ROUTER_DIR/revision"
@@ -114,9 +129,11 @@ EOF
 CADDY="$(sed -n 's/^FROM \(caddy:[^ ]*-alpine@sha256:[0-9a-f]*\)$/\1/p' "$ROOT/docker/caddy/Dockerfile" | head -n 1)"
 [ -n "$CADDY" ] || { printf '  FAIL  no pinned Caddy image in docker/caddy/Dockerfile\n'; exit 1; }
 
-for name in a b; do
+# a and b behind the router; d an installation that publishes its own ports, so believes a PROXY header from nobody.
+for name in a b d; do
+    if [ "$name" = d ]; then from=''; else from=172.31.250.2/32; fi
     docker run -d --name "kern-edge-$name-$$" --network "$NETWORK" --network-alias "kern-edge-$name" \
-        -e NAME="$name" -e KERN_EDGE_PROXY_FROM=172.31.250.2/32 \
+        -e NAME="$name" -e KERN_EDGE_PROXY_FROM="$from" \
         -v "$WORK/Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY" >/dev/null
     EDGES="$EDGES kern-edge-$name-$$"
 done
@@ -143,6 +160,12 @@ check 'a PROXY header sent around the router is refused' \
     "$(refused curl -sf --max-time 5 --haproxy-protocol "http://$EDGE_A:8080/")" refused
 check '… where a connection without one is served' "$(curl -s --max-time 5 "http://$EDGE_A:8080/" | cut -d' ' -f1)" a
 
+# An installation with its own ports (KERN_EDGE_PROXY_FROM empty): a PROXY header is refused from anyone.
+EDGE_D="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NETWORK\").IPAddress}}" "kern-edge-d-$$")"
+check 'without the router, a PROXY header is refused from anyone' \
+    "$(refused curl -sf --max-time 5 --haproxy-protocol "http://$EDGE_D:8080/")" refused
+check '… and a plain connection is served' "$(curl -s --max-time 5 "http://$EDGE_D:8080/" | cut -d' ' -f1)" d
+
 "$ROUTER" remove b.example.test >/dev/null
 # The reload takes effect within a second or two: new workers start on the new configuration.
 i=0
@@ -167,7 +190,8 @@ time.sleep(30)
 ' &
 HOLDER=$!
 sleep 2
-check 'one visitor holding its connections is refused more' "$(refused curl -sk --max-time 3 --resolve b.example.test:18443:127.0.0.1 https://b.example.test:18443/)" refused
+# a.example.test, which is routed and answering: refused here only because of the limit.
+check 'one visitor holding its connections is refused more' "$(answer a.example.test | cut -d' ' -f1)" ''
 kill "$HOLDER" 2>/dev/null || true
 wait "$HOLDER" 2>/dev/null || true
 sleep 1

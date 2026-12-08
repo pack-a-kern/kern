@@ -13,9 +13,11 @@ services:
     # Master-worker in the foreground: `kill -s USR2` reloads the configuration in place, and a connection already
     # open finishes on the old one. No `init`: the master is PID 1 so the signal reaches it.
     command: ["haproxy", "-W", "-db", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    # IPv4 by default (KERN_ROUTER_BIND): through Docker's proxy an IPv6 visitor arrives from the network's gateway,
+    # so every IPv6 visitor would share one per-source limit and be logged as one address. See router.env.example.
     ports:
-      - "${KERN_ROUTER_HTTP_PORT:-80}:8080"
-      - "${KERN_ROUTER_HTTPS_PORT:-443}:8443"
+      - "${KERN_ROUTER_BIND:-0.0.0.0}:${KERN_ROUTER_HTTP_PORT:-80}:8080"
+      - "${KERN_ROUTER_BIND:-0.0.0.0}:${KERN_ROUTER_HTTPS_PORT:-443}:8443"
     volumes:
       # The folder, not the file: scripts/router.sh replaces haproxy.cfg by renaming a checked one over it, and a
       # file mounted on its own would keep showing the old one.

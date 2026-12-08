@@ -94,13 +94,14 @@ reload: compose-file
 ## to that name, so asking by 127.0.0.1 got nothing from a site that was up. By IP address when the site is
 ## reached by one. The port is the one this installation publishes, or the router's when it is behind one.
 smoke:
-	@site="$$(sed -n 's/^KERN_EDGE_SITE=//p' apps/api/.env | tail -n 1)"; \
-	case ":$$(sed -n 's/^COMPOSE_FILE=//p' apps/api/.env | tail -n 1):" in \
+	@ENV_FILE=apps/api/.env; . scripts/env-file.sh; \
+	site="$$(env_value KERN_EDGE_SITE)"; \
+	case ":$$(env_value COMPOSE_FILE):" in \
 		*:compose.services/edge-router.yaml:*) port="$$(scripts/router.sh setting KERN_ROUTER_HTTPS_PORT)" ;; \
-		*) port="$$(sed -n 's/^EDGE_HTTPS_PORT=//p' apps/api/.env | tail -n 1)" ;; \
+		*) port="$$(env_value EDGE_HTTPS_PORT)" ;; \
 	esac; \
 	port="$${port:-443}"; \
-	if printf '%s' "$$site" | grep -Eqx '([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}'; then \
+	if scripts/router.sh valid-domain "$$site"; then \
 		set -- --resolve "$$site:$$port:127.0.0.1"; base="https://$$site:$$port"; \
 	else \
 		set --; base="https://127.0.0.1:$$port"; \

@@ -107,11 +107,11 @@ set_env KERN_VERSION "$VERSION"
 if ! grep -q '^KERN_WORKSPACES=' "$ENV_FILE"; then
     if grep -q '^COMPANIES_ENABLED=true$' "$ENV_FILE"; then set_env KERN_WORKSPACES taxos,companies; else set_env KERN_WORKSPACES taxos; fi
 fi
-sed -i '/^COMPANIES_ENABLED=/d' "$ENV_FILE"
+unset_env COMPANIES_ENABLED
 
 # Behind the router (ADR 0035): its pinned image and configuration follow this release too, before the edge is
 # recreated on the network it provides. Every other installation behind it keeps being served while it reloads.
-case ":$(awk -F'=' 'index($0, "COMPOSE_FILE=") == 1 { sub(/^[^=]*=/, ""); print; exit }' "$ENV_FILE"):" in
+case ":$(env_value COMPOSE_FILE):" in
     *:compose.services/edge-router.yaml:*)
         printf '── Bringing the router to release %s\n' "$VERSION"
         scripts/router.sh up

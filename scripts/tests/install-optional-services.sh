@@ -122,6 +122,7 @@ check 'a domain, the default answer: behind the router' "$(share taxos.example.t
 check 'a domain, answered no: its own ports' "$(share taxos.example.test '2
 ')" no
 check 'an IP address: not asked, its own ports' "$(share '' '')" no
+check 'a name the router cannot route: not asked, its own ports' "$(share localhost '')" no
 
 [ "$FAILED" = 0 ] || { printf '\nThe installer answered wrongly.\n'; exit 1; }
 printf '\nAll answers written as expected.\n'

@@ -188,8 +188,9 @@ browser ──443──► router ──(by the name asked for)──► edge of
 - **It is never downgraded.** The newest release among the installations decides its image and configuration; an
   older one is refused until it is updated.
 
-The installer asks *"Will other installations share this server?"* for an installation reached by a domain (yes
-by default). Afterwards:
+The installer asks *"Will other installations share this server (its ports 80 and 443)?"* for an installation
+reached by a domain (yes by default). It needs Docker Compose 2.24 or later, which the installer and `make router-join`
+check. The router listens on IPv4 only unless `KERN_ROUTER_BIND` in its `.env` says otherwise (see its comment). Afterwards:
 
 ```bash
 make router-join      # put this installation behind the router (creating it if needed); seconds offline

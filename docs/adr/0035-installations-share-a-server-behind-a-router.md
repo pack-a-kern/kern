@@ -39,7 +39,7 @@ downtime. No keeps today's direct `80:8080` / `443:8443`, for a server where som
 The router lives in its own folder, `KERN_ROUTER_DIR` (default `/srv/kern-router`), as its own Compose project
 holding one file of routes — `domain installation` per line — and the HAProxy configuration generated from it.
 
-The installer finds it there and adds its line; `make router-remove` takes it out. HAProxy is never given the
+The installer finds it there and adds its line; `make router-leave` (or `scripts/router.sh remove DOMAIN`, for an installation already gone) takes it out. HAProxy is never given the
 Docker socket to discover installations itself: that socket is root on the server, and a router that faces the
 internet must not hold it. The installer already runs as the administrator, so it does the adding.
 
@@ -71,7 +71,7 @@ as it does without it.
 ### 6. Same rules as every other image
 
 The HAProxy image is pinned by digest (`scripts/pins.sh`, `DEPENDENCY-POLICY`) and verified like the others. It
-runs as its unprivileged user, read-only, with no capabilities beyond binding 80 and 443. It restarts on its own;
+runs as its unprivileged user, read-only, with every capability dropped: it listens on 8080 and 8443 inside, and Docker publishes them as 80 and 443. It restarts on its own;
 if it is down, every installation on the server is unreachable, and `make router-status` says so first.
 
 ## Build order
@@ -83,7 +83,7 @@ if it is down, every installation on the server is unreachable, and `make router
    `proxy_protocol` allowed from the router only). `COMPOSE_FILE` lists one of them — the switch `make
    workspace-on|off` already uses — so a direct installation is unchanged. The router's address and network
    name come from `.env` (`KERN_ROUTER_ADDRESS`, `KERN_ROUTER_NETWORK`), with defaults.
-3. `install.sh`: the question, creating the router when there is none, the route; `make router-add|remove|status`;
+3. `install.sh`: the question, creating the router when there is none, the route; `make router-status|leave|update`;
    `make router-join` to move an existing installation behind it (seconds of downtime, said beforehand).
 4. Tests: the generator (bad names, duplicates, a configuration that fails its check), and in CI two
    installations behind one router — each answers on its name with its own certificate, an unknown name is
@@ -140,3 +140,9 @@ Built as decided, with one change to step 2 and the details below.
   unterminated or doubled routes line, a setting that is not one value, and a downgrade all refused; one visitor
   holding its connections refused more, and served again once it lets go.
 
+**After the code-quality review (2026-12-08).** The routes file is validated by the same shell checks `add` uses,
+not by awk patterns with `{m,n}` — mawk, Debian's and Ubuntu's default awk, ignores those and refused every route;
+CI renders with mawk. The lock is taken before anything in the router's folder changes, and a signal ends the run
+rather than continuing without it. `scripts/router.sh check-compose` is the one Compose 2.24 check, asked by the
+installer and by `join`/`up`; `valid-domain` is the installer's question about a name. The router listens on IPv4
+by default (`KERN_ROUTER_BIND`): through Docker's proxy every IPv6 visitor would arrive from one address.

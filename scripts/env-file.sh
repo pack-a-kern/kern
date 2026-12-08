@@ -1,6 +1,33 @@
 # shellcheck shell=sh
-# Shared by the server scripts that write apps/api/.env (install.sh, update.sh, workspace.sh). Sourced, not run:
-# the caller sets ENV_FILE first.
+# Shared by the server scripts that read and write apps/api/.env (install.sh, update.sh, workspace.sh, router.sh)
+# and by the Makefile. Sourced, not run: the caller sets ENV_FILE first.
+
+# The value of KEY in FILE (default ENV_FILE), or nothing: the first line that sets it, as compose and Laravel
+# read it, with one pair of surrounding quotes taken off. The key is matched as text, never as a pattern.
+env_value() {
+    [ -f "${2:-$ENV_FILE}" ] || return 0
+    awk -v key="$1" '
+        index($0, key "=") == 1 {
+            value = substr($0, length(key) + 2)
+            if (length(value) >= 2 && (value ~ /^".*"$/ || value ~ /^\047.*\047$/)) value = substr(value, 2, length(value) - 2)
+            print value
+            exit
+        }
+    ' "${2:-$ENV_FILE}"
+}
+
+# Remove every line that sets KEY, the same way set_env writes: copied into the file, so it keeps its inode,
+# owner and mode, and a container that has it mounted sees the change.
+unset_env() {
+    _kern_env_tmp="$(umask 077 && mktemp "$ENV_FILE.XXXXXX")" || return 1
+    if ! (umask 077 && awk -v key="$1" 'index($0, key "=") != 1' "$ENV_FILE" > "$_kern_env_tmp"); then
+        rm -f "$_kern_env_tmp"
+        return 1
+    fi
+
+    cat "$_kern_env_tmp" > "$ENV_FILE"
+    rm -f "$_kern_env_tmp"
+}
 
 # Set one variable in the environment file, keeping the sentence above it that explains what it is.
 #

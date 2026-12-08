@@ -289,14 +289,9 @@ preflight() {
         require_command npm 'the frontend assets are built before the images, and nothing else builds them.'
     fi
 
-    docker compose version >/dev/null 2>&1 \
-        || die 'docker compose is not available. This needs Compose v2 — `docker compose version` must answer.'
-
-    # 2.24 or later: the router's edge overlay takes the edge's ports away with `!reset` (ADR 0035), which an older
-    # Compose reads as a list and publishes 80 and 443 anyway.
-    compose_version="$(docker compose version --short 2>/dev/null | sed 's/^v//')"
-    [ "$(printf '%s\n2.24.0\n' "$compose_version" | sort -V | tail -n 1)" = "$compose_version" ] \
-        || die "docker compose $compose_version is too old; this needs 2.24 or later."
+    # Compose v2, and new enough for an edge behind the router (ADR 0035) — the one check, kept in router.sh, so
+    # `make router-join` on an installation made without it asks the same.
+    scripts/router.sh check-compose
 
     docker info >/dev/null 2>&1 \
         || die 'The docker daemon is not answering. Start it, or add this user to the docker group.'
@@ -766,8 +761,12 @@ DISK_NEEDED_GB="$DISK_ALWAYS_GB"
 # router passes every connection to the one whose name was asked for. Yes by default, so a second installation
 # later changes nothing about this one. Only for a domain: the router routes by name, and an IP address has none.
 ask_sharing() {
-    if [ -z "$EDGE_SITE" ]; then
-        SHARE_SERVER=no
+    SHARE_SERVER=no
+    [ -n "$EDGE_SITE" ] || return 0
+
+    # The router's own rule, so a name it would refuse is said here, not after the images are built.
+    if ! scripts/router.sh valid-domain "$EDGE_SITE"; then
+        printf '\n%s is not a domain the router can route, so this installation keeps its own ports 80 and 443.\n' "$EDGE_SITE"
         return 0
     fi
 
@@ -802,7 +801,7 @@ print_summary() {
     printf '  address        https://%s\n' "$SITE_HOST"
     printf '  TLS            %s\n' "$TLS_NOTE"
     if [ "$SHARE_SERVER" = yes ]; then
-        printf '  ports 80, 443  through the router the installations on this server share (%s)\n' "${KERN_ROUTER_DIR:-/srv/kern-router}"
+        printf '  ports 80, 443  through the router the installations on this server share (%s)\n' "$(scripts/router.sh dir)"
     else
         printf '  ports 80, 443  published by this installation\n'
     fi
@@ -1057,11 +1056,6 @@ start_stack() {
     fi
 }
 
-# The value of one line in the environment file, or nothing.
-env_value() {
-    sed -n "s/^$1=//p" "$ENV_FILE" | head -n 1
-}
-
 wait_for_database() {
     # A connection from the stack, not the container's healthcheck: an external database has no
     # container here, and what has to be true is that the stack can reach it. As the owner, through
@@ -1080,6 +1074,7 @@ wait_for_database() {
         sleep 2
     done
 
+    # shellcheck disable=SC2016 # backticks name a command for the reader, not one to run
     die 'The database never answered. `docker compose logs postgres` and `docker compose logs app` say why.'
 }
 
@@ -1230,6 +1225,7 @@ finish() {
     # this key may not see is reported, not created over, because on a shared provider the name may
     # be someone else's.
     if ! in_app php artisan storage:buckets --create; then
+        # shellcheck disable=SC2016 # backticks name a command for the reader, not one to run
         die 'The object storage would not give this installation its buckets. Create them with your provider, or give the access key permission to create a bucket, and run `make install ARGS=--repair`.'
     fi
 
@@ -1240,6 +1236,7 @@ finish() {
     # non-zero and fails the install; a `not installed` row passes, because it names a service this
     # installation was deliberately told not to run.
     if ! in_app php artisan kern:health; then
+        # shellcheck disable=SC2016 # backticks name a command for the reader, not one to run
         die 'The installation is up, but something it needs did not answer. Fix that and run `make install ARGS=--repair`, or `docker compose exec app php artisan kern:health` to ask again.'
     fi
 

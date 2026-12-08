@@ -265,7 +265,8 @@ make router-leave     # back to its own ports 80 and 443; refused while another 
 make router-update    # the router on this release's pinned image; make update does it too
 ```
 
-An installation reached by IP address cannot be routed (an address carries no name) and keeps its own ports.
+An installation reached by IP address cannot be routed (an address carries no name) and keeps its own ports. The router
+needs Docker Compose 2.24 or later (the installer and `make router-join` check).
 Two installations on **different** servers need none of this. `docs/DEPLOYMENT.md` §2 has the details.
 
 ---

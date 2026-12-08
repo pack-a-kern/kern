@@ -103,7 +103,8 @@ like a version bump (§2 of DEPENDENCY-POLICY.md). All rows checked 2026-10-20.
 
 | Service | Image | Notes |
 |---------|-------|-------|
-| edge | `caddy:2.11.7-alpine@sha256:e70b164d…`, built in `caddy:2.11.7-builder-alpine@sha256:95a5e7e2…` (Go 1.27.3) | 2.11.7 latest (released 2026-10-06) |
+| edge | `caddy:2.11.7-alpine@sha256:e70b164d…`, built in `golang:1.27.4-alpine@sha256:70bd7dde…` (moved 2026-12-07 from `caddy:2.11.7-builder-alpine`, which still carried Go 1.27.3; the module graph is `docker/caddy/build/go.mod`) | 2.11.7 latest (released 2026-10-06) |
+| router (one per server, ADR 0035) | `haproxy:3.4.9-alpine@sha256:20cfe19c…` | 3.4 is HAProxy's current LTS branch; pinned when the router was built (2026-12). Its own Compose project, outside any installation's |
 | app / queue / scheduler / reverb | `php:8.5.12-fpm-trixie@sha256:c34bcf43…`, `composer:2.10.3@sha256:2cf27542…` | 8.5.12 latest 8.5; 8.6 is RC only |
 | postgres | `pgvector/pgvector:0.8.7-pg18-trixie@sha256:5895949d…` (Postgres 18.6, pgvector 0.8.7, rebuilt upstream; moved 2026-11-03) | Moved 2026-10-21 from 0.8.6: an IVFFlat build overflow (this schema indexes with HNSW) and `avg` over no rows. The extension's objects follow on the next `make migrate`, which runs `kern:db:update-extensions` |
 | redis | `redis:8.10.2-trixie@sha256:97ec8815…` | from 8.10.1: 8.10.2 (2026-10-07) is a security release. Same tag rebuilt upstream, moved 2026-11-03 |
@@ -121,6 +122,10 @@ The full digests are the ones in the files; the short forms here are for reading
 > 17.11-0+deb13u1 → **17.12-0+deb13u1** (trixie-security), for the 34 HIGH CVEs the image scan
 > reported against 17.11 (among them CVE-2026-116304, CVE-2026-120149, CVE-2026-6467). Confirmed
 > installed in the rebuilt app image with `dpkg-query -W libpq5`.
+>
+> **Security bump 2026-12-07:** Debian's OpenSSL (`libssl3t64`, `openssl`, `openssl-provider-legacy`)
+> pinned to **3.5.10-1~deb13u1** (trixie-security) in `docker/php/Dockerfile` and `docker/python/Dockerfile`,
+> for CVE-2026-107494 and CVE-2026-124709 (HIGH), which the CI image scan reported against 3.5.9.
 
 ## Postgres extensions required
 
