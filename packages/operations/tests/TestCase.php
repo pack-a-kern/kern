@@ -44,6 +44,9 @@ abstract class TestCase extends Testbench
         $app['config']->set('cache.default', 'array');
         $app['config']->set('session.driver', 'array');
         $app['config']->set('queue.default', 'sync');
+        // A key of its own, made for this run: inside the app container APP_KEY is set, on a bare CI runner
+        // nothing is, and the routes' web middleware (cookies, session) refuses to run without one.
+        $app['config']->set('app.key', 'base64:' . base64_encode(random_bytes(32)));
         $app['config']->set('database.default', 'pgsql');
         $app['config']->set('database.connections.pgsql', [
             'driver' => 'pgsql',
