@@ -89,10 +89,25 @@ reload: compose-file
 	docker compose up -d --force-recreate $(SERVICE)
 
 ## Is the site actually up? Answers the question a green test suite does not.
+##
+## Asked by the site's own name (KERN_EDGE_SITE), sent to this machine: an edge with a domain answers only
+## to that name, so asking by 127.0.0.1 got nothing from a site that was up. By IP address when the site is
+## reached by one. The port is the one this installation publishes, or the router's when it is behind one.
 smoke:
-	@curl -sk -o /dev/null -w 'login page: %{http_code}\n' https://127.0.0.1/login
-	@curl -sk -o /dev/null -w 'settings api (expect 401 when signed out): %{http_code}\n' \
-		-H 'Accept: application/json' https://127.0.0.1/api/v1/settings
+	@site="$$(sed -n 's/^KERN_EDGE_SITE=//p' apps/api/.env | tail -n 1)"; \
+	case ":$$(sed -n 's/^COMPOSE_FILE=//p' apps/api/.env | tail -n 1):" in \
+		*:compose.services/edge-router.yaml:*) port="$$(scripts/router.sh setting KERN_ROUTER_HTTPS_PORT)" ;; \
+		*) port="$$(sed -n 's/^EDGE_HTTPS_PORT=//p' apps/api/.env | tail -n 1)" ;; \
+	esac; \
+	port="$${port:-443}"; \
+	if printf '%s' "$$site" | grep -Eqx '([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}'; then \
+		set -- --resolve "$$site:$$port:127.0.0.1"; base="https://$$site:$$port"; \
+	else \
+		set --; base="https://127.0.0.1:$$port"; \
+	fi; \
+	curl -sk "$$@" -o /dev/null -w 'login page: %{http_code}\n' "$$base/login"; \
+	curl -sk "$$@" -o /dev/null -w 'settings api (expect 401 when signed out): %{http_code}\n' \
+		-H 'Accept: application/json' "$$base/api/v1/settings"
 
 ## Apply the migrations, then set the application's database role up to match.
 ##
