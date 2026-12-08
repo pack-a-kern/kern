@@ -175,7 +175,9 @@ WORKDIR /var/www/html
 # vendor/ and the application source are both present in this stage.
 # Confirmed necessary by a real boot test: `php artisan --version` fails
 # with vendor/autoload.php missing without this step.
-RUN composer dump-autoload --optimize --no-dev --classmap-authoritative \
+# KERN_WORKSPACES for this step only: package:discover boots the application, which refuses to without one. The
+# package manifest it writes is the same for every choice; the installation's own .env decides at run time.
+RUN KERN_WORKSPACES=taxos,companies composer dump-autoload --optimize --no-dev --classmap-authoritative \
     && chown -R appuser:appuser /var/www/html/vendor /var/www/html/bootstrap \
     && rm -f /usr/bin/composer
 
@@ -197,5 +199,5 @@ RUN composer install --no-interaction --no-scripts --no-autoloader --prefer-dist
 COPY apps/api /var/www/html
 # An empty .env, as CI's test job makes one: with none at all Laravel's loader warns once per test,
 # and Pest reports every test as a warning instead of a pass. Every value comes from phpunit.xml.
-RUN touch .env && composer dump-autoload --optimize
+RUN touch .env && KERN_WORKSPACES=taxos,companies composer dump-autoload --optimize
 

@@ -161,6 +161,10 @@ jobs:
     # Not on a tag: release-gate stands for it there (the same commit passed on main).
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
+    env:
+      # The application refuses to boot without its workspaces (config/workspaces.php), and composer's
+      # package:discover boots it. Both, so every package is discovered and analysed.
+      KERN_WORKSPACES: taxos,companies
     defaults:
       run:
         working-directory: apps/api
@@ -263,6 +267,8 @@ jobs:
       # never committed (BLUEPRINT.md §4.10).
       APP_KEY: "base64:8nv5QLUkFwcF+ILRrO9PfkhDAoI83n8i89yBdebg2lo="
       APP_ENV: testing
+      # For composer's package:discover, which boots the application; the suite itself sets it in phpunit.xml.
+      KERN_WORKSPACES: taxos,companies
       DB_CONNECTION: pgsql
       DB_HOST: 127.0.0.1
       DB_PORT: 5432
