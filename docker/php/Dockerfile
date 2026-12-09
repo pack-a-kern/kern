@@ -136,6 +136,9 @@ COPY --from=ext-builder /usr/local/etc/php/conf.d /usr/local/etc/php/conf.d
 #
 # OpenSSL comes at 3.5.7-1~deb13u3, flagged for CVE-2026-107494 and CVE-2026-124709 (QUIC denial of service,
 # HIGH), fixed in Debian's 3.5.10-1~deb13u1. Same rule: drop the three once a base ships it.
+#
+# glibc comes at 2.41-12+deb13u4, flagged for CVE-2026-136270 (HIGH), fixed in Debian's +deb13u6
+# (2026-12-09). Drop libc6 and libc-bin once a base ships it.
 RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -155,6 +158,8 @@ RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
         libssl3t64=3.5.10-1~deb13u1 \
         openssl=3.5.10-1~deb13u1 \
         openssl-provider-legacy=3.5.10-1~deb13u1 \
+        libc6=2.41-12+deb13u6 \
+        libc-bin=2.41-12+deb13u6 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-kern.ini

@@ -22,6 +22,18 @@ enum CompanyStatus: string
     case Unknown = 'unknown';
 
     /**
+     * The order a list puts companies in: the living first, then by how far from it — active, suspended, insolvent,
+     * dissolving, radiated — and last those whose standing is unknown or not yet worked out. As SQL over the
+     * `status` column, for an `order by`: the indexes that read companies in this order
+     * (2026_12_10_100000_index_ext_companies_by_standing) are built on this very text, and a test keeps the two
+     * equal — a query whose expression differed from the index's would sort every match again.
+     */
+    public const ORDER_SQL = "case status when 'active' then 0 when 'suspended' then 1 when 'insolvent' then 2 when 'dissolving' then 3 when 'radiated' then 4 else 5 end";
+
+    /** The places {@see ORDER_SQL} gives, in order: 0 for the active, 5 for the unknown. */
+    public const ORDER_PLACES = [0, 1, 2, 3, 4, 5];
+
+    /**
      * Reduce a register's own word for a company's standing to the short set — ONRC's state names
      * (`radiată`, `funcțiune`, `întrerupere temporară de activitate`) and ANAF's registration state
      * (`RADIERE din data 03.03.2025`, `INREGISTRAT din data …`) alike, so both sources agree. Matched on the

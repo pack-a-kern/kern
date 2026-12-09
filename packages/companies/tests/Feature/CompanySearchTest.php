@@ -3,11 +3,12 @@
 declare(strict_types=1);
 
 use Kern\Companies\Models\Company;
+use Kern\Companies\Queries\CompanyFilter;
 use Kern\Companies\Queries\CompanySearch;
 
-function seedCompany(string $cui, string $name, string $status = 'active'): Company
+function seedCompany(string $cui, string $name): Company
 {
-    return Company::create(['cui' => $cui, 'name' => $name, 'status' => $status, 'source' => 'anaf']);
+    return Company::create(['cui' => $cui, 'name' => $name, 'source' => 'anaf']);
 }
 
 it('finds a company by CUI, with or without the RO prefix', function (): void {
@@ -70,4 +71,46 @@ it('pages a code\'s companies by registration number, principal and authorised o
         ->and($search->byCaen('6201', includeAuthorized: false)->pluck('reg_com')->all())->toBe(['J40/3/2020', 'J40/5/2020'])
         // A name narrows it, and the result is then by name.
         ->and($search->byCaen('6201', term: 'a srl')->pluck('name')->all())->toBe(['ALFA SRL', 'BETA SRL']);
+});
+
+it('puts the living companies first, then by how far from it, the unknown last', function (): void {
+    foreach (['1' => 'radiated', '2' => null, '3' => 'active', '4' => 'dissolving', '5' => 'suspended', '6' => 'insolvent', '7' => 'unknown', '8' => 'active'] as $cui => $status) {
+        Company::create(['cui' => (string) $cui, 'name' => "ACME {$cui} SRL", 'source' => 'onrc']);
+        // Not mass-assignable: the standings job writes it, as this does.
+        Company::query()->whereKey((string) $cui)->update(['status' => $status]);
+    }
+    $expected = ['3', '8', '5', '6', '4', '1', '2', '7'];
+
+    expect(app(CompanySearch::class)->byName('ACME')->pluck('cui')->all())->toBe($expected)
+        // A list filtered by nothing: the same order, then by CUI.
+        ->and(array_map(static fn (Company $c): string => $c->cui, app(CompanySearch::class)->page(new CompanyFilter(), 1, 10)->companies))->toBe($expected);
+});
+
+it('orders an activity\'s companies by standing, then by registration number', function (): void {
+    seedCoded('1', 'ALPHA SRL', 'J01/3/2020', '6201');
+    Company::query()->whereKey('1')->update(['status' => 'radiated']);
+    seedCoded('2', 'BETA SRL', 'J01/2/2020', '6201');
+    Company::query()->whereKey('2')->update(['status' => 'active']);
+    seedCoded('3', 'GAMMA SRL', 'J01/1/2020', '6201');
+    Company::query()->whereKey('3')->update(['status' => 'suspended']);
+    seedCoded('4', 'DELTA SRL', 'J01/0/2020', '6201');
+    Company::query()->whereKey('4')->update(['status' => 'active']);
+
+    expect(app(CompanySearch::class)->byCaen('6201')->pluck('cui')->all())->toBe(['4', '2', '3', '1'])
+        ->and(array_map(static fn (Company $c): string => $c->cui, app(CompanySearch::class)->page(new CompanyFilter(caen: '6201'), 1, 10)->companies))->toBe(['4', '2', '3', '1']);
+
+    // Paged across the standings: a page that starts among the active and ends among the others, and the last one.
+    $page = static fn (int $n, int $size) => app(CompanySearch::class)->page(new CompanyFilter(caen: '6201'), $n, $size);
+    expect(array_map(static fn (Company $c): string => $c->cui, $page(1, 3)->companies))->toBe(['4', '2', '3'])
+        ->and($page(1, 3)->hasMore)->toBeTrue()
+        ->and(array_map(static fn (Company $c): string => $c->cui, $page(2, 3)->companies))->toBe(['1'])
+        ->and($page(2, 3)->hasMore)->toBeFalse()
+        ->and(array_map(static fn (Company $c): string => $c->cui, $page(2, 1)->companies))->toBe(['2'])
+        ->and($page(5, 1)->companies)->toBe([]);
+});
+
+it('orders by the very expression the standing indexes are built on', function (): void {
+    $migration = require __DIR__ . '/../../database/migrations/2026_12_10_100000_index_ext_companies_by_standing.php';
+
+    expect($migration::ORDER)->toBe(Kern\Companies\Enums\CompanyStatus::ORDER_SQL);
 });

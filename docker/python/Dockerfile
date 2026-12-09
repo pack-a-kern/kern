@@ -65,11 +65,13 @@ RUN find /usr/local/lib/python3.14/site-packages -maxdepth 1 -iname 'pip*' -exec
 #  - libzstd1 1.5.7+dfsg-1 has CVE-2026-124851 (Zstandard information disclosure via an
 #    uninitialised buffer, HIGH), fixed in Debian's +deb13u1 (2026-11-25);
 #  - OpenSSL 3.5.7-1~deb13u3 has CVE-2026-107494 and CVE-2026-124709 (QUIC denial of service, HIGH),
-#    fixed in Debian's 3.5.10-1~deb13u1.
+#    fixed in Debian's 3.5.10-1~deb13u1;
+#  - glibc 2.41-12+deb13u4 has CVE-2026-136270 (HIGH), fixed in Debian's +deb13u6 (2026-12-09).
 # Exact versions, as everywhere here; drop each once `make pins` reports a build that ships it.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 libzstd1=1.5.7+dfsg-1+deb13u1 \
         libssl3t64=3.5.10-1~deb13u1 openssl=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
+        libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deps /opt/venv /opt/venv

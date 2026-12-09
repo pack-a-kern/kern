@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Kern\Companies\Queries;
 
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Enums\CaenRevision;
+use Kern\Companies\Enums\CompanyStatus;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyCaen;
 use Kern\Companies\Models\PlaceName;
@@ -19,6 +21,10 @@ use Kern\Companies\Support\FiscalCode;
  * case. On Postgres the name search reads the trigram index and ranks by similarity; on SQLite it is a
  * plain case-folded LIKE, enough for the test lane. The term's LIKE wildcards are escaped, so a name with
  * a percent or underscore searches for that character, not for "anything".
+ *
+ * Every list puts the living companies first ({@see CompanyStatus::ORDER_SQL}), then orders as each method says.
+ * The lists by activity and by place read that order off indexes made for it; a name search sorts its matches,
+ * which the trigram index has already narrowed.
  */
 final readonly class CompanySearch
 {
@@ -41,13 +47,12 @@ final readonly class CompanySearch
      * authorised set carries the edition as ONRC's `VER_CAEN_AUTORIZAT` code, so a revision narrows it there
      * too (Rev.2 = edition "2", Rev.3 = edition "3").
      *
-     * ## Ordered by registration number, unless a name narrows it
+     * ## Living first, then by registration number, unless a name narrows it
      *
      * A common code has tens of thousands of companies (6201: 76 000). Sorted by name, every one of them would
-     * be fetched to keep the first page — seconds. By registration number, both sides come off their indexes
-     * alone (`ext_companies_by_caen`, `ext_company_caen_by_code`), already in that order, and companies are
-     * fetched only until the page is full — a number with no company row is passed over, not a gap in the
-     * page: tens of milliseconds. With a name, the name's trigram
+     * be fetched to keep the first page — seconds. By standing and registration number, the register is read off
+     * `ext_companies_by_standing_reg_com`, already in that order, each company checked against the code's set, and
+     * only until the page is full: tens of milliseconds. With a name, the name's trigram
      * index narrows it first and the result is by name; the activity is then checked per company, off the
      * unique key that leads with `reg_com`.
      *
@@ -85,14 +90,19 @@ final readonly class CompanySearch
                         $match->orWhereIn('reg_com', $authorized);
                     }
                 })
-                ->orderBy('name')->orderBy('cui')->limit($limit)->get();
+                ->orderByRaw(CompanyStatus::ORDER_SQL)->orderBy('name')->orderBy('cui')->limit($limit)->get();
         }
 
         $companies = (new Company())->getTable();
+        $matched = $includeAuthorized ? $principal->union($authorized) : $principal;
 
-        return Company::query()->select("{$companies}.*")
-            ->joinSub($includeAuthorized ? $principal->union($authorized) : $principal, 'matched', 'matched.reg_com', '=', "{$companies}.reg_com")
-            ->orderBy("{$companies}.reg_com")->orderBy("{$companies}.cui")->limit($limit)->get();
+        return new Collection(self::standingByStanding(
+            static fn (): Builder => Company::query()->select("{$companies}.*")
+                ->joinSub($matched, 'matched', 'matched.reg_com', '=', "{$companies}.reg_com")
+                ->orderBy("{$companies}.reg_com")->orderBy("{$companies}.cui"),
+            0,
+            $limit,
+        ));
     }
 
     /**
@@ -108,7 +118,7 @@ final readonly class CompanySearch
 
         $limit = max(1, min($limit ?? $this->config->maxResults, $this->config->maxResults));
         $like = '%' . addcslashes($term, '%_\\') . '%';
-        $query = Company::query();
+        $query = Company::query()->orderByRaw(CompanyStatus::ORDER_SQL);
 
         if (DB::connection()->getDriverName() === 'pgsql') {
             $query->whereRaw("kern_unaccent(lower(name)) like kern_unaccent(lower(?)) escape '\\'", [$like])
@@ -126,9 +136,9 @@ final readonly class CompanySearch
 
     /**
      * A page of the companies a filter names, and whether there is a next one — never how many in all, which would
-     * read every match where a page reads its own and one more. The order is the
-     * one each start reads fastest: by likeness to a name; by registration number for an activity alone (off its
-     * indexes, as {@see byCaen()}); by CUI for a place alone.
+     * read every match where a page reads its own and one more. The living first, then in the order each start
+     * reads fastest: by likeness to a name; by registration number for an activity alone (as {@see byCaen()}); by
+     * CUI for a place alone, or for none — the last two off the indexes that hold the standing's order.
      */
     public function page(CompanyFilter $filter, int $page, int $perPage): CompanyPage
     {
@@ -138,6 +148,8 @@ final readonly class CompanySearch
         // Its own columns only: a join below brings others.
         $query = Company::query()->select("{$companies}.*");
         $ordered = static fn (Builder $query): Builder => $query->orderBy("{$companies}.cui");
+        $living = static fn (Builder $query): Builder => $query->orderByRaw(CompanyStatus::ORDER_SQL);
+        $byStanding = false;
 
         if ($cui !== null) {
             $query->where("{$companies}.cui", $cui);
@@ -162,6 +174,7 @@ final readonly class CompanySearch
             if ($term === '') {
                 $query->joinSub($principal->union($authorized), 'matched', 'matched.reg_com', '=', "{$companies}.reg_com");
                 $ordered = static fn (Builder $query): Builder => $query->orderBy("{$companies}.reg_com")->orderBy("{$companies}.cui");
+                $byStanding = true;
             } else {
                 $query->where(static fn (Builder $match) => $match->whereIn("{$companies}.reg_com", $principal)->orWhereIn("{$companies}.reg_com", $authorized));
             }
@@ -174,8 +187,50 @@ final readonly class CompanySearch
         }
 
         /** @var list<Company> $found */
-        $found = array_values($ordered($query)->offset(($page - 1) * $perPage)->limit($perPage + 1)->get()->all());
+        $found = $byStanding
+            ? self::standingByStanding(static fn (): Builder => $ordered(clone $query), ($page - 1) * $perPage, $perPage + 1)
+            : array_values($ordered($living($query))->offset(($page - 1) * $perPage)->limit($perPage + 1)->get()->all());
 
         return new CompanyPage(companies: array_slice($found, 0, $perPage), hasMore: count($found) > $perPage);
+    }
+
+    /**
+     * A list read one standing at a time, the living first: `$list` is the list's own query, in its own order, and
+     * each standing narrows it — off the index that leads with the standing, merged with the list's set in one
+     * pass. Read as one query ordered by the standing, Postgres hashes the set and sorts every match instead: an
+     * activity's list went from a tenth of a second to two. A page is usually filled by the first standing; each
+     * reads at most the rows before the page and the page itself (a list stops at page 50, so about a thousand).
+     *
+     * @param  Closure(): Builder<Company>  $list
+     * @return list<Company>
+     */
+    private static function standingByStanding(Closure $list, int $skip, int $take): array
+    {
+        $found = [];
+
+        foreach (CompanyStatus::ORDER_PLACES as $place) {
+            /** @var literal-string $atPlace the standing's own order, no input */
+            $atPlace = '(' . CompanyStatus::ORDER_SQL . ') = ?';
+            $rows = array_values($list()->whereRaw($atPlace, [$place])->limit($skip + $take)->get()->all());
+
+            if (count($rows) <= $skip) {
+                $skip -= count($rows);
+
+                continue;
+            }
+
+            foreach (array_slice($rows, $skip, $take) as $company) {
+                $found[] = $company;
+            }
+
+            $take -= count($rows) - $skip;
+            $skip = 0;
+
+            if ($take <= 0) {
+                break;
+            }
+        }
+
+        return $found;
     }
 }
