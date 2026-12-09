@@ -3211,7 +3211,7 @@ export const en = {
                     'companies.refresh_tax_statuses':
                         'Checks with ANAF the VAT and activity standing of companies never checked or last checked over the configured days ago, a slice at a time; dissolved companies are skipped.',
                     'companies.fetch_procurement_details':
-                        'Reads from e-licitatie what the procurement reports lack — direct acquisitions\' articles, notices\' lots, the states — for a slice of the records due: those waiting to be read again, then the newest never read. A number e-licitatie does not know is asked again a few times, days apart, then left.',
+                        "Reads from e-licitatie what the procurement reports lack — direct acquisitions' articles, notices' lots, the states — for a slice of the records due: those waiting to be read again, then the newest never read. A number e-licitatie does not know is asked again a few times, days apart, then left.",
                 },
                 details: 'History',
                 detailsTitle: 'Run history',
