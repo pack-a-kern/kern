@@ -18,13 +18,12 @@ use Kern\Companies\Support\FiscalCode;
 
 /**
  * Finding a company fast (ADR 0032): by CUI in one hop off the unique key, or by name despite accents and
- * case. On Postgres the name search reads the trigram index and ranks by similarity; on SQLite it is a
- * plain case-folded LIKE, enough for the test lane. The term's LIKE wildcards are escaped, so a name with
+ * case, names that begin with the term first ({@see named()}). On SQLite the name is folded by a plain
+ * case-folded LIKE, enough for the test lane. The term's LIKE wildcards are escaped, so a name with
  * a percent or underscore searches for that character, not for "anything".
  *
  * Every list puts the living companies first ({@see CompanyStatus::ORDER_SQL}), then orders as each method says.
- * The lists by activity and by place read that order off indexes made for it; a name search sorts its matches,
- * which the trigram index has already narrowed.
+ * Each list reads that order off an index made for it, so a page is read without sorting every match.
  */
 final readonly class CompanySearch
 {
@@ -106,6 +105,8 @@ final readonly class CompanySearch
     }
 
     /**
+     * Companies by name, in the order {@see page()} gives a name.
+     *
      * @return Collection<int, Company>
      */
     public function byName(string $term, ?int $limit = null): Collection
@@ -117,28 +118,15 @@ final readonly class CompanySearch
         }
 
         $limit = max(1, min($limit ?? $this->config->maxResults, $this->config->maxResults));
-        $like = '%' . addcslashes($term, '%_\\') . '%';
-        $query = Company::query()->orderByRaw(CompanyStatus::ORDER_SQL);
 
-        if (DB::connection()->getDriverName() === 'pgsql') {
-            $query->whereRaw("kern_unaccent(lower(name)) like kern_unaccent(lower(?)) escape '\\'", [$like])
-                ->orderByRaw('similarity(kern_unaccent(lower(name)), kern_unaccent(lower(?))) desc', [$term])
-                ->orderBy('name')
-                ->orderBy('cui');
-        } else {
-            $query->whereRaw("lower(name) like lower(?) escape '\\'", [$like])
-                ->orderBy('name')
-                ->orderBy('cui');
-        }
-
-        return $query->limit($limit)->get();
+        return new Collection(self::named(Company::query(), $term, 0, $limit));
     }
 
     /**
      * A page of the companies a filter names, and whether there is a next one — never how many in all, which would
      * read every match where a page reads its own and one more. The living first, then in the order each start
-     * reads fastest: by likeness to a name; by registration number for an activity alone (as {@see byCaen()}); by
-     * CUI for a place alone, or for none — the last two off the indexes that hold the standing's order.
+     * reads fastest: for a name, as {@see named()}; by registration number for an activity alone (as
+     * {@see byCaen()}); by CUI for a place alone, or for none — all off the indexes that hold the standing's order.
      */
     public function page(CompanyFilter $filter, int $page, int $perPage): CompanyPage
     {
@@ -150,17 +138,12 @@ final readonly class CompanySearch
         $ordered = static fn (Builder $query): Builder => $query->orderBy("{$companies}.cui");
         $living = static fn (Builder $query): Builder => $query->orderByRaw(CompanyStatus::ORDER_SQL);
         $byStanding = false;
+        $name = null;
 
         if ($cui !== null) {
             $query->where("{$companies}.cui", $cui);
         } elseif ($term !== '') {
-            $like = '%' . addcslashes($term, '%_\\') . '%';
-            $pgsql = DB::connection()->getDriverName() === 'pgsql';
-            // Unqualified: nothing joined here has a `name` of its own.
-            $query->whereRaw($pgsql ? "kern_unaccent(lower(name)) like kern_unaccent(lower(?)) escape '\\'" : "lower(name) like lower(?) escape '\\'", [$like]);
-            $ordered = static fn (Builder $query): Builder => ($pgsql
-                ? $query->orderByRaw('similarity(kern_unaccent(lower(name)), kern_unaccent(lower(?))) desc', [$term])
-                : $query)->orderBy("{$companies}.name")->orderBy("{$companies}.cui");
+            $name = $term;
         }
 
         if ($filter->caen !== null) {
@@ -187,11 +170,50 @@ final readonly class CompanySearch
         }
 
         /** @var list<Company> $found */
-        $found = $byStanding
+        $found = $name !== null
+            ? self::named($query, $name, ($page - 1) * $perPage, $perPage + 1)
+            : ($byStanding
             ? self::standingByStanding(static fn (): Builder => $ordered(clone $query), ($page - 1) * $perPage, $perPage + 1)
-            : array_values($ordered($living($query))->offset(($page - 1) * $perPage)->limit($perPage + 1)->get()->all());
+            : array_values($ordered($living($query))->offset(($page - 1) * $perPage)->limit($perPage + 1)->get()->all()));
 
         return new CompanyPage(companies: array_slice($found, 0, $perPage), hasMore: count($found) > $perPage);
+    }
+
+    /**
+     * The companies whose name holds `$term`, of those `$base` narrows to: first the names that begin with it, then
+     * the rest — each the living first; the first alphabetically, the rest by CUI. "construct" puts CONSTRUCT SRL on
+     * top, above the hundred thousand names that merely contain the word.
+     *
+     * Each part is read one standing at a time, off an index that holds that order
+     * (`ext_companies_by_standing_name`, `ext_companies_by_standing`), so a common word reads a page and stops, where
+     * ranking every match by likeness sorted them all: "srl" took four seconds. A rare word is found off the
+     * name's trigram index, as before. The name is compared folded — lower case, no accents — and in the C
+     * collation, byte by byte, which is what lets the index answer "begins with" as a range.
+     *
+     * @param  Builder<Company>  $base
+     * @return list<Company>
+     */
+    private static function named(Builder $base, string $term, int $skip, int $take): array
+    {
+        $escaped = addcslashes($term, '%_\\');
+        $pgsql = DB::connection()->getDriverName() === 'pgsql';
+        // Unqualified: nothing joined here has a `name` of its own.
+        // As the indexes hold it: the trigram index the name as folded, the standing index's copy also in the C
+        // collation — which an expression must name for that index to serve it, and must not for the trigram one.
+        $folded = $pgsql ? 'kern_unaccent(lower(name))' : 'lower(name)';
+        $ordered = $pgsql ? $folded . ' collate "C"' : $folded;
+        $pattern = $pgsql ? 'kern_unaccent(lower(?))' : 'lower(?)';
+        $table = (new Company())->getTable();
+
+        $begins = static fn (): Builder => (clone $base)
+            ->whereRaw("{$ordered} like {$pattern} escape '\\'", [$escaped . '%'])
+            ->orderByRaw($ordered)->orderBy("{$table}.cui");
+        $within = static fn (): Builder => (clone $base)
+            ->whereRaw("{$folded} like {$pattern} escape '\\'", ['%' . $escaped . '%'])
+            ->whereRaw("{$folded} not like {$pattern} escape '\\'", [$escaped . '%'])
+            ->orderBy("{$table}.cui");
+
+        return self::inTurn([...self::byStanding($begins), ...self::byStanding($within)], $skip, $take);
     }
 
     /**
@@ -206,12 +228,36 @@ final readonly class CompanySearch
      */
     private static function standingByStanding(Closure $list, int $skip, int $take): array
     {
+        return self::inTurn(self::byStanding($list), $skip, $take);
+    }
+
+    /**
+     * `$list` narrowed to each standing, the living first.
+     *
+     * @param  Closure(): Builder<Company>  $list
+     * @return list<Closure(): Builder<Company>>
+     */
+    private static function byStanding(Closure $list): array
+    {
+        /** @var literal-string $atPlace the standing's own order, no input */
+        $atPlace = '(' . CompanyStatus::ORDER_SQL . ') = ?';
+
+        return array_map(static fn (int $place): Closure => static fn (): Builder => $list()->whereRaw($atPlace, [$place]), CompanyStatus::ORDER_PLACES);
+    }
+
+    /**
+     * The rows from `$skip` on, `$take` of them, of the lists one after another — each read only as far as the page
+     * needs: at most the rows before the page and the page itself.
+     *
+     * @param  list<Closure(): Builder<Company>>  $lists
+     * @return list<Company>
+     */
+    private static function inTurn(array $lists, int $skip, int $take): array
+    {
         $found = [];
 
-        foreach (CompanyStatus::ORDER_PLACES as $place) {
-            /** @var literal-string $atPlace the standing's own order, no input */
-            $atPlace = '(' . CompanyStatus::ORDER_SQL . ') = ?';
-            $rows = array_values($list()->whereRaw($atPlace, [$place])->limit($skip + $take)->get()->all());
+        foreach ($lists as $list) {
+            $rows = array_values($list()->limit($skip + $take)->get()->all());
 
             if (count($rows) <= $skip) {
                 $skip -= count($rows);

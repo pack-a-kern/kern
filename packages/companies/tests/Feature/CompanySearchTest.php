@@ -112,5 +112,27 @@ it('orders an activity\'s companies by standing, then by registration number', f
 it('orders by the very expression the standing indexes are built on', function (): void {
     $migration = require __DIR__ . '/../../database/migrations/2026_12_10_100000_index_ext_companies_by_standing.php';
 
-    expect($migration::ORDER)->toBe(Kern\Companies\Enums\CompanyStatus::ORDER_SQL);
+    $byName = require __DIR__ . '/../../database/migrations/2026_12_10_100100_index_ext_companies_by_standing_name.php';
+
+    expect($migration::ORDER)->toBe(Kern\Companies\Enums\CompanyStatus::ORDER_SQL)
+        ->and($byName::ORDER)->toBe(Kern\Companies\Enums\CompanyStatus::ORDER_SQL);
+});
+
+it('puts the names that begin with the term first, then those that merely hold it, each the living first', function (): void {
+    foreach (['10' => ['RECONSTRUCT SRL', 'active'], '11' => ['CONSTRUCT X SRL', 'radiated'], '12' => ['CONSTRUCT SRL', 'active'],
+        '13' => ['AB CONSTRUCT SRL', 'radiated'], '15' => ['OTHER SRL', 'active']] as $cui => [$name, $status]) {
+        seedCompany((string) $cui, $name);
+        Company::query()->whereKey((string) $cui)->update(['status' => $status]);
+    }
+    $names = static fn (int $page, int $size): array => array_map(
+        static fn (Company $c): string => $c->name,
+        app(CompanySearch::class)->page(new CompanyFilter(term: 'construct'), $page, $size)->companies
+    );
+
+    expect(app(CompanySearch::class)->byName('construct')->pluck('name')->all())
+        ->toBe(['CONSTRUCT SRL', 'CONSTRUCT X SRL', 'RECONSTRUCT SRL', 'AB CONSTRUCT SRL'])
+        ->and($names(1, 10))->toBe(['CONSTRUCT SRL', 'CONSTRUCT X SRL', 'RECONSTRUCT SRL', 'AB CONSTRUCT SRL'])
+        // Paged across the two parts.
+        ->and($names(2, 3))->toBe(['AB CONSTRUCT SRL'])
+        ->and($names(1, 1))->toBe(['CONSTRUCT SRL']);
 });
