@@ -13,6 +13,7 @@ use Kern\Companies\Http\Controllers\CompanyController;
 use Kern\Companies\Http\Controllers\CourtCaseController;
 use Kern\Companies\Http\Controllers\PlaceController;
 use Kern\Companies\Http\Controllers\ProcurementController;
+use Kern\Companies\Http\Controllers\SameAddressController;
 use Kern\Companies\Http\Controllers\StatusController;
 use Kern\Companies\Http\Controllers\SummaryController;
 use Kern\Companies\Queries\ProcurementRecord;
@@ -38,7 +39,7 @@ final class CompaniesRoutes
      * A company by CUI and a search by name or CAEN; public procurement — records, totals, the most and one
      * record in full, filtered any way {@see ProcurementController} allows; a place's SIRUTA codes by its names;
      * a company's court cases, and a fresh look at the courts' portal for them (at most once in the configured
-     * hours per company, however often it is asked).
+     * hours per company, however often it is asked); the other companies at a company's address.
      */
     public static function lookups(): void
     {
@@ -51,6 +52,7 @@ final class CompaniesRoutes
         Route::get('places', [PlaceController::class, 'resolve']);
         Route::get('{cui}/cases', [CourtCaseController::class, 'index'])->where('cui', '(?:[Rr][Oo])?[0-9]+');
         Route::post('{cui}/cases', [CourtCaseController::class, 'refresh'])->where('cui', '(?:[Rr][Oo])?[0-9]+');
+        Route::get('{cui}/same-address', [SameAddressController::class, 'index'])->where('cui', '(?:[Rr][Oo])?[0-9]+');
         Route::get('{cui}', [CompanyController::class, 'show'])->where('cui', '(?:[Rr][Oo])?[0-9]+');
         Route::get('/', [CompanyController::class, 'index']);
     }
@@ -68,10 +70,14 @@ final class CompaniesRoutes
         Route::get('summary', SummaryController::class);
     }
 
-    /** Each source with its latest runs and the table sizes, and the copy kept of the file a run read. */
+    /**
+     * Each source with its latest runs and the table sizes, every file a source keeps (a page at a time), and the
+     * copy kept of the file a run read.
+     */
     public static function status(): void
     {
         Route::get('status', [StatusController::class, 'index']);
+        Route::get('status/sources/{source}/files', [StatusController::class, 'files'])->where('source', '[a-z_]+');
         Route::get('status/runs/{run}/evidence', [StatusController::class, 'evidence'])->whereUuid('run');
     }
 

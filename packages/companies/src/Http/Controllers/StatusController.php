@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Kern\Companies\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Kern\Companies\Contracts\ObjectStore;
+use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Models\SourceRun;
 use Kern\Companies\Queries\SourceStatus;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -27,6 +29,21 @@ final class StatusController
     public function index(): JsonResponse
     {
         return new JsonResponse($this->status->overview());
+    }
+
+    /** Every file a source keeps a copy of, newest first, a page at a time (`page`). An unknown source is a 404. */
+    public function files(Request $request, string $source): JsonResponse
+    {
+        $name = SourceName::tryFrom($source);
+
+        if ($name === null) {
+            return new JsonResponse(['message' => 'No such source.'], 404);
+        }
+
+        /** @var array{page?: int|string|null} $input */
+        $input = $request->validate(['page' => ['nullable', 'integer', 'min:1', 'max:100000']]);
+
+        return new JsonResponse($this->status->files($name, (int) ($input['page'] ?? 1)));
     }
 
     /**

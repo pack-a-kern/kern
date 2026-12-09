@@ -909,3 +909,15 @@ handler now rewrites a model-backed 404 to a bare `{"message":"Not found."}` for
 the 404's previous exception being a `ModelNotFoundException`, so a deliberate 404 message elsewhere is left
 alone and web navigations still fall through to the error page. A test asks for a well-formed but missing wallet
 transaction and asserts the exact bare body; neutralising the handler fails it. The class and id stay in the log.
+
+### 31. Turning off the authenticator app checked the password with no limit on tries — MEDIUM
+
+Found 2026-12-08, full-application pentest (sign-in area). `DELETE /api/v1/auth/mfa/totp` asked for the current
+password in its controller, and nothing limited the guesses — the one password check left without the budget #25
+gave `PUT /me/password`. A stolen session could grind at the password there as fast as bcrypt allowed; a right
+guess returned the password (which outlives the session) and deleted the second factor in the same request. An
+account with no password was asked for nothing at all. **Status:** fixed 2026-12-08. The route is behind
+`verify-recent`, like enrolling a factor or removing a passkey, so a factor must have been proved lately through
+the step-up prompt, which is throttled per user (`step-up-per-user`); the controller's own password check is gone,
+and with it the password field in the dialog. A test asserts `403 VERIFICATION_REQUIRED` without a recent step-up,
+even with the right password; taking the middleware off fails it.

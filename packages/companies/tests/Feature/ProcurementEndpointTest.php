@@ -3,59 +3,9 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\DB;
-use Kern\Companies\Models\Company;
-use Kern\Companies\Models\Payer;
 use Kern\Companies\Models\SeapContractChange;
-use Kern\Companies\Models\SeapCpvCode;
 use Kern\Companies\Models\SeapParty;
 use Kern\Companies\Models\SeapTerm;
-use Kern\Companies\Reference\PlaceNames;
-
-/**
- * An authority in Braşov (from the Ministry's register), two suppliers — one in Bucharest Sector 1 (from the
- * ONRC's), one unplaced — and what passed between them:
- *
- *  - CAN1 (2023, 1 000 lei, works), won jointly by both suppliers;
- *  - CAN2 (2024, 3 000 lei, supplies), won by the Bucharest one, titled by nothing but its procedure;
- *  - DA1 (2024, 5 lei, services), supplied by the Bucharest one;
- *  - CAN3, someone else's in Vâlcea.
- *
- * @return array{authority: SeapParty, bucharest: SeapParty, other: SeapParty}
- */
-function procurementWorld(): array
-{
-    sirutaSlice();
-    $run = seapRun();
-    Payer::query()->create(['cui' => '4449402', 'name' => 'MUNICIPIUL BRASOV', 'place_name_id' => placeId('BRAŞOV', 'BRAŞOV'), 'source_run_id' => $run]);
-    Company::query()->create(['cui' => '100', 'name' => 'EXEMPLU SRL', 'place_name_id' => placeId('Bucureşti', 'Bucureşti Sectorul 1'), 'source' => 'onrc']);
-
-    $authority = seapParty('Municipiul Brasov', '4449402');
-    $bucharest = seapParty('EXEMPLU SRL', '100');
-    $other = seapParty('ALTA SRL', '200');
-    $valcea = seapParty('Comuna Daesti', '300');
-    Payer::query()->create(['cui' => '300', 'name' => 'COMUNA DAESTI', 'place_name_id' => placeId('Vâlcea', 'Comuna Dăeşti'), 'source_run_id' => $run]);
-
-    $works = SeapTerm::query()->create(['kind' => 'contract_type', 'label' => 'Lucrari']);
-    $supplies = SeapTerm::query()->create(['kind' => 'contract_type', 'label' => 'Furnizare']);
-    $services = SeapTerm::query()->create(['kind' => 'contract_type', 'label' => 'Servicii']);
-    SeapCpvCode::query()->create(['code' => '45000000-7', 'label' => 'Lucrari de constructii']);
-
-    $procedure = Kern\Companies\Models\SeapProcedure::query()->create([
-        'notice_no' => 'CN1', 'authority_id' => $authority->id, 'title' => 'Asfaltare strazi', 'source_run_id' => $run,
-    ]);
-
-    seapContract(['award_notice_no' => 'CAN1', 'authority_id' => $authority->id, 'title' => 'Pod peste Olt', 'cpv_code' => '45000000-7',
-        'contract_type_id' => $works->id, 'value_bani' => 100000, 'contract_date' => '2023-05-10'], [$bucharest, $other]);
-    seapContract(['award_notice_no' => 'CAN2', 'authority_id' => $authority->id, 'procedure_id' => $procedure->id,
-        'contract_type_id' => $supplies->id, 'value_bani' => 300000, 'contract_date' => '2024-02-01'], [$bucharest]);
-    seapAcquisition(['number' => 'DA1', 'authority_id' => $authority->id, 'supplier_id' => $bucharest->id, 'title' => 'Laptop',
-        'contract_type_id' => $services->id, 'value_bani' => 500, 'finalized_at' => '2024-02-20']);
-    seapContract(['award_notice_no' => 'CAN3', 'authority_id' => $valcea->id, 'value_bani' => 999900, 'contract_date' => '2024-03-01'], [$other]);
-
-    app(PlaceNames::class)->placeParties();
-
-    return ['authority' => $authority, 'bucharest' => $bucharest, 'other' => $other];
-}
 
 it('places each party by its CUI: the Ministry\'s register first, the ONRC\'s otherwise', function (): void {
     procurementWorld();

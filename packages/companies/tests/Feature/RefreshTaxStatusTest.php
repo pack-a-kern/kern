@@ -126,7 +126,7 @@ it('enriches the company base record with ANAF identity and the principal CAEN',
     Kern\Companies\Models\CaenCode::query()->create(['revision' => 'rev2', 'code' => '4110', 'kind' => 'class', 'label' => 'Dezvoltare (promovare) imobiliară']);
     app(RefreshTaxStatus::class)->refresh('12345674');
 
-    $company = Company::query()->withStatus()->where('cui', '12345674')->sole();
+    $company = Company::query()->where('cui', '12345674')->sole();
 
     expect($company->name)->toBe('EXEMPLU IMPEX S.R.L.')
         ->and($company->reg_com)->toBe('J40/1234/2020')
@@ -170,7 +170,7 @@ it('reads ANAF\'s radiation as radiated, as the ONRC import does', function (): 
     app(RefreshTaxStatus::class)->refresh('50189039');
 
     expect(CompanyTaxStatus::query()->findOrFail('50189039')->registration_status)->toBe(CompanyStatus::Radiated)
-        ->and(Company::query()->withStatus()->where('cui', '50189039')->sole()->status)->toBe(CompanyStatus::Radiated);
+        ->and(Company::query()->where('cui', '50189039')->sole()->status)->toBe(CompanyStatus::Radiated);
 });
 
 it('leaves an existing company\'s name and standing to its own source, refreshing only the CAEN', function (): void {
@@ -188,7 +188,7 @@ it('leaves an existing company\'s name and standing to its own source, refreshin
 
     app(RefreshTaxStatus::class)->refresh('12345674');
 
-    $company = Company::query()->withStatus()->where('cui', '12345674')->sole();
+    $company = Company::query()->where('cui', '12345674')->sole();
 
     expect($company->name)->toBe('EXEMPLU IMPEX S.R.L. (ONRC)')
         ->and($company->status)->toBe(CompanyStatus::Dissolving)          // ONRC's states win over ANAF's word

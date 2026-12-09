@@ -19,7 +19,7 @@ final class ImportProcurementReportsCommand extends Command
         {--year= : A past year to backfill; omit for the latest}
         {--force : Read every file again, even one unchanged since it was last read}';
 
-    protected $description = 'Load a year of SEAP procurement (procedures, contracts, changes, direct acquisitions) from ADR open data.';
+    protected $description = 'Load a year of SEAP procurement (procedures, contracts, changes, direct acquisitions) from ADR open data, then work out the totals and rankings again.';
 
     public function handle(ImportSeapReports $import): int
     {

@@ -27,6 +27,20 @@ it('reads non-personal case facts and the company role, dropping party names', f
         ->and($second->category)->toBeNull();
 });
 
+it('drops a case where no party is the company, only a name that holds its name', function (): void {
+    $numbers = array_map(static fn ($case): string => $case->caseNumber, CourtCaseParser::parse(portalXml(), CompanyName::normalize('EXEMPLU HERASTRAU SRL')));
+
+    expect($numbers)->not->toContain('900/281/2024');
+});
+
+it('keeps a case where the company is a party the portal gave no role', function (): void {
+    $xml = str_replace('<calitateParte>Parat</calitateParte>', '', portalXml());
+
+    $cases = CourtCaseParser::parse($xml, CompanyName::normalize('EXEMPLU HERASTRAU SRL'));
+
+    expect(array_map(static fn ($case): ?string => $case->companyRole, $cases))->toBe(['Debitor', null]);
+});
+
 it('returns nothing for an answer it cannot read', function (): void {
     expect(CourtCaseParser::parse('not xml at all', 'EXEMPLU HERASTRAU'))->toBe([]);
 });

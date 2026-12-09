@@ -8,16 +8,23 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Enums\CaenRevision;
 use Kern\Companies\Http\ProcurementRecordJson;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyFinancial;
 use Kern\Companies\Models\CompanyFormerRegistration;
+use Kern\Companies\Models\CompanyTaxStatus;
+use Kern\Companies\Queries\CompanyFilter;
 use Kern\Companies\Queries\CompanyProfile;
 use Kern\Companies\Queries\CompanyProfileData;
 use Kern\Companies\Queries\CompanySearch;
+use Kern\Companies\Sources\Anaf\RefreshTaxStatus;
 use Kern\Companies\Support\FiscalCode;
+use Kern\Companies\Support\InsolvencyRisk;
+use Kern\Companies\Support\LegalForm;
+use Throwable;
 
 /**
  * Read a company by CUI, or search by name or CUI (optionally narrowed to a CAEN activity). Reads only the
@@ -26,76 +33,104 @@ use Kern\Companies\Support\FiscalCode;
  */
 final class CompanyController
 {
+    /** A search's page, unless it asks for another size (up to the configured most). */
+    private const PER_PAGE = 10;
+
     public function __construct(
         private readonly CompanyProfile $profile,
         private readonly CompanySearch $search,
         private readonly SearchConfig $config,
+        private readonly RefreshTaxStatus $taxStatus,
+        private readonly AnafConfig $anaf,
     ) {
     }
 
-    /** One company in full by its CUI, with or without "RO": who it is, its standing, its yearly accounts, its contracts. */
+    /**
+     * One company in full by its CUI, with or without "RO": who it is, its standing, its yearly accounts, its
+     * contracts. Opening one whose ANAF snapshot is missing or past its life checks it with ANAF first — waiting
+     * briefly for its turn, and answering with what is held when that does not come or ANAF fails.
+     */
     public function show(string $cui): JsonResponse
     {
-        $data = $this->profile->forCui($cui);
+        $normalized = FiscalCode::normalize($cui);
+
+        // Only a company the record holds is opened, and only then is ANAF asked: a made-up CUI asks nothing of
+        // ANAF and writes nothing.
+        if ($normalized === null || ! Company::query()->whereKey($normalized)->exists()) {
+            return new JsonResponse(['message' => 'No company with CUI ' . ($normalized ?? $cui) . '.'], 404);
+        }
+
+        $this->checkTaxStatus($normalized);
+        $data = $this->profile->forCui($normalized);
 
         if ($data === null) {
-            return new JsonResponse(['message' => "No company with CUI {$cui}."], 404);
+            return new JsonResponse(['message' => "No company with CUI {$normalized}."], 404);
         }
 
         return new JsonResponse($this->profile($data));
     }
 
+    /** The live ANAF check of a company being opened, when on and due; a failure leaves the held snapshot as it is. */
+    private function checkTaxStatus(string $normalized): void
+    {
+        if (! $this->anaf->live || ! $this->taxStatus->isStale(CompanyTaxStatus::query()->find($normalized))) {
+            return;
+        }
+
+        try {
+            $this->taxStatus->refreshIfStale($normalized, $this->anaf->liveWaitSeconds);
+        } catch (Throwable) {
+            // ANAF down, or its turn not come: the page shows what is held; the background refresh tries again.
+        }
+    }
+
     /**
-     * A search by name or CUI (`q`), by activity (`caen`, optionally `caen_revision`), or both. Malformed input
-     * is answered 422 before anything reaches the database; a name term shorter than the configured minimum
-     * too, since a letter or two matches most of the register and cannot use the name index.
+     * A search by name or CUI (`q`), by activity (`caen`, optionally `caen_revision`), by place (`county`,
+     * `locality`: SIRUTA codes), or together, a page at a time (`page`, `per_page`; ten by
+     * default). It names at least a term, an activity or a place. Malformed input is answered 422 before anything
+     * reaches the database; a name term shorter than the configured minimum too, since a letter or two matches most
+     * of the register and cannot use the name index. `meta.has_more` says whether a next page follows; how many
+     * there are in all is not counted.
      */
     public function index(Request $request): JsonResponse
     {
-        $request->validate([
+        $input = $request->validate([
             // Printable text only: a control character (a NUL above all) or broken UTF-8 would reach the
             // database and fail there, a server error for a malformed request.
-            'q' => ['nullable', 'string', "min:{$this->config->minTermLength}", 'regex:/^[^\p{Cc}]*$/u'],
+            'q' => ['nullable', 'string', "min:{$this->config->minTermLength}", 'max:200', 'regex:/^[^\p{Cc}]*$/u'],
             'caen' => ['nullable', 'string', 'regex:/^[0-9]{2,4}$/'],
             'caen_revision' => ['nullable', Rule::enum(CaenRevision::class)],
+            'county' => ['nullable', 'integer', 'min:1'],
+            'locality' => ['nullable', 'integer', 'min:1'],
+            // Bounded: every page before it is read to reach it.
+            'page' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'per_page' => ['nullable', 'integer', 'min:1', "max:{$this->config->maxResults}"],
         ]);
 
-        $term = trim((string) $request->query('q', ''));
-        $caen = trim((string) $request->query('caen', ''));
-        $revision = trim((string) $request->query('caen_revision', '')) ?: null;
+        $text = static fn (string $key): ?string => is_scalar($input[$key] ?? null) && trim((string) $input[$key]) !== '' ? trim((string) $input[$key]) : null;
+        $number = static fn (string $key): ?int => is_numeric($input[$key] ?? null) ? (int) $input[$key] : null;
+        $filter = new CompanyFilter(
+            term: $text('q'),
+            caen: $text('caen'),
+            caenRevision: $text('caen_revision'),
+            county: $number('county'),
+            locality: $number('locality'),
+        );
 
-        if ($term === '' && $caen === '') {
-            return new JsonResponse(['message' => 'Give a search term (q) or a CAEN code (caen).'], 422);
+        if (! $filter->narrows()) {
+            return new JsonResponse(['message' => 'Give a search term (q), a CAEN code (caen) or a place (county, locality).'], 422);
         }
 
+        $page = $number('page') ?? 1;
+        $perPage = $number('per_page') ?? self::PER_PAGE;
+        $found = $this->search->page($filter, $page, $perPage);
         // Their places in one read, not one a company.
-        $companies = (new EloquentCollection($this->resolve($term, $caen, $revision)))->load('place')->all();
+        $companies = (new EloquentCollection($found->companies))->load('place')->all();
 
-        return new JsonResponse(['data' => array_map($this->summary(...), $companies)]);
-    }
-
-    /**
-     * @return list<Company>
-     */
-    private function resolve(string $term, string $caen, ?string $revision): array
-    {
-        if ($caen !== '') {
-            return array_values($this->search->byCaen($caen, $revision, $term === '' ? null : $term)->all());
-        }
-
-        if (self::looksLikeCui($term)) {
-            $company = $this->search->byCui($term);
-
-            return $company === null ? [] : [$company];
-        }
-
-        return array_values($this->search->byName($term)->all());
-    }
-
-    private static function looksLikeCui(string $term): bool
-    {
-        return preg_match('/\p{L}/u', str_ireplace('RO', '', $term)) !== 1
-            && FiscalCode::normalize($term) !== null;
+        return new JsonResponse([
+            'data' => array_map($this->summary(...), $companies),
+            'meta' => ['page' => $page, 'per_page' => $perPage, 'has_more' => $found->hasMore],
+        ]);
     }
 
     /**
@@ -122,8 +157,9 @@ final class CompanyController
                     'latitude' => $data->locality->latitude,
                     'longitude' => $data->locality->longitude,
                 ],
-                'address' => $data->company->address,
-                'postal_code' => $data->company->postal_code,
+                // A sole trader's office is their home: not given out ({@see LegalForm}).
+                'address' => LegalForm::isPersonal($data->company->legal_form) ? null : $data->company->address,
+                'postal_code' => LegalForm::isPersonal($data->company->legal_form) ? null : $data->company->postal_code,
                 'registered_at' => $data->company->registered_at?->toDateString(),
                 'dissolved_at' => $data->company->dissolved_at?->toDateString(),
                 'source' => $data->company->source,
@@ -140,6 +176,8 @@ final class CompanyController
                 'reactivated_at' => $data->taxStatus->reactivated_at?->toDateString(),
                 'efactura' => $data->taxStatus->efactura,
                 'efactura_since' => $data->taxStatus->efactura_since?->toDateString(),
+                // ANAF's word on whether the company is still registered (active, radiated…): what "active" means.
+                'registration_status' => $data->taxStatus->registration_status,
                 'checked_at' => $data->taxStatus->checked_at->toIso8601String(),
             ],
             'procurement' => $data->procurement === null ? null : [
@@ -168,6 +206,14 @@ final class CompanyController
                 'registered_at' => $former->registered_at?->toDateString(),
                 'status' => $former->status?->value,
             ], $data->formerRegistrations),
+            // The other companies registered at its address (rarely with a number: mostly its street), sole traders
+            // left out; null when the address is not one to look up.
+            'same_address' => $data->sameAddress === null ? null : [
+                'total' => $data->sameAddress['total'],
+                'capped' => $data->sameAddress['capped'],
+                'has_more' => $data->sameAddress['has_more'],
+                'data' => array_map(SameAddressController::row(...), $data->sameAddress['companies']),
+            ],
         ];
     }
 
@@ -193,7 +239,7 @@ final class CompanyController
     /**
      * One year of a company's accounts, in lei, as the Ministry published it.
      *
-     * @return array<string, int|string|null>
+     * @return array<string, mixed>
      */
     private static function financialYear(CompanyFinancial $year): array
     {
@@ -211,6 +257,8 @@ final class CompanyController
             'liabilities_lei' => $year->liabilities_lei,
             'equity_lei' => $year->equity_lei,
             'employees' => $year->employees,
+            // An estimate after Altman's Z'' model, from this year's figures; null where they do not allow one.
+            'insolvency_risk' => InsolvencyRisk::of($year)?->toArray(),
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Enums\SeapTermKind;
@@ -20,6 +21,7 @@ use Kern\Companies\Models\SourceRun;
 use Kern\Companies\Sources\DataGov\BulkFetch;
 use Kern\Companies\Sources\DataGov\CkanClient;
 use Kern\Companies\Sources\Seap\ImportSeapReports;
+use Kern\Companies\Sources\Seap\ProcurementRollup;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 
@@ -308,6 +310,15 @@ it('skips a file that has not changed since it was last read', function (): void
 
     expect(importSeap(seapCatalogue(['direct'])))->toBe(0)
         ->and(SourceRun::query()->where('status', 'skipped_unchanged')->count())->toBe(1);
+});
+
+it('works out the totals and rankings again on a day no report changed', function (): void {
+    importSeap(seapCatalogue(['direct']));
+    DB::table(ProcurementRollup::PERIODS_TABLE)->delete();
+
+    // The last twelve months move a day, and where a party is moves with the registers: the daily run builds them anyway.
+    expect(importSeap(seapCatalogue(['direct'])))->toBe(0)
+        ->and(DB::table(ProcurementRollup::PERIODS_TABLE)->count())->toBeGreaterThan(0);
 });
 
 it('reads an unchanged file again when forced', function (): void {

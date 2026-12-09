@@ -22,6 +22,7 @@ use Kern\Companies\Sources\DataGov\CkanClient;
 use Kern\Companies\Sources\DataGov\DatasetRef;
 use Kern\Companies\Sources\DataGov\Freshness;
 use Kern\Companies\Sources\DataGov\ResourceRef;
+use Throwable;
 
 /**
  * Load a year of public procurement from ADR's "Achiziții publice {year}" open data (ADR 0032): the quarterly
@@ -44,6 +45,7 @@ final readonly class ImportSeapReports
         private SeapReportLoader $loader,
         private DirectAcquisitionValues $values,
         private ProcurementStats $stats,
+        private ProcurementRollup $rollup,
         private PlaceNames $places,
         private DatabaseManager $db,
         private BulkSourceConfig $procurement,
@@ -82,6 +84,19 @@ final readonly class ImportSeapReports
             $this->values->check();
             $this->stats->rebuild();
             $this->places->placeParties();
+        }
+
+        // The totals and rankings move even on a day no report changed — the last twelve months move a day, and where
+        // a party is follows the trade register, the taxpayer register and SIRUTA — so the latest year's import,
+        // the daily one, builds them every time; a backfill only when it wrote. Last: it reads where each party is.
+        // The records are in whatever it does: a failed build keeps the last one, the next run builds it again,
+        // and the import is not marked failed for it.
+        if ($written > 0 || $forYear === null) {
+            try {
+                $this->rollup->rebuild();
+            } catch (Throwable $exception) {
+                report($exception);
+            }
         }
 
         return $written;

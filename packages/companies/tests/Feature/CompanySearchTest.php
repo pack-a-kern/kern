@@ -34,8 +34,12 @@ it('finds companies by name whatever the case, capped at the limit', function ()
 it('treats a LIKE wildcard in the term as a literal character', function (): void {
     seedCompany('1', 'ALPHA SRL');
     seedCompany('2', 'BETA SRL');
+    seedCompany('3', 'SUTA LA 100% SRL');
+    seedCompany('4', 'AXB SRL');
 
-    expect(app(CompanySearch::class)->byName('%'))->toHaveCount(0);
+    // On both databases: the escape is named in the query, not left to the engine's default.
+    expect(app(CompanySearch::class)->byName('%')->pluck('cui')->all())->toBe(['3'])
+        ->and(app(CompanySearch::class)->byName('A_B'))->toHaveCount(0);
 });
 
 /** A company with a registration number and a principal activity. */

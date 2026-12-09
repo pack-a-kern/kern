@@ -42,6 +42,12 @@ final class CourtCaseParser
             }
 
             $parties = self::partiesOf($dosar);
+            // The portal matches a name anywhere in a party's: "HIGH FIVE" also brings "DUMAX HIGH FIVE SRL"'s
+            // cases. A case is the company's only when one of its parties is the company itself.
+            $party = self::partyOf($parties, $normalizedCompanyName);
+            if ($party === null) {
+                continue;
+            }
 
             $cases[] = new CaseRecord(
                 caseNumber: $number,
@@ -52,7 +58,7 @@ final class CourtCaseParser
                 caseDate: self::child($dosar, 'data'),
                 modifiedAt: self::child($dosar, 'dataModificare'),
                 partyCount: count($parties),
-                companyRole: self::roleOf($parties, $normalizedCompanyName),
+                companyRole: $party['role'],
             );
         }
 
@@ -80,9 +86,12 @@ final class CourtCaseParser
     }
 
     /**
+     * The party that is the company — its name, normalised, the company's — or null when none is.
+     *
      * @param  list<array{name: string, role: string|null}>  $parties
+     * @return array{name: string, role: string|null}|null
      */
-    private static function roleOf(array $parties, string $normalizedCompanyName): ?string
+    private static function partyOf(array $parties, string $normalizedCompanyName): ?array
     {
         if ($normalizedCompanyName === '') {
             return null;
@@ -90,7 +99,7 @@ final class CourtCaseParser
 
         foreach ($parties as $party) {
             if (CompanyName::normalize($party['name']) === $normalizedCompanyName) {
-                return $party['role'];
+                return $party;
             }
         }
 

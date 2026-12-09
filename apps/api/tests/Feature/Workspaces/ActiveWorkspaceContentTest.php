@@ -57,54 +57,17 @@ it('lists TaxOS\'s AI tasks in TaxOS and none in the register', function (): voi
         ->and(shownIn($this, 'companies', '/api/v1/settings/ai/task-models', 'tasks', 'id'))->toBe([]);
 });
 
-it('lists TaxOS\'s roles and permission groups in TaxOS and only the core\'s in the register', function (): void {
-    $catalogue = static fn (TestCase $test, string $workspace): array => (array) $test->actingAs(bothWorkspacesAdmin())
-        ->withSession([ActiveWorkspace::SESSION_KEY => $workspace])->getJson('/api/v1/admin/access')->assertOk()->json();
+it('lists every role and permission group of TaxOS where its people are administered', function (): void {
+    $catalogue = (array) $this->actingAs(bothWorkspacesAdmin())
+        ->withSession([ActiveWorkspace::SESSION_KEY => 'taxos'])->getJson('/api/v1/admin/access')->assertOk()->json();
 
-    $inTaxOs = $catalogue($this, 'taxos');
-    $inRegister = $catalogue($this, 'companies');
-
-    expect($inTaxOs['roles'])->toContain('ACCOUNTANT', 'VIEWER')
-        ->and(array_column((array) $inTaxOs['groups'], 'group'))->toContain('documents')
-        ->and($inRegister['roles'])->toEqualCanonicalizing(['ADMIN', 'SUPER_ADMIN'])
-        ->and(array_column((array) $inRegister['groups'], 'group'))->not->toContain('documents');
-});
-
-it('hides a TaxOS role in the register\'s user list, refuses granting it there, and keeps it on a save', function (): void {
-    verifySession();
-    $admin = bothWorkspacesAdmin();
-    $person = User::factory()->create();
-    $person->assignRole('ACCOUNTANT', 'ADMIN');
-    $inRegister = fn () => $this->actingAs($admin)->withSession([ActiveWorkspace::SESSION_KEY => 'companies']);
-
-    $listed = collect((array) $inRegister()->getJson('/api/v1/admin/users')->assertOk()->json('users'))->firstWhere('id', $person->id);
-    expect(is_array($listed) ? $listed['roles'] : null)->toBe(['ADMIN']);
-    $inRegister()->getJson('/api/v1/admin/users?role=ACCOUNTANT')->assertUnprocessable();
-
-    $inRegister()->putJson("/api/v1/admin/users/{$person->id}/roles", ['roles' => ['ADMIN', 'VIEWER']])->assertUnprocessable();
-    $inRegister()->putJson("/api/v1/admin/users/{$person->id}/roles", ['roles' => ['ADMIN']])->assertOk();
-
-    expect($person->fresh()?->getRoleNames()->sort()->values()->all())->toBe(['ACCOUNTANT', 'ADMIN']);
+    expect($catalogue['roles'])->toContain('ACCOUNTANT', 'VIEWER')
+        ->and(array_column((array) $catalogue['groups'], 'group'))->toContain('documents');
 });
 
 it('decides what is shown on every request, carrying nothing from the one before', function (): void {
-    $roles = fn (string $workspace): array => (array) $this->actingAs(bothWorkspacesAdmin())
-        ->withSession([ActiveWorkspace::SESSION_KEY => $workspace])->getJson('/api/v1/admin/access')->assertOk()->json('roles');
-
     // The register's request first, in the same application: TaxOS's request after it still sees everything.
-    expect($roles('companies'))->not->toContain('ACCOUNTANT')
-        ->and($roles('taxos'))->toContain('ACCOUNTANT')
+    expect(shownIn($this, 'companies', '/api/v1/settings', 'groups', 'group'))->not->toContain(SettingGroup::FX->value)
+        ->and(shownIn($this, 'taxos', '/api/v1/settings', 'groups', 'group'))->toContain(SettingGroup::FX->value)
         ->and(shownIn($this, 'taxos', '/api/v1/notifications/preferences', 'types'))->toContain('deposit-maturity');
-});
-
-it('refuses someone emptying their own roles in the register even while a hidden TaxOS role would remain', function (): void {
-    verifySession();
-    $admin = bothWorkspacesAdmin();
-    $admin->assignRole('ACCOUNTANT');
-
-    $this->actingAs($admin)->withSession([ActiveWorkspace::SESSION_KEY => 'companies'])
-        ->putJson("/api/v1/admin/users/{$admin->id}/roles", ['roles' => []])
-        ->assertUnprocessable();
-
-    expect($admin->fresh()?->hasRole('SUPER_ADMIN'))->toBeTrue();
 });

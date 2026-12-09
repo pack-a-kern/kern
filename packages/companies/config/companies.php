@@ -28,6 +28,7 @@ return [
         'prefix' => env('COMPANIES_STORAGE_PREFIX'),
         'download_dir' => env('COMPANIES_STORAGE_DOWNLOAD_DIR'),
         'download_orphan_hours' => env('COMPANIES_STORAGE_DOWNLOAD_ORPHAN_HOURS'),
+        'keep_copies' => env('COMPANIES_STORAGE_KEEP_COPIES'),
     ],
 
     'anaf' => [
@@ -36,12 +37,15 @@ return [
         'status_ttl_days' => env('COMPANIES_ANAF_STATUS_TTL_DAYS'),
         'refresh_per_run' => env('COMPANIES_ANAF_REFRESH_PER_RUN'),
         'request_interval_seconds' => env('COMPANIES_ANAF_REQUEST_INTERVAL_SECONDS'),
+        'live' => env('COMPANIES_ANAF_LIVE'),
+        'live_wait_seconds' => env('COMPANIES_ANAF_LIVE_WAIT_SECONDS'),
     ],
 
     'portal' => [
         'query_url' => env('COMPANIES_PORTAL_QUERY_URL'),
         'max_cases' => env('COMPANIES_PORTAL_MAX_CASES'),
         'refresh_hours' => env('COMPANIES_PORTAL_REFRESH_HOURS'),
+        'lookups_per_minute' => env('COMPANIES_PORTAL_LOOKUPS_PER_MINUTE'),
     ],
 
     'search' => [
@@ -52,6 +56,7 @@ return [
 
     'status' => [
         'recent_runs' => env('COMPANIES_STATUS_RECENT_RUNS'),
+        'files_per_page' => env('COMPANIES_STATUS_FILES_PER_PAGE'),
     ],
 
     'api' => [
@@ -126,17 +131,36 @@ return [
     // environment predates this block keeps its schedule. At night and spread apart, so two large open-data
     // reads never overlap; each importer compares the published file's metadata first, so a run that finds
     // nothing new costs one request.
+    // e-licitatie's public API, read for what a procurement record's open-data report lacks: a direct acquisition's
+    // articles, a notice's lots, the states. Its site refuses a client that does not look like a browser, and a
+    // request without the site as referrer.
+    'elicitatie' => [
+        'base_url' => env('COMPANIES_ELICITATIE_BASE_URL'),
+        'user_agent' => env('COMPANIES_ELICITATIE_USER_AGENT'),
+        'referer' => env('COMPANIES_ELICITATIE_REFERER'),
+        'request_interval_seconds' => env('COMPANIES_ELICITATIE_REQUEST_INTERVAL_SECONDS'),
+        'live' => env('COMPANIES_ELICITATIE_LIVE'),
+        'live_wait_seconds' => env('COMPANIES_ELICITATIE_LIVE_WAIT_SECONDS'),
+        'refresh_hours' => env('COMPANIES_ELICITATIE_REFRESH_HOURS'),
+        'not_found_retry_days' => env('COMPANIES_ELICITATIE_NOT_FOUND_RETRY_DAYS'),
+        'pause_minutes' => env('COMPANIES_ELICITATIE_PAUSE_MINUTES'),
+        'max_failures' => env('COMPANIES_ELICITATIE_MAX_FAILURES'),
+        'per_run' => env('COMPANIES_ELICITATIE_PER_RUN'),
+    ],
+
     'tasks' => [
         // Weekly, an hour before the rest: everything else needs it loaded.
         'import_references' => env('OPERATIONS_CRON_COMPANIES_IMPORT_REFERENCES', '0 1 * * 1'),
         'import_onrc' => env('OPERATIONS_CRON_COMPANIES_IMPORT_ONRC', '0 2 * * *'),
-        'import_authorized_caen' => env('OPERATIONS_CRON_COMPANIES_IMPORT_AUTHORIZED_CAEN', '30 2 * * *'),
         // Weekly: the Ministry publishes the year's accounts once, then corrects them a few times.
         'import_financials' => env('OPERATIONS_CRON_COMPANIES_IMPORT_FINANCIALS', '0 4 * * 1'),
-        // Daily: ADR republishes a quarter or adds the next one.
+        // Daily: ADR republishes a quarter or adds the next one. It also works out the totals and rankings again, so
+        // after the night's other imports: the last twelve months move, and parties' places change with the registers.
         'import_procurement_reports' => env('OPERATIONS_CRON_COMPANIES_IMPORT_PROCUREMENT_REPORTS', '0 5 * * *'),
         // Every five minutes: each round checks a slice of the companies whose ANAF standing is due.
         'refresh_tax_statuses' => env('OPERATIONS_CRON_COMPANIES_REFRESH_TAX_STATUSES', '*/5 * * * *'),
+        // Every ten minutes: each round reads e-licitatie for a slice of the procurement records due.
+        'fetch_procurement_details' => env('OPERATIONS_CRON_COMPANIES_FETCH_PROCUREMENT_DETAILS', '*/10 * * * *'),
     ],
 
 ];

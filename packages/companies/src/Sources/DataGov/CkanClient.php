@@ -176,7 +176,8 @@ final readonly class CkanClient
             return $base;
         }
 
-        $name = Value::text($resource['name'] ?? null);
+        // The resource's title is free text: only its last segment can name a file.
+        $name = basename(str_replace('\\', '/', Value::text($resource['name'] ?? null)));
 
         return $name !== '' ? $name : ($base !== '' ? $base : 'resource');
     }

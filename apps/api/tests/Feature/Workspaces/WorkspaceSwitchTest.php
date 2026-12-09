@@ -48,10 +48,26 @@ it('answers a page of the other workspace with the active one\'s home, and names
 it('keeps the shared pages open from either workspace', function (string $workspace): void {
     $this->actingAs(settingsAdminUser())->post("/workspace/{$workspace}");
 
-    foreach (['/account', '/audit', '/admin/settings', '/admin/users', '/admin/jobs', '/admin/tasks'] as $page) {
+    foreach (['/account', '/audit', '/admin/settings', '/admin/jobs', '/admin/tasks'] as $page) {
         $this->get($page)->assertOk();
     }
 })->with(['companies']);
+
+it('keeps the people who work in TaxOS to TaxOS: from the register, the page and its API say so', function (): void {
+    verifySession();
+    $admin = settingsAdminUser();
+    $admin->assignRole('SUPER_ADMIN');
+    $this->actingAs($admin)->post('/workspace/companies');
+
+    $this->get('/admin/users')->assertRedirect('/companies');
+    $this->getJson('/api/v1/admin/users')->assertStatus(409)->assertJsonPath('workspace', 'taxos');
+    $this->getJson('/api/v1/admin/access')->assertStatus(409);
+    $this->postJson('/api/v1/admin/users', ['email' => 'someone@example.test', 'roles' => ['ADMIN']])->assertStatus(409);
+
+    $this->post('/workspace/taxos');
+    $this->get('/admin/users')->assertOk();
+    $this->getJson('/api/v1/admin/users')->assertOk();
+});
 
 it('never lets a person into a workspace they may not enter, nor tells them it is there', function (): void {
     $this->actingAs(ordinaryUser());

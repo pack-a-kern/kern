@@ -8,6 +8,7 @@ use Kern\Companies\Config\BulkSourceConfig;
 use Kern\Companies\Config\DataGovConfig;
 use Kern\Companies\Enums\CompanyStatus;
 use Kern\Companies\Enums\SourceName;
+use Kern\Companies\Ingestion\CompanyStandings;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Ingestion\RunResult;
 use Kern\Companies\Ingestion\SnapshotSync;
@@ -36,7 +37,7 @@ use RuntimeException;
  *    4.7 million rows. A file that would remove more than the allowed share is refused as broken, unless the
  *    run is told a large change is real (`$maxRemovedPercent`).
  *
- * Nothing is written on the companies: their standing is read from these states when it is shown
+ * The companies' stored standing is then brought up to date ({@see CompanyStandings}), read from these states
  * ({@see CompanyStanding}).
  */
 final readonly class ImportCompanyStatus
@@ -52,6 +53,7 @@ final readonly class ImportCompanyStatus
         private DataGovConfig $dataGov,
         private BulkSourceConfig $onrc,
         private ReferenceData $references,
+        private CompanyStandings $standings,
     ) {
     }
 
@@ -88,6 +90,8 @@ final readonly class ImportCompanyStatus
             } finally {
                 $this->fetch->cleanup($fetched);
             }
+
+            $this->standings->refreshAll();
 
             return RunResult::synced($changes, $state, $fetched->evidenceKey);
         });

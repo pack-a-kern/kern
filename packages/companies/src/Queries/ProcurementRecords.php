@@ -63,22 +63,51 @@ final readonly class ProcurementRecords
 
     public const BY_LOCALITY = 'localities';
 
+    /** What the roll-up calls each ranking. */
+    private const DIMENSIONS = [self::BY_AUTHORITY => 'authority', self::BY_SUPPLIER => 'supplier', self::BY_CPV => 'cpv', self::BY_LOCALITY => 'locality'];
+
+    public function __construct(private RolledUp $rolledUp)
+    {
+    }
+
     /** The records a filter names, newest first (undated last), a page at a time. */
     public function page(ProcurementFilter $filter, int $page, int $perPage): ProcurementPage
     {
         $rows = $this->rows($filter);
 
-        /** @var list<object{kind: string, id: int|string}> $slice */
-        $slice = (clone $rows)->select(['kind', 'id'])
-            ->orderByRaw('day is null')->orderByDesc('day')->orderBy('kind')->orderByDesc('id')
-            ->offset(($page - 1) * $perPage)->limit($perPage)->get()->all();
+        $skip = ($page - 1) * $perPage;
+        // Undated last: Postgres puts nulls first in a descending order unless told, SQLite last already. Said this
+        // way rather than as a `day is null` sort, so each kind's newest-first index serves it.
+        $newest = $this->connection()->getDriverName() === 'pgsql' ? 'day desc nulls last' : 'day desc';
+        // Each kind's newest, as many as the page reaches, read down its own index; then those few put in order.
+        // In order over both at once, every record would be sorted to find them.
+        $union = null;
 
-        return new ProcurementPage(total: (clone $rows)->count(), records: $this->load($slice));
+        foreach ($this->parts($filter) as $part) {
+            $part = $this->connection()->query()->fromSub($part, 'p')->select(['kind', 'id', 'day'])
+                ->orderByRaw($newest)->orderByDesc('id')->limit($skip + $perPage);
+            $union === null ? $union = $part : $union->unionAll($part);
+        }
+
+        /** @var list<object{kind: string, id: int|string}> $slice */
+        $slice = $this->connection()->query()->fromSub($union ?? $rows, 'n')->select(['kind', 'id'])
+            ->orderByRaw($newest)->orderBy('kind')->orderByDesc('id')
+            ->offset($skip)->limit($perPage)->get()->all();
+        // Counting every record a wide question names is most of its time; the roll-up has the count.
+        $total = $this->rolledUp->lines($filter, 'total')?->where('kind', $filter->kind ?? 'all')->value('records');
+
+        return new ProcurementPage(total: is_numeric($total) ? (int) $total : (clone $rows)->count(), records: $this->load($slice));
     }
 
     /** How much a filter names: count and value, by year and by month, and how many authorities and suppliers. */
     public function summary(ProcurementFilter $filter): ProcurementSummary
     {
+        $rolledUp = $this->summaryRolledUp($filter);
+
+        if ($rolledUp !== null) {
+            return $rolledUp;
+        }
+
         $rows = $this->rows($filter);
         $pgsql = $this->connection()->getDriverName() === 'pgsql';
         $sum = (clone $rows)->selectRaw('count(*) as n, coalesce(sum(value_bani), 0) as v, count(distinct authority_id) as a')->first();
@@ -104,6 +133,12 @@ final readonly class ProcurementRecords
      */
     public function top(ProcurementFilter $filter, string $by, int $limit): array
     {
+        $lines = $this->rolledUp->lines($filter, self::DIMENSIONS[$by] ?? 'authority');
+
+        if ($lines !== null) {
+            return $this->topRolledUp($lines, $filter, $by, $limit);
+        }
+
         [$rows, $key] = match ($by) {
             self::BY_SUPPLIER => [$this->rows($filter, perSupplier: true), 'supplier_id'],
             self::BY_CPV => [$this->rows($filter), 'cpv_code'],
@@ -148,6 +183,94 @@ final readonly class ProcurementRecords
                 place: $named[$id]['place'] ?? null,
                 count: self::number($row->n),
                 valueBani: self::number($row->v),
+                byKind: $byKind,
+                byType: $byType,
+            );
+        }
+
+        return $top;
+    }
+
+    /** {@see summary()} from the roll-up, when it holds the question; null when it does not. */
+    private function summaryRolledUp(ProcurementFilter $filter): ?ProcurementSummary
+    {
+        $total = $this->rolledUp->lines($filter, 'total');
+        $months = $this->rolledUp->lines($filter, 'month');
+
+        if ($total === null || $months === null) {
+            return null;
+        }
+
+        $row = $total->where('kind', $filter->kind ?? 'all')->first(['records', 'value_bani', 'authorities', 'suppliers']);
+        $periods = array_values($months->when($filter->kind !== null, static fn (QueryBuilder $in): QueryBuilder => $in->where('kind', $filter->kind))
+            ->selectRaw('key as period, sum(records) as n, sum(value_bani) as v')->groupBy('key')->orderBy('key')->get()
+            ->map(static fn (object $month): array => [
+                'period' => self::text($month->period ?? ''),
+                'count' => self::number($month->n ?? 0),
+                'value_bani' => self::number($month->v ?? 0),
+            ])->all());
+
+        return new ProcurementSummary(
+            total: self::number($row->records ?? 0),
+            valueBani: self::number($row->value_bani ?? 0),
+            authorities: self::number($row->authorities ?? 0),
+            suppliers: self::number($row->suppliers ?? 0),
+            years: self::years($periods),
+            months: $periods,
+        );
+    }
+
+    /**
+     * {@see top()} from the roll-up's lines: the ranking, then the ranked keys' split by kind and contract type —
+     * two reads of a few rows, whatever the records.
+     *
+     * @return list<ProcurementTop>
+     */
+    private function topRolledUp(QueryBuilder $lines, ProcurementFilter $filter, string $by, int $limit): array
+    {
+        // Everywhere, the lines of each key are kept summed; in a place, summed here, from its few.
+        $ranked = ($filter->placed()
+            ? (clone $lines)->whereNotNull('contract_type_id')
+                ->when($filter->kind !== null, static fn (QueryBuilder $in): QueryBuilder => $in->where('kind', $filter->kind))
+                ->groupBy('key')->select('key')->selectRaw('sum(records) as records, sum(value_bani) as value_bani')
+            : (clone $lines)->where('kind', $filter->kind ?? 'all')->whereNull('contract_type_id')->select(['key', 'records', 'value_bani']))
+            ->orderByDesc('value_bani')->orderBy('key')->limit($limit)->get();
+        /** @var list<string> $keys */
+        $keys = array_values($ranked->pluck('key')->map(self::text(...))->all());
+
+        if ($keys === []) {
+            return [];
+        }
+
+        $split = (clone $lines)->whereIn('key', $keys)->whereNotNull('contract_type_id')
+            ->when($filter->kind !== null, static fn (QueryBuilder $in): QueryBuilder => $in->where('kind', $filter->kind))
+            ->get(['key', 'kind', 'contract_type_id', 'records', 'value_bani']);
+        $types = SeapTerm::query()->whereKey($split->pluck('contract_type_id')->filter()->unique()->values()->all())->pluck('label', 'id')->all();
+        $named = $this->named($by, $keys);
+        $top = [];
+
+        foreach ($ranked as $row) {
+            $id = self::text($row->key);
+            $byKind = [];
+            $byType = [];
+
+            foreach ($split->where('key', $row->key) as $part) {
+                $kind = self::text($part->kind);
+                $type = $types[self::number($part->contract_type_id)] ?? null;
+                $byKind[$kind] = self::add($byKind[$kind] ?? null, self::number($part->records), self::number($part->value_bani));
+
+                if (is_string($type)) {
+                    $byType[$type] = self::add($byType[$type] ?? null, self::number($part->records), self::number($part->value_bani));
+                }
+            }
+
+            $top[] = new ProcurementTop(
+                key: $id,
+                name: $named[$id]['name'] ?? $id,
+                party: $named[$id]['party'] ?? null,
+                place: $named[$id]['place'] ?? null,
+                count: self::number($row->records),
+                valueBani: self::number($row->value_bani),
                 byKind: $byKind,
                 byType: $byType,
             );
@@ -205,6 +328,23 @@ final readonly class ProcurementRecords
      */
     private function rows(ProcurementFilter $filter, bool $perSupplier = false): QueryBuilder
     {
+        $parts = $this->parts($filter, $perSupplier);
+        $union = array_shift($parts) ?? $this->contracts($filter, $perSupplier)->whereRaw('1 = 0');
+
+        foreach ($parts as $part) {
+            $union->unionAll($part);
+        }
+
+        return $this->connection()->query()->fromSub($union, 'r');
+    }
+
+    /**
+     * The records of each kind the filter names, a query apiece.
+     *
+     * @return list<QueryBuilder>
+     */
+    private function parts(ProcurementFilter $filter, bool $perSupplier = false): array
+    {
         $parts = [];
 
         if ($filter->kind !== ProcurementRecord::DIRECT_ACQUISITION) {
@@ -215,13 +355,7 @@ final readonly class ProcurementRecords
             $parts[] = $this->acquisitions($filter);
         }
 
-        $union = array_shift($parts) ?? $this->contracts($filter, $perSupplier)->whereRaw('1 = 0');
-
-        foreach ($parts as $part) {
-            $union->unionAll($part);
-        }
-
-        return $this->connection()->query()->fromSub($union, 'r');
+        return $parts;
     }
 
     private function contracts(ProcurementFilter $filter, bool $perSupplier): QueryBuilder
@@ -320,7 +454,11 @@ final readonly class ProcurementRecords
         }
 
         if ($filter->cpv !== null) {
-            $query->where("{$alias}.cpv_code", $filter->cpv);
+            // Written without its check digit, the code is still one code: its eight digits and whichever digit SEAP gave
+            // it — as a range, which the code's index reads (a LIKE would not, under the database's collation).
+            str_contains($filter->cpv, '-')
+                ? $query->where("{$alias}.cpv_code", $filter->cpv)
+                : $query->whereBetween("{$alias}.cpv_code", [$filter->cpv . '-0', $filter->cpv . '-9']);
         }
 
         if ($filter->from !== null) {

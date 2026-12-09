@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Route;
 use Kern\Companies\CompaniesModule;
 use Kern\Companies\Http\CompaniesRoutes;
+use Kern\Platform\Http\UserAdministrationRoutes;
 
 /*
 |--------------------------------------------------------------------------
@@ -51,8 +52,18 @@ if ($workspaces->has(Workspace::TaxOs)) {
  * the BNR rates and the legislation index are. Both are questions about a taxpayer's world, which
  * the platform deliberately knows nothing about. Same permissions as the routes they sit beside.
  */
-Route::middleware(['auth:web', 'permission:users.view'])
-    ->get('v1/admin/users', ShowUsersController::class);
+/*
+ * The people who work in TaxOS, and their roles (the list composes memberships, so it is this application's;
+ * the rest is the platform's). Only where TaxOS is installed, and only from inside it: a company register has
+ * an operator, made on the server (`kern:admin:create`), and programs with API keys — no one to administer.
+ * Asked from the register, these answer that they belong to TaxOS (`workspace:`).
+ */
+if ($workspaces->has(Workspace::TaxOs)) {
+    Route::prefix('v1/admin')->middleware(['auth:web', 'workspace:' . Workspace::TaxOs->value])->group(function (): void {
+        Route::middleware('permission:users.view')->get('users', ShowUsersController::class);
+        UserAdministrationRoutes::register();
+    });
+}
 
 // How fresh TaxOS's data is (the BNR rates, the laws): only where TaxOS is installed.
 if ($workspaces->has(Workspace::TaxOs)) {

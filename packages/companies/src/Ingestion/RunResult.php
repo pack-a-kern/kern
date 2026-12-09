@@ -70,10 +70,10 @@ final readonly class RunResult
     }
 
     /**
-     * A round of companies checked against a live service (ANAF), one by one rather than from a file: what
-     * was written is every company checked, and the message says how the answers split.
+     * A round of records checked against a live service (ANAF, e-licitatie), one by one rather than from a file:
+     * what was written is every record checked, and the message says how the answers split.
      */
-    public static function checked(int $due, int $found, int $notFound): self
+    public static function checked(int $due, int $found, int $notFound, string $service = 'ANAF'): self
     {
         return new self(
             RunStatus::Success,
@@ -81,7 +81,7 @@ final readonly class RunResult
             null,
             null,
             null,
-            sprintf('%d due: %d found, %d not known to ANAF.', $due, $found, $notFound),
+            sprintf('%d due: %d found, %d not known to %s.', $due, $found, $notFound, $service),
         );
     }
 

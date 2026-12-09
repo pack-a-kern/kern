@@ -22,4 +22,5 @@ enum SourceName: string
     case GeoNames = 'geonames';
     case Caen = 'caen';
     case CaenAuthorized = 'caen_authorized';
+    case Elicitatie = 'elicitatie';
 }

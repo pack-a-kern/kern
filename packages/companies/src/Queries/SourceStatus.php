@@ -7,6 +7,7 @@ namespace Kern\Companies\Queries;
 use Kern\Companies\Config\StatusConfig;
 use Kern\Companies\Enums\RunStatus;
 use Kern\Companies\Enums\SourceName;
+use Kern\Companies\Ingestion\CompanyStandings;
 use Kern\Companies\Models\CaenCode;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyCaen;
@@ -24,20 +25,21 @@ use Kern\Companies\Support\Value;
 /**
  * The state of the record for an operator to see (ADR 0032): for each source that has run, its latest
  * attempt and its latest success — when, what standing, how much it wrote, which published file and where
- * that file is kept as evidence — with each source's latest few runs, and the current size of each table. A
- * source that is part of the reference data ({@see ReferenceData}) names that group, so a screen can show them as one. A
- * fixed handful of queries, flat as sources, runs and rows grow, so it is cheap to call from an admin screen.
+ * that file is kept as evidence — with each source's latest few runs, how many files it keeps, and the current
+ * size of each table; and, a page at a time, every file a source keeps. A source that is part of the reference
+ * data ({@see ReferenceData}) names that group, so a screen can show them as one. A fixed handful of queries,
+ * flat as sources, runs and rows grow, so it is cheap to call from an admin screen.
  */
 final readonly class SourceStatus
 {
-    public function __construct(private StatusConfig $config)
+    public function __construct(private StatusConfig $config, private CompanyStandings $standings)
     {
     }
 
     /**
-     * Three queries, whatever the number of sources or the size of the tables: each source's latest runs (its
+     * Four queries, whatever the number of sources or the size of the tables: each source's latest runs (its
      * newest `recentRuns`, numbered per source in one pass), each source's latest success (which may be older
-     * than those), and the size estimates.
+     * than those), how many files each keeps, and the size estimates.
      *
      * @return array{sources: list<array<string, mixed>>, tables: array<string, int>, tables_estimated: bool}
      */
@@ -65,6 +67,15 @@ final readonly class SourceStatus
             ->get(['r.*'])
             ->keyBy('source');
 
+        /** @var array<string, int> $files */
+        $files = SourceRun::query()
+            ->whereNotNull('evidence_key')
+            ->groupBy('source')
+            ->selectRaw('source, count(*) as kept')
+            ->pluck('kept', 'source')
+            ->map(static fn (mixed $kept): int => Value::int($kept))
+            ->all();
+
         $sources = [];
 
         foreach ($recent->groupBy('source') as $source => $group) {
@@ -76,10 +87,35 @@ final readonly class SourceStatus
                 'latest' => self::run($group->firstOrFail()),
                 'last_success' => $success instanceof SourceRun ? self::run($success) : null,
                 'recent' => $group->map(self::run(...))->values()->all(),
+                'files' => $files[(string) $source] ?? 0,
             ];
         }
 
         return ['sources' => $sources, ...$this->sizes()];
+    }
+
+    /**
+     * The files a source keeps a copy of — every run that kept one, newest first — a page at a time, with how
+     * many there are. Two queries: the page and the count.
+     *
+     * @return array{files: list<array<string, mixed>>, page: int, per_page: int, total: int}
+     */
+    public function files(SourceName $source, int $page): array
+    {
+        $kept = SourceRun::query()->where('source', $source->value)->whereNotNull('evidence_key');
+        $perPage = $this->config->filesPerPage;
+
+        return [
+            'files' => array_values((clone $kept)
+                ->orderByDesc('started_at')
+                ->forPage($page, $perPage)
+                ->get()
+                ->map(self::run(...))
+                ->all()),
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $kept->count(),
+        ];
     }
 
     /**
@@ -112,9 +148,10 @@ final readonly class SourceStatus
      * table whole: these hold millions of rows, and one being refilled after it was emptied is exactly when
      * an exact count is slowest. The planner's estimate (`pg_class.reltuples`, a few percent off, refreshed by
      * every analyse), or the live count the statistics collector keeps where there is no estimate yet.
-     * Elsewhere (the SQLite suite) the counts are exact.
+     * Elsewhere (the SQLite suite) the counts are exact. Beside them, the active companies, as counted at the last
+     * full standings refresh ({@see CompanyStandings::activeCount()}), null while none is kept.
      *
-     * @return array{tables: array<string, int>, tables_estimated: bool}
+     * @return array{tables: array<string, int>, tables_estimated: bool, active_companies: int|null}
      */
     public function sizes(): array
     {
@@ -133,8 +170,11 @@ final readonly class SourceStatus
 
         $connection = (new Company())->getConnection();
 
+        // The register's live companies, not every one it ever held: kept from the last full refresh.
+        $active = $this->standings->activeCount();
+
         if ($connection->getDriverName() !== 'pgsql') {
-            return ['tables' => array_map(static fn (string $table): int => $connection->table($table)->count(), $tables), 'tables_estimated' => false];
+            return ['tables' => array_map(static fn (string $table): int => $connection->table($table)->count(), $tables), 'tables_estimated' => false, 'active_companies' => $active];
         }
 
         $placeholders = implode(', ', array_fill(0, count($tables), '?'));
@@ -153,6 +193,6 @@ final readonly class SourceStatus
             array_values($tables),
         ))->mapWithKeys(static fn (object $row): array => [Value::text(get_object_vars($row)['name'] ?? null) => Value::int(get_object_vars($row)['estimate'] ?? null)])->all();
 
-        return ['tables' => array_map(static fn (string $table): int => $estimates[$table] ?? 0, $tables), 'tables_estimated' => true];
+        return ['tables' => array_map(static fn (string $table): int => $estimates[$table] ?? 0, $tables), 'tables_estimated' => true, 'active_companies' => $active];
     }
 }

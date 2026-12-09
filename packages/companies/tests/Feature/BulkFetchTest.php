@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Storage;
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Http\FetchResponse;
 use Kern\Companies\Sources\DataGov\BulkFetch;
@@ -164,3 +165,91 @@ it('refuses a download directory it cannot use rather than writing anywhere else
 
     unlink($notADirectory);
 });
+
+/** A fetcher whose download writes the given bytes, as a finished transfer does. */
+function succeedingDownload(string $bytes): HttpFetcher
+{
+    return new class ($bytes) implements HttpFetcher {
+        public function __construct(private string $bytes)
+        {
+        }
+
+        public function get(string $url, array $headers = []): FetchResponse
+        {
+            throw new RuntimeException('not used');
+        }
+
+        public function post(string $url, string $body, array $headers = []): FetchResponse
+        {
+            throw new RuntimeException('not used');
+        }
+
+        public function download(string $url, string $destPath, array $headers = []): FetchResponse
+        {
+            file_put_contents($destPath, $this->bytes);
+
+            return new FetchResponse(200, '', []);
+        }
+    };
+}
+
+/** One edition of the same file: a new resource id, the same name. */
+function edition(string $id, string $name = 'od.csv'): ResourceRef
+{
+    return new ResourceRef('ds', 'Dataset', $id, "https://data.gov.ro/{$id}/{$name}", 'csv', null, null, $name, 'OD');
+}
+
+it('keeps only the newest copies of a file published again, and the runs that pointed at the rest keep none', function (): void {
+    Storage::fake('companies-test');
+    $disk = Storage::disk('companies-test');
+    $fetch = function (string $id, int $age, string $name = 'od.csv') use ($disk): string {
+        app()->instance(HttpFetcher::class, succeedingDownload("edition {$id}"));
+        app()->forgetInstance(BulkFetch::class);
+        $fetched = app(BulkFetch::class)->fetch(edition($id, $name), 'datagov/onrc');
+        app(BulkFetch::class)->cleanup($fetched);
+        // Editions land months apart; the store orders copies by when each was written.
+        touch($disk->path("companies/{$fetched->evidenceKey}"), time() - $age);
+
+        return $fetched->evidenceKey;
+    };
+
+    $oldest = $fetch('r1', 400);
+    $run = Kern\Companies\Models\SourceRun::query()->create([
+        'id' => (string) Illuminate\Support\Str::orderedUuid(),
+        'source' => 'onrc',
+        'status' => Kern\Companies\Enums\RunStatus::Success,
+        'started_at' => now(),
+        'evidence_key' => $oldest,
+    ]);
+    $fetch('r2', 300);
+    $fetch('r3', 200);
+    $other = $fetch('x1', 500, 'n_caen.csv');
+    $newest = $fetch('r4', 0);
+
+    expect($disk->exists("companies/{$oldest}"))->toBeFalse()
+        ->and($disk->exists('companies/datagov/onrc/r1'))->toBeFalse()
+        ->and($disk->exists("companies/{$newest}"))->toBeTrue()
+        ->and($disk->exists('companies/datagov/onrc/r2/od.csv'))->toBeTrue()
+        ->and($disk->exists('companies/datagov/onrc/r3/od.csv'))->toBeTrue()
+        // Another file is not another copy: it is kept, however old.
+        ->and($disk->exists("companies/{$other}"))->toBeTrue()
+        ->and($run->fresh()?->evidence_key)->toBeNull();
+});
+
+it('refuses, before downloading, a catalogue resource whose id or file name would climb out of its folder', function (string $id, string $name): void {
+    Storage::fake('companies-test');
+    app()->instance(HttpFetcher::class, succeedingDownload('x'));
+    app()->forgetInstance(BulkFetch::class);
+    $before = ownDownloads();
+
+    expect(fn () => app(BulkFetch::class)->fetch(edition($id, $name), 'datagov/onrc'))
+        ->toThrow(RuntimeException::class, 'cannot name a stored copy')
+        ->and(Storage::disk('companies-test')->allFiles())->toBe([])
+        ->and(ownDownloads())->toBe($before);
+})->with([
+    'id climbing' => ['../victim', 'od.csv'],
+    'id with a slash' => ['a/b', 'od.csv'],
+    'name climbing' => ['r1', '..'],
+    'name with a slash' => ['r1', '../../x.csv'],
+    'name of dots' => ['r1', '...'],
+]);

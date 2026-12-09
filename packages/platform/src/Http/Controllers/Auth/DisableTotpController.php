@@ -7,7 +7,6 @@ namespace Kern\Platform\Http\Controllers\Auth;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Kern\Audit\DataTransferObjects\AuditEventInput;
 use Kern\Audit\Services\AuditChainService;
@@ -18,10 +17,10 @@ use Kern\Platform\Identity\Enums\MfaMethodType;
  *
  * Two properties this endpoint has to get right:
  *
- * **Re-authentication.** An authenticated session is not enough. Stripping a second factor is
- * precisely what someone who has stolen a session wants to do, so the current password is required
- * again here. An account with no password authenticates by passkey, and that passkey survives this
- * operation — so there is nothing to re-verify and none is demanded.
+ * **Re-authentication.** An authenticated session is not enough: stripping a second factor is precisely
+ * what someone who has stolen a session wants to do. The route is behind `verify-recent`, so the session must
+ * have proved a factor again lately — through the step-up prompt, which is throttled per user. (This once
+ * asked for the password itself, with no limit on tries, which let a stolen session guess the password.)
  *
  * **Recovery codes go with it.** `Kern\Platform\Identity\Actions\CompleteMfaChallenge` matches a
  * submitted code against unused recovery codes *independently* of TOTP: leaving them behind would
@@ -35,20 +34,6 @@ final class DisableTotpController
         $user = $request->user();
 
         abort_unless($user !== null, 401);
-
-        $currentHash = $user->password_hash;
-
-        if ($currentHash !== null && $currentHash !== '') {
-            $validated = $request->validate([
-                'current_password' => ['required', 'string'],
-            ]);
-
-            if (! Hash::check((string) $validated['current_password'], $currentHash)) {
-                throw ValidationException::withMessages([
-                    'current_password' => [__('platform::auth.current_password_incorrect')],
-                ]);
-            }
-        }
 
         $enrolled = $user->mfaMethods()
             ->where('type', MfaMethodType::TOTP)

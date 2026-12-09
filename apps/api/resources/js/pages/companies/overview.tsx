@@ -1,46 +1,51 @@
 import { router } from '@inertiajs/react';
-import { useCallback, useEffect, useState, type JSX } from 'react';
+import { useCallback, useEffect, useState, type JSX, type ReactNode } from 'react';
 import {
     Building2,
-    CalendarDays,
     CircleCheck,
-    Clock,
+    CloudOff,
     Database,
     Download,
     ExternalLink,
     FileText,
+    Files,
     Gavel,
-    HardDrive,
     History,
     Landmark,
     Receipt,
-    Rows3,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { evidenceDownloadUrl, getCompaniesStatus } from '../../api/companiesApi';
+import { evidenceDownloadUrl, getCompaniesStatus, getSourceFiles } from '../../api/companiesApi';
+import Pagination from '../../components/Pagination';
 import {
+    ActionGroup,
+    CellLabel,
+    DataTable,
     Detail,
     DetailList,
     EmptyState,
-    Facts,
     EventTime,
     Page,
     Panel,
     PanelButton,
-    Row,
-    RowList,
+    PanelDialog,
+    Pill,
+    STATUS_DOT,
     Stat,
     StatGrid,
     Status,
+    TableSkeleton,
     type StatusTone,
 } from '../../components/panel';
 import { Skeleton } from '../../components/ui/skeleton';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
 import { describeApiFailure } from '../../lib/apiErrors';
-import { formatBytes, formatDate, formatNumber } from '../../lib/format';
+import { cn } from '../../lib/utils';
+import { formatBytes, formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { ApiError } from '../../lib/http';
-import type { CompaniesStatus, CompanySourceRun, CompanySourceState } from '../../types/companies';
+import type { CompaniesStatus, CompanySourceFiles, CompanySourceRun, CompanySourceState } from '../../types/companies';
 
 /** The four tables a reader comes to count; the rest are reference data listed beside them. */
 const HEADLINE_TABLES = ['companies', 'financials', 'procurement', 'court_cases'] as const;
@@ -56,27 +61,27 @@ const REFERENCE_TABLES = [
 /**
  * The company register — what kern/companies holds and how fresh each source is.
  *
- * ## One card per source, nothing behind a click
+ * ## A table of sources, the files behind a button
  *
- * Each card says what happened last and what the record now rests on: the latest run, and the file of the
- * latest successful import — its name, size, publication date, a link to the original on the publisher's
- * site and a download of the copy kept as evidence. Under it, the source's latest few runs, newest first.
- * Running an import is not here — each source is a task on the Tasks screen, where its schedule and run
- * button live; this screen answers "what do we have, and from which file".
+ * Each source is one line: its state, when it last imported and how much, the file the record now rests on
+ * (name, publication date, size), its latest runs as a strip of marks — each one's time, length and message a
+ * hover away — and a button to its files. The reference data (SIRUTA, its coordinates, CAEN and the taxpayer
+ * register) is loaded by one task, so its parts are one table, first. Running an import is not here: each source
+ * is a task on the Tasks screen; this screen answers "what do we have, and from which file".
  *
- * The reference data — SIRUTA, its coordinates, CAEN and the taxpayer register — is loaded by one task, so it is
- * one card, first: a line per part, each with its own file and copy.
+ * ## The files
  *
- * ## What it shows of the evidence
- *
- * A download, by the run — never the storage path, which stays on the server. The original's address comes
- * from the publisher's catalogue, outside data, so it is linked only when it is a plain web address.
+ * Every file a source has imported and kept a copy of, newest first, a page at a time, in a dialog: each with the
+ * original on the publisher's site and our copy to download. The copy is downloaded by its run — never the
+ * storage path, which stays on the server. The original's address comes from the publisher's catalogue, outside
+ * data, so it is linked only when it is a plain web address.
  */
 function CompaniesOverviewBody(): JSX.Element {
     const { t, locale } = useTranslation();
 
     const [status, setStatus] = useState<CompaniesStatus | null>(null);
     const [forbidden, setForbidden] = useState(false);
+    const [filesOf, setFilesOf] = useState<CompanySourceState | null>(null);
 
     const describeFailure = useCallback((cause: unknown): string => describeApiFailure(cause, t), [t]);
 
@@ -180,12 +185,21 @@ function CompaniesOverviewBody(): JSX.Element {
                 </Panel>
             ) : (
                 <>
-                    {references.length === 0 ? null : <ReferencesCard parts={references} />}
-                    {status.sources
-                        .filter((source) => source.group === null)
-                        .map((source) => (
-                            <SourceCard key={source.source} source={source} />
-                        ))}
+                    {references.length === 0 ? null : (
+                        <SourcesPanel
+                            title={t((d) => d.pages.companiesOverview.referencesTitle)}
+                            description={t((d) => d.pages.companiesOverview.referencesDescription)}
+                            icon={<Database className="size-4" />}
+                            sources={references}
+                            onFiles={setFilesOf}
+                        />
+                    )}
+                    <SourcesPanel
+                        title={t((d) => d.pages.companiesOverview.sourcesTitle)}
+                        icon={<FileText className="size-4" />}
+                        sources={status.sources.filter((source) => source.group === null)}
+                        onFiles={setFilesOf}
+                    />
                 </>
             )}
 
@@ -202,187 +216,292 @@ function CompaniesOverviewBody(): JSX.Element {
                     ))}
                 </DetailList>
             </Panel>
+
+            {/* Keyed by the source, so another source's files open on their own first page. */}
+            <SourceFilesDialog
+                key={filesOf?.source ?? ''}
+                source={filesOf}
+                onClose={() => {
+                    setFilesOf(null);
+                }}
+            />
         </div>
     );
 }
 
-/**
- * One source: its latest run, the file its latest successful import read (or, before any success, the file
- * of its latest run), and its recent runs.
- */
-function SourceCard({ source }: { source: CompanySourceState }): JSX.Element {
-    const { t, locale } = useTranslation();
-    const latest = source.latest;
-    const file = source.lastSuccess ?? latest;
+/** A table of sources, one line each; empty sources (none in the group) draw nothing. */
+function SourcesPanel(props: {
+    title: string;
+    description?: string;
+    icon: ReactNode;
+    sources: CompanySourceState[];
+    onFiles: (source: CompanySourceState) => void;
+}): JSX.Element | null {
+    const { t } = useTranslation();
+
+    if (props.sources.length === 0) {
+        return null;
+    }
 
     return (
         <Panel
-            title={t((d) => d.pages.companiesOverview.sources[source.source] ?? source.source)}
-            icon={<FileText className="size-4" />}
+            title={props.title}
+            {...(props.description === undefined ? {} : { description: props.description })}
+            icon={props.icon}
             help={t((d) => d.pages.companiesOverview.sourcesHelp)}
-            aside={<RunStatus run={latest} />}
+            flush
         >
-            <div className="space-y-4">
-                <Facts
-                    items={[
-                        {
-                            icon: Clock,
-                            label: t((d) => d.pages.companiesOverview.lastRun),
-                            value: (
-                                <span className="inline-flex flex-wrap items-baseline gap-x-2">
-                                    <EventTime iso={latest.startedAt} />
-                                    <Duration seconds={latest.durationSeconds} />
-                                </span>
-                            ),
-                        },
-                        {
-                            icon: CircleCheck,
-                            label: t((d) => d.pages.companiesOverview.lastImport),
-                            value:
-                                source.lastSuccess === null ? (
-                                    t((d) => d.pages.companiesOverview.never)
-                                ) : (
-                                    <EventTime iso={source.lastSuccess.finishedAt ?? source.lastSuccess.startedAt} />
-                                ),
-                        },
-                        source.lastSuccess === null
-                            ? null
-                            : {
-                                  icon: Rows3,
-                                  label: t((d) => d.pages.companiesOverview.rows),
-                                  value: formatNumber(source.lastSuccess.rowsWritten, locale),
-                              },
-                        {
-                            icon: FileText,
-                            label: t((d) => d.pages.companiesOverview.file),
-                            value: file.resourceName ?? file.resourceId ?? '—',
-                            mono: true,
-                        },
-                        file.bytes === null
-                            ? null
-                            : {
-                                  icon: HardDrive,
-                                  label: t((d) => d.pages.companiesOverview.size),
-                                  value: formatBytes(file.bytes, locale),
-                              },
-                        file.resourceModifiedAt === null
-                            ? null
-                            : {
-                                  icon: CalendarDays,
-                                  label: t((d) => d.pages.companiesOverview.published),
-                                  value: formatDate(file.resourceModifiedAt, locale),
-                              },
-                        originalUrl(file) === null
-                            ? null
-                            : {
-                                  icon: ExternalLink,
-                                  label: t((d) => d.pages.companiesOverview.original),
-                                  value: (
-                                      <OriginalLink
-                                          run={file}
-                                          label={t((d) => d.pages.companiesOverview.openOriginal)}
-                                      />
-                                  ),
-                              },
-                        {
-                            icon: Download,
-                            label: t((d) => d.pages.companiesOverview.evidence),
-                            value: <EvidenceLink run={file} />,
-                        },
-                    ]}
-                />
-
-                {latest.message === null || latest.status === 'success' ? null : (
-                    <p className="note break-words">{latest.message}</p>
-                )}
-
-                <div>
-                    <p className="eyebrow mb-1 inline-flex items-center gap-1">
-                        <History className="size-3.5" aria-hidden="true" />
-                        {t((d) => d.pages.companiesOverview.recentRuns)}
-                    </p>
-                    <RowList>
-                        {source.recent.map((run) => (
-                            <Row
-                                key={run.id}
-                                title={<EventTime iso={run.startedAt} />}
-                                subtitle={runSummary(
-                                    run,
-                                    locale,
-                                    t((d) => d.pages.companiesOverview.rows),
-                                )}
-                                status={<RunStatus run={run} />}
-                            >
-                                <span className="inline-flex items-center gap-3">
-                                    <Duration seconds={run.durationSeconds} />
-                                    {originalUrl(run) === null ? null : (
-                                        <OriginalLink run={run} label={t((d) => d.pages.companiesOverview.original)} />
-                                    )}
-                                    {run.hasEvidence ? <EvidenceLink run={run} /> : null}
-                                </span>
-                            </Row>
-                        ))}
-                    </RowList>
-                </div>
-            </div>
+            <DataTable
+                stacked
+                head={
+                    <>
+                        <th>{t((d) => d.pages.companiesOverview.columns.source)}</th>
+                        <th>{t((d) => d.pages.companiesOverview.columns.lastImport)}</th>
+                        <th>{t((d) => d.pages.companiesOverview.columns.file)}</th>
+                        <th>{t((d) => d.pages.companiesOverview.columns.runs)}</th>
+                        <th />
+                    </>
+                }
+            >
+                {props.sources.map((source) => (
+                    <SourceRow key={source.source} source={source} onFiles={props.onFiles} />
+                ))}
+            </DataTable>
         </Panel>
     );
 }
 
 /**
- * The reference data's sources as one card: a line per part with its latest run, what its last import wrote, and
- * the file it read — the original and our copy. The card's own status is the most pressing of its parts'.
+ * One source: its state (and why, when it failed), its last import and what it wrote, the file the record rests
+ * on — the latest success's, or before any, the latest run's — its runs, and its files.
  */
-function ReferencesCard({ parts }: { parts: CompanySourceState[] }): JSX.Element {
+function SourceRow({
+    source,
+    onFiles,
+}: {
+    source: CompanySourceState;
+    onFiles: (source: CompanySourceState) => void;
+}): JSX.Element {
     const { t, locale } = useTranslation();
-    const rows = t((d) => d.pages.companiesOverview.rows);
-    const pressing =
-        parts.find((part) => part.latest.status === 'failed') ??
-        parts.find((part) => part.latest.status === 'running') ??
-        parts[0];
+    const { latest, lastSuccess } = source;
+    const file = lastSuccess ?? latest;
+    const fileName = file.resourceName ?? file.resourceId;
+    const fileFacts = [
+        file.resourceModifiedAt === null ? null : formatDate(file.resourceModifiedAt, locale),
+        file.bytes === null ? null : formatBytes(file.bytes, locale),
+    ].filter((fact) => fact !== null);
 
     return (
-        <Panel
-            title={t((d) => d.pages.companiesOverview.referencesTitle)}
-            description={t((d) => d.pages.companiesOverview.referencesDescription)}
-            icon={<Database className="size-4" />}
-            help={t((d) => d.pages.companiesOverview.sourcesHelp)}
-            {...(pressing === undefined ? {} : { aside: <RunStatus run={pressing.latest} /> })}
-        >
-            <RowList>
-                {parts.map((part) => {
-                    const file = part.lastSuccess ?? part.latest;
-
-                    return (
-                        <Row
-                            key={part.source}
-                            title={t((d) => d.pages.companiesOverview.sources[part.source] ?? part.source)}
-                            subtitle={
-                                part.latest.status === 'failed' && part.latest.message !== null
-                                    ? part.latest.message
-                                    : [
-                                          file.resourceName ?? file.resourceId,
-                                          part.lastSuccess === null
-                                              ? t((d) => d.pages.companiesOverview.never)
-                                              : `${formatNumber(part.lastSuccess.rowsWritten, locale)} ${rows.toLowerCase()}`,
-                                      ]
-                                          .filter((piece) => piece !== null)
-                                          .join(' – ')
-                            }
-                            status={<RunStatus run={part.latest} />}
-                        >
-                            <span className="inline-flex flex-wrap items-center gap-3">
-                                <EventTime iso={part.latest.startedAt} />
-                                {originalUrl(file) === null ? null : (
-                                    <OriginalLink run={file} label={t((d) => d.pages.companiesOverview.original)} />
+        <tr>
+            <td className="col-primary">
+                <div className="font-semibold">
+                    {t((d) => d.pages.companiesOverview.sources[source.source] ?? source.source)}
+                </div>
+                <RunStatus run={latest} />
+                {latest.status === 'failed' && latest.message !== null ? (
+                    <p className="text-destructive mt-1 line-clamp-2 text-xs break-words" title={latest.message}>
+                        {latest.message}
+                    </p>
+                ) : null}
+            </td>
+            <td>
+                <CellLabel icon={<CircleCheck className="size-3.5" aria-hidden="true" />}>
+                    {t((d) => d.pages.companiesOverview.columns.lastImport)}
+                </CellLabel>
+                <div className="text-right sm:text-left">
+                    {lastSuccess === null ? (
+                        <span className="note">{t((d) => d.pages.companiesOverview.never)}</span>
+                    ) : (
+                        <>
+                            <EventTime iso={lastSuccess.finishedAt ?? lastSuccess.startedAt} />
+                            <div className="note tabular-nums">
+                                {t((d) => d.pages.companiesOverview.rowsWritten).replace(
+                                    '{count}',
+                                    formatNumber(lastSuccess.rowsWritten, locale),
                                 )}
-                                {file.hasEvidence ? <EvidenceLink run={file} /> : null}
-                            </span>
-                        </Row>
+                            </div>
+                        </>
+                    )}
+                </div>
+            </td>
+            <td>
+                <CellLabel icon={<FileText className="size-3.5" aria-hidden="true" />}>
+                    {t((d) => d.pages.companiesOverview.columns.file)}
+                </CellLabel>
+                <div className="min-w-0 text-right sm:text-left">
+                    <div className="max-w-64 truncate font-mono text-xs" title={fileName ?? undefined}>
+                        {fileName ?? '—'}
+                    </div>
+                    {fileFacts.length === 0 ? null : <div className="note tabular-nums">{fileFacts.join(' · ')}</div>}
+                </div>
+            </td>
+            <td className="col-hide">
+                <RunStrip runs={source.recent} />
+            </td>
+            <td className="col-end">
+                <PanelButton
+                    inline
+                    disabled={source.files === 0}
+                    onClick={() => {
+                        onFiles(source);
+                    }}
+                >
+                    <Files className="size-3.5" aria-hidden="true" />
+                    {t((d) => d.pages.companiesOverview.filesButton).replace(
+                        '{count}',
+                        formatNumber(source.files, locale),
+                    )}
+                </PanelButton>
+            </td>
+        </tr>
+    );
+}
+
+/**
+ * A source's latest runs as a row of marks, oldest to newest, each in its state's colour: a run of green with one
+ * red reads at a glance where a list of dates does not. Each mark says the rest — its state, when, how long, its
+ * message — on hover or focus, and to a screen reader as it is.
+ */
+function RunStrip({ runs }: { runs: CompanySourceRun[] }): JSX.Element {
+    const { t, locale } = useTranslation();
+
+    return (
+        <ol className="flex items-center gap-1" aria-label={t((d) => d.pages.companiesOverview.columns.runs)}>
+            {[...runs].reverse().map((run) => {
+                const label = [
+                    t((d) => d.pages.companiesOverview.statuses[run.status] ?? run.status),
+                    formatDateTime(run.startedAt, locale),
+                    duration(run.durationSeconds),
+                ]
+                    .filter((part) => part !== null)
+                    .join(' · ');
+
+                return (
+                    <li key={run.id}>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <span
+                                    tabIndex={0}
+                                    aria-label={run.message === null ? label : `${label}. ${run.message}`}
+                                    className={cn(
+                                        'focus-ring block h-4 w-2 rounded-xs',
+                                        STATUS_DOT[runTone(run.status)],
+                                    )}
+                                />
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-72">
+                                <div className="font-semibold">{label}</div>
+                                {run.message === null ? null : <div className="mt-0.5 break-words">{run.message}</div>}
+                            </TooltipContent>
+                        </Tooltip>
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+/** Every file a source keeps, newest first, a page at a time: each with the original and our copy. */
+function SourceFilesDialog({
+    source,
+    onClose,
+}: {
+    source: CompanySourceState | null;
+    onClose: () => void;
+}): JSX.Element {
+    const { t } = useTranslation();
+    const [page, setPage] = useState(1);
+    const [found, setFound] = useState<CompanySourceFiles | null>(null);
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        if (source === null) {
+            return;
+        }
+
+        let active = true;
+
+        getSourceFiles(source.source, page).then(
+            (loaded) => {
+                if (active) {
+                    setFound(loaded);
+                }
+            },
+            (cause: unknown) => {
+                if (active) {
+                    setFailed(true);
+                    toast.error(
+                        t((d) => d.pages.companiesOverview.filesFailed),
+                        { description: describeApiFailure(cause, t) },
                     );
-                })}
-            </RowList>
-        </Panel>
+                }
+            },
+        );
+
+        return () => {
+            active = false;
+        };
+    }, [source, page, t]);
+
+    const name = source === null ? '' : t((d) => d.pages.companiesOverview.sources[source.source] ?? source.source);
+
+    return (
+        <PanelDialog
+            open={source !== null}
+            onOpenChange={(open) => {
+                if (!open) {
+                    onClose();
+                }
+            }}
+            size="lg"
+            title={t((d) => d.pages.companiesOverview.filesTitle).replace('{source}', name)}
+            description={t((d) => d.pages.companiesOverview.filesDescription)}
+            actions={
+                <PanelButton variant="outline" onClick={onClose}>
+                    {t((d) => d.common.close)}
+                </PanelButton>
+            }
+        >
+            {failed ? (
+                <EmptyState
+                    icon={<CloudOff className="size-5" />}
+                    title={t((d) => d.pages.companiesOverview.filesFailed)}
+                />
+            ) : found === null ? (
+                <TableSkeleton rows={4} />
+            ) : found.files.length === 0 ? (
+                <EmptyState
+                    icon={<History className="size-5" />}
+                    title={t((d) => d.pages.companiesOverview.filesEmpty)}
+                />
+            ) : (
+                <div className="space-y-3">
+                    <ul className="divide-border divide-y">
+                        {found.files.map((file) => (
+                            <FileEntry
+                                key={file.id}
+                                file={file}
+                                current={file.id === (source?.lastSuccess?.id ?? source?.latest.id)}
+                            />
+                        ))}
+                    </ul>
+                    <Pagination
+                        page={found.page}
+                        pageSize={found.perPage}
+                        total={found.total}
+                        onPageChange={(next) => {
+                            // The page in hand is cleared as the next is asked for; a new source starts afresh
+                            // anyway — the dialog is keyed by it.
+                            setFound(null);
+                            setFailed(false);
+                            setPage(next);
+                        }}
+                        onPageSizeChange={null}
+                        unit={t((d) => d.pages.companiesOverview.filesUnit)}
+                    />
+                </div>
+            )}
+        </PanelDialog>
     );
 }
 
@@ -396,24 +515,74 @@ function RunStatus({ run }: { run: CompanySourceRun }): JSX.Element {
     );
 }
 
-/** The copy of the file kept as evidence, downloaded through the server; or a note that none was kept. */
-function EvidenceLink({ run }: { run: CompanySourceRun }): JSX.Element {
-    const { t } = useTranslation();
-
-    if (!run.hasEvidence) {
-        return <span className="note">{t((d) => d.pages.companiesOverview.noEvidence)}</span>;
-    }
+/**
+ * One kept file: what it is (its name, and whether the record rests on it now), what the publisher said of it and
+ * what it gave, when it was imported — and its two copies side by side, as one pair of buttons: the original on
+ * the publisher's site, our copy exactly as it was read. On a phone the pair takes the row's width, under it.
+ */
+function FileEntry({ file, current }: { file: CompanySourceRun; current: boolean }): JSX.Element {
+    const { t, locale } = useTranslation();
+    const words = t((d) => d.pages.companiesOverview);
+    const name = file.resourceName ?? file.resourceId ?? '—';
+    const original = originalUrl(file);
+    const facts = [
+        file.resourceModifiedAt === null
+            ? null
+            : words.publishedOn.replace('{when}', formatDate(file.resourceModifiedAt, locale)),
+        file.bytes === null ? null : formatBytes(file.bytes, locale),
+        words.rowsWritten.replace('{count}', formatNumber(file.rowsWritten, locale)),
+    ].filter((fact) => fact !== null);
 
     return (
-        <a className="text-info inline-flex items-center gap-1" href={evidenceDownloadUrl(run.id)} download>
-            <Download className="size-3" aria-hidden="true" />
-            {t((d) => d.pages.companiesOverview.downloadEvidence)}
-        </a>
+        <li className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:gap-4">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+                <span className="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-lg">
+                    <FileText className="size-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="min-w-0 font-mono text-xs font-semibold break-all">{name}</span>
+                        {current ? <Pill tone="accent">{words.current}</Pill> : null}
+                    </div>
+                    <div className="note mt-0.5 tabular-nums">{facts.join(' · ')}</div>
+                    <div className="note inline-flex items-center gap-1">
+                        {words.importedLabel} <EventTime iso={file.finishedAt ?? file.startedAt} />
+                    </div>
+                </div>
+            </div>
+            <ActionGroup
+                className="btn-group-fill shrink-0"
+                actions={[
+                    ...(original === null
+                        ? []
+                        : [
+                              {
+                                  key: 'original',
+                                  label: words.original,
+                                  icon: <ExternalLink className="size-3.5" aria-hidden="true" />,
+                                  href: original,
+                                  opens: 'tab' as const,
+                              },
+                          ]),
+                    ...(file.hasEvidence
+                        ? [
+                              {
+                                  key: 'copy',
+                                  label: words.evidence,
+                                  icon: <Download className="size-3.5" aria-hidden="true" />,
+                                  href: evidenceDownloadUrl(file.id),
+                                  opens: 'download' as const,
+                              },
+                          ]
+                        : []),
+                ]}
+            />
+        </li>
     );
 }
 
 /** How long a run took, as minutes and seconds; nothing for one still running. */
-function Duration({ seconds }: { seconds: number | null }): JSX.Element | null {
+function duration(seconds: number | null): string | null {
     if (seconds === null) {
         return null;
     }
@@ -421,16 +590,7 @@ function Duration({ seconds }: { seconds: number | null }): JSX.Element | null {
     const minutes = Math.floor(seconds / 60);
     const rest = seconds % 60;
 
-    return (
-        <span className="note tabular-nums">
-            {minutes > 0 ? `${String(minutes)} min ${String(rest)} s` : `${String(rest)} s`}
-        </span>
-    );
-}
-
-/** A recent run in a line: its message when it has one (a failure, a skip, a sync's tally), else its rows. */
-function runSummary(run: CompanySourceRun, locale: string, rowsLabel: string): string {
-    return run.message ?? `${formatNumber(run.rowsWritten, locale)} ${rowsLabel.toLowerCase()}`;
+    return minutes > 0 ? `${String(minutes)} min ${String(rest)} s` : `${String(rest)} s`;
 }
 
 /**
@@ -439,18 +599,6 @@ function runSummary(run: CompanySourceRun, locale: string, rowsLabel: string): s
  */
 function originalUrl(run: CompanySourceRun): string | null {
     return run.resourceUrl !== null && /^https?:\/\//i.test(run.resourceUrl) ? run.resourceUrl : null;
-}
-
-/** The file a run read, opened on the publisher's site in a new tab. */
-function OriginalLink({ run, label }: { run: CompanySourceRun; label: string }): JSX.Element | null {
-    const url = originalUrl(run);
-
-    return url === null ? null : (
-        <a className="text-info inline-flex items-center gap-1" href={url} target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="size-3" aria-hidden="true" />
-            {label}
-        </a>
-    );
 }
 
 /** A run that read a file unchanged since the last success did its job: it is fine, not idle. */

@@ -104,13 +104,13 @@ it('removes recovery codes when the authenticator app is disabled', function ():
 
     expect($user->recoveryCodes()->whereNull('used_at')->count())->toBeGreaterThan(0);
 
-    $this->deleteJson('/api/v1/auth/mfa/totp', ['current_password' => 'a-long-enough-password'])->assertOk();
+    $this->deleteJson('/api/v1/auth/mfa/totp')->assertOk();
 
     expect($user->mfaMethods()->where('type', MfaMethodType::TOTP)->exists())->toBeFalse()
         ->and($user->recoveryCodes()->whereNull('used_at')->count())->toBe(0);
 });
 
-it('refuses to disable the authenticator without the current password', function (): void {
+it('refuses to disable the authenticator without a recent step-up, so a stolen session cannot guess the password there', function (): void {
     $user = User::createWithEmail('guard-' . Str::random(6) . '@example.test', Hash::make('a-long-enough-password'));
 
     $this->actingAs($user);
@@ -120,9 +120,12 @@ it('refuses to disable the authenticator without the current password', function
     $code = TOTP::createFromSecret($secret)->now();
     $this->postJson('/api/v1/auth/mfa/totp/confirm', ['code' => $code])->assertOk();
 
-    $this->deleteJson('/api/v1/auth/mfa/totp', ['current_password' => 'wrong'])
-        ->assertStatus(422)
-        ->assertJsonValidationErrors('current_password');
+    forgetVerification();
+
+    // The password the endpoint once checked itself, unthrottled; it is not read now, right or wrong.
+    $this->deleteJson('/api/v1/auth/mfa/totp', ['current_password' => 'a-long-enough-password'])
+        ->assertForbidden()
+        ->assertJsonPath('reason', 'VERIFICATION_REQUIRED');
 
     expect($user->mfaMethods()->where('type', MfaMethodType::TOTP)->exists())->toBeTrue();
 });

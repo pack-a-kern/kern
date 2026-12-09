@@ -11,7 +11,8 @@ use Kern\Companies\Models\CompanyStateCode;
 use Kern\Companies\Models\CompanyTaxStatus;
 
 /**
- * A company's standing, read in SQL when it is shown — never stored on the company. Of its ONRC *states* (not
+ * A company's standing, worked out in SQL — what {@see \Kern\Companies\Ingestion\CompanyStandings} stores on the
+ * company (`ext_companies.status`), and what an import reads of rows not yet stored. Of its ONRC *states* (not
  * the mentions beside them) the most severe ({@see CompanyStatus::mostSevereFirst()}); for a company with no
  * ONRC state, what ANAF said (`ext_company_tax_status.registration_status`); else unknown. Each lookup is off
  * a key — the states' (reg_com, code), the tax snapshot's CUI — so a page of companies costs a page of

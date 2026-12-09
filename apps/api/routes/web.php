@@ -93,9 +93,6 @@ Route::middleware('auth')->group(function () use ($workspaces): void {
     // page itself, rather than shown an empty one.
     Route::get('/admin/settings', fn () => Inertia::render('admin/settings'))
         ->middleware('permission:system.settings.view')->name('admin.settings');
-    Route::get('/admin/users', fn () => Inertia::render('admin/users'))
-        ->middleware('permission:users.view')->name('admin.users');
-
     /*
      * The audit trail, at the root rather than under `/admin`.
      *
@@ -124,6 +121,10 @@ if ($workspaces->has(Workspace::TaxOs)) {
          * The screen draws itself from `GET /api/v1/setup/requirements`; no prop, no domain model.
          */
         Route::get('/setup', fn () => Inertia::render('setup/index'))->name('setup');
+
+        // The people who work in TaxOS: theirs to administer, not the register's (routes/api.php says why).
+        Route::get('/admin/users', fn () => Inertia::render('admin/users'))
+            ->middleware('permission:users.view')->name('admin.users');
 
         Route::get('/dashboard', fn () => Inertia::render('dashboard'))->name('dashboard');
 

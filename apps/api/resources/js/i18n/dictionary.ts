@@ -50,6 +50,8 @@ export interface Dictionary {
             taxos: string;
             companies: string;
             switchTo: string;
+            /** One line under each workspace's name in the workspace menu: what it is for. */
+            hints: { taxos: string; companies: string };
             /** After an address of another workspace was answered with this one's home. `{name}`: that workspace. */
             crossed: string;
         };
@@ -2268,8 +2270,6 @@ export interface Dictionary {
             disableTitle: string;
             disableHint: string;
             disableWarning: string;
-            currentPassword: string;
-            currentPasswordHint: string;
             totpDisabled: string;
             totpDisableFailed: string;
             managePasskeys: string;
@@ -2875,19 +2875,27 @@ export interface Dictionary {
             empty: string;
             emptyHint: string;
             /** The latest run's facts, on each source's card. */
-            lastRun: string;
-            lastImport: string;
             never: string;
-            rows: string;
-            file: string;
-            size: string;
-            published: string;
+            sourcesTitle: string;
+            columns: { source: string; lastImport: string; file: string; runs: string };
+            /** `{count}`: rows the import wrote. */
+            rowsWritten: string;
             original: string;
-            openOriginal: string;
             evidence: string;
-            downloadEvidence: string;
-            noEvidence: string;
-            recentRuns: string;
+            /** `{count}`: files the source keeps. */
+            filesButton: string;
+            /** `{source}`: the source's name. */
+            filesTitle: string;
+            filesDescription: string;
+            filesEmpty: string;
+            filesFailed: string;
+            filesUnit: string;
+            /** Before the time a file was imported. */
+            importedLabel: string;
+            /** The file the record rests on now. */
+            current: string;
+            /** `{when}`: the date its publisher gave the file. */
+            publishedOn: string;
             referenceTitle: string;
             referenceDescription: string;
             openTasks: string;

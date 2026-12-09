@@ -8,7 +8,12 @@ import {
     parseAccessOverview,
     parseKeyApiReference,
 } from '../types/companiesAccess';
-import { type CompaniesStatus, parseCompaniesStatus } from '../types/companies';
+import {
+    type CompaniesStatus,
+    type CompanySourceFiles,
+    parseCompaniesStatus,
+    parseCompanySourceFiles,
+} from '../types/companies';
 import {
     type CompanyProfile,
     type CompanySummary,
@@ -24,6 +29,18 @@ import {
  */
 export async function getCompaniesStatus(): Promise<CompaniesStatus> {
     return parseCompaniesStatus(JSON.parse(await apiRequest('/v1/companies/status')));
+}
+
+/**
+ * `GET /api/v1/companies/status/sources/{source}/files?page=` — every file a source keeps a copy of, newest
+ * first, a page at a time; the page size is the package's own, read back from the answer.
+ */
+export async function getSourceFiles(source: string, page: number): Promise<CompanySourceFiles> {
+    const query = new URLSearchParams({ page: String(page) }).toString();
+
+    return parseCompanySourceFiles(
+        JSON.parse(await apiRequest(`/v1/companies/status/sources/${encodeURIComponent(source)}/files?${query}`)),
+    );
 }
 
 /**

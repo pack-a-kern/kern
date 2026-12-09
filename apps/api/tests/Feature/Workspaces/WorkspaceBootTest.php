@@ -58,10 +58,21 @@ it('serves only the company register where it alone is installed', function (): 
 it('serves the shared pages whatever the installation runs', function (string $workspaces): void {
     $uris = urisWith($workspaces);
 
-    foreach (['account', 'audit', 'admin/settings', 'admin/users', 'admin/jobs', 'admin/tasks'] as $page) {
+    foreach (['account', 'audit', 'admin/settings', 'admin/jobs', 'admin/tasks'] as $page) {
         expect($uris)->toContain($page);
     }
 })->with(['taxos', 'companies', 'taxos,companies']);
+
+it('administers people only where TaxOS is installed: a register alone has its operator and its API keys', function (string $workspaces, bool $administers): void {
+    $uris = urisWith($workspaces);
+
+    foreach (['admin/users', 'api/v1/admin/users', 'api/v1/admin/access', 'api/v1/admin/users/{user}/roles', 'api/v1/admin/users/{user}/impersonate'] as $uri) {
+        expect(in_array($uri, $uris, true))->toBe($administers, $uri);
+    }
+
+    // Stopping an impersonation is not administering anyone: whoever is being impersonated must be able to.
+    expect($uris)->toContain('api/v1/admin/impersonation/stop');
+})->with([['taxos', true], ['taxos,companies', true], ['companies', false]]);
 
 it('does not start without KERN_WORKSPACES', function (): void {
     $process = artisanWith('', 'about');

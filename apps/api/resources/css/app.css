@@ -547,6 +547,16 @@ input.ctl[readonly] {
     cursor: default;
 }
 
+/* Inside a group the read-only ground belongs to the group, not to the field: painted on the field alone it
+   stopped at the field's edge, and the strip around a button beside it (Copy, Change, Replace key) kept the
+   card's colour — a band of another ground around the button. */
+.input-group:has(> .input-group-field > input.ctl[readonly]) {
+    background: color-mix(in oklab, var(--muted) 55%, var(--card));
+}
+.input-group input.ctl[readonly] {
+    background: transparent;
+}
+
 /*
  * A field the browser filled in keeps the field's own look. Chrome paints an autofilled field a pale
  * blue, behind its `!important`, and its text near-black — on a dark card, dark on dark. The fill is
@@ -776,6 +786,21 @@ input:-webkit-autofill:focus {
 
 .btn-group > *:hover {
     background: var(--secondary);
+}
+
+/* A group that takes its row's width on a phone, each member an equal share: a pair of actions under the thing
+   they act on, where a group at its own width would leave most of the row empty beside it. From `sm` it is its
+   own width again. */
+@media (width < 40rem) {
+    .btn-group-fill {
+        display: flex;
+        width: 100%;
+    }
+
+    .btn-group-fill > * {
+        flex: 1 1 0;
+        justify-content: center;
+    }
 }
 
 /* The chosen segment of a segmented control. Fill only — a border would be a second edge inside a
@@ -5560,6 +5585,13 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
     background: color-mix(in oklab, var(--muted) 60%, var(--foreground) 8%);
 }
 
+/* A button in a field (Copy, Change, Replace key) wears a hairline of its own, so it reads as something to press
+   rather than a darker patch of the field. Not a ghost one — a password's eye is an adjustment of the field, and
+   stays part of it. */
+.input-group-action > :not([data-variant='ghost']) {
+    border: 1px solid var(--ctl-border);
+}
+
 /* `ApiConsole`'s answer: the body as the API sent it, scrolled in its own box so a long one never stretches the
    page; selectable, unlike a command, since a reader copies a part of it. */
 .api-console-answer {
@@ -5576,38 +5608,21 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
     tab-size: 2;
 }
 
-/* `CopyField`: a value shown once, to copy. One muted ground whatever the focus — it is a value, not a field
-   waiting for input — and a copy button fused inside its right edge in the accent colour, rounded like the
-   group's other chips on hover as at rest. */
-.copy-field,
-.copy-field:has(:focus-visible) {
-    background: var(--muted);
-}
+/* `CopyField`: a value shown once, to copy — read-only, so its ground is the read-only one below, focused or
+   not: it is a value, not a field waiting for input. */
 .copy-field .ctl,
 .copy-field .ctl:focus-visible {
     color: var(--foreground);
     cursor: text;
 }
-.copy-field .input-group-action > .copy-field-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding-inline: 10px;
-    border-radius: var(--radius-md);
-    background: color-mix(in oklab, var(--info) 14%, transparent);
-    color: var(--info);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.12s ease;
-}
-.copy-field .input-group-action > .copy-field-button:hover {
-    background: color-mix(in oklab, var(--info) 22%, transparent);
-}
-.copy-field .input-group-action > .copy-field-button:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 1px;
+/* A primary button not yet usable ("Send" before a key is given) is drawn muted rather than faded: the
+   library's half opacity turned white on blue into grey on murky blue in the dark theme, too faint to read
+   what the button will do. Muted ground and text say "not yet" and stay legible in both themes. */
+button[data-variant='default']:disabled {
+    opacity: 1;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    border-color: var(--border);
 }
 
 /* A disabled control still has to be readable: it is showing a real value, not an empty field

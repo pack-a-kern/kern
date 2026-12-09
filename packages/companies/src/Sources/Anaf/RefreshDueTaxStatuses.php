@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Kern\Companies\Sources\Anaf;
 
-use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Carbon;
 use Kern\Companies\Config\AnafConfig;
+use Kern\Companies\Enums\CompanyStatus;
 use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Ingestion\RunResult;
@@ -14,7 +14,6 @@ use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyTaxStatus;
 use Kern\Companies\Models\SourceRun;
 use Kern\Companies\Reference\ReferenceData;
-use Kern\Companies\Sources\Onrc\CompanyStanding;
 use RuntimeException;
 use Throwable;
 
@@ -86,13 +85,12 @@ final readonly class RefreshDueTaxStatuses
         $companies = (new Company())->getTable();
         $statuses = (new CompanyTaxStatus())->getTable();
 
-        $connection = (new Company())->getConnection();
-        $grammar = $connection->getQueryGrammar();
-        $standing = new Expression('not (' . CompanyStanding::radiated($connection, $grammar->wrap("{$companies}.reg_com"), $grammar->wrap("{$companies}.cui")) . ')');
+        $radiated = CompanyStatus::Radiated->value;
+        $standing = static fn ($query) => $query->where(static fn ($live) => $live->whereNull("{$companies}.status")->orWhere("{$companies}.status", '<>', $radiated));
 
         /** @var list<string> $never */
         $never = Company::query()
-            ->whereRaw($standing)
+            ->where($standing)
             ->whereNotExists(static fn ($query) => $query->selectRaw('1')->from($statuses)->whereColumn("{$statuses}.cui", "{$companies}.cui"))
             ->limit($limit)
             ->pluck('cui')
@@ -107,7 +105,7 @@ final readonly class RefreshDueTaxStatuses
             ->where('checked_at', '<', Carbon::now()->subDays($this->config->statusTtlDays))
             ->whereExists(static fn ($query) => $query->selectRaw('1')->from($companies)
                 ->whereColumn("{$companies}.cui", "{$statuses}.cui")
-                ->whereRaw($standing))
+                ->where($standing))
             ->orderBy('checked_at')
             ->limit($limit - count($never))
             ->pluck('cui')

@@ -4,23 +4,22 @@ declare(strict_types=1);
 
 namespace Kern\Companies\Models;
 
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Kern\Companies\Enums\CaenRevision;
 use Kern\Companies\Enums\CompanyStatus;
+use Kern\Companies\Ingestion\CompanyStandings;
 use Kern\Companies\Models\Concerns\HasPlace;
-use Kern\Companies\Sources\Onrc\CompanyStanding;
 
 /**
  * A Romanian company's public identity — see the migration that creates `ext_companies`. Keyed
- * by CUI. Its standing is not a column: a query that shows it asks for it ({@see scopeWithStatus()}).
+ * by CUI. Its standing is stored, written by {@see CompanyStandings} from ONRC's states and ANAF's word.
  *
  * @property string $cui
  * @property string|null $reg_com
  * @property string $name
  * @property string|null $legal_form
- * @property CompanyStatus|null $status only when read {@see scopeWithStatus()}
+ * @property CompanyStatus|null $status null until first written
  * @property string|null $caen_code
  * @property CaenRevision|null $caen_revision
  * @property int|null $place_name_id
@@ -64,17 +63,4 @@ final class Company extends Model
         'first_seen_at' => 'datetime',
         'missing_since' => 'datetime',
     ];
-
-    /**
-     * Read each company with its standing ({@see CompanyStanding::of()}): a lookup per company read, off a key.
-     *
-     * @param  Builder<self>  $query
-     */
-    public function scopeWithStatus(Builder $query): void
-    {
-        $table = $query->getQuery()->getGrammar()->wrapTable($this->getTable());
-
-        $query->addSelect("{$this->getTable()}.*")
-            ->selectRaw(CompanyStanding::of($this->getConnection(), "{$table}.reg_com", "{$table}.cui") . ' as status');
-    }
 }

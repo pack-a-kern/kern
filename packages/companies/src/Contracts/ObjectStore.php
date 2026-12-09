@@ -29,6 +29,15 @@ interface ObjectStore
     public function readStream(string $key);
 
     /**
+     * Keep only the newest `$keep` copies of one file: every key `{$folder}/{anything}/{$fileName}`, newest first by
+     * when it was written; the rest are deleted. `$current` — the copy just stored — is never deleted, nor any copy
+     * written after it, so two imports of one file at once cannot take each other's copy. Returns the keys deleted.
+     *
+     * @return list<string>
+     */
+    public function keepNewest(string $folder, string $fileName, int $keep, string $current): array;
+
+    /**
      * Delete everything this store holds — every key under its prefix, and nothing outside it. Returns how many
      * objects were deleted. Only the module's purge calls it.
      */

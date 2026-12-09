@@ -114,7 +114,8 @@ All configuration is environment-only; see `.env.example` for the annotated list
   before it is answered 429. A plan's own limits are edited in the admin.
 - `COMPANIES_HTTP_*` — user agent, timeout, and the **allow-list of hosts** the package may fetch from. A
   request (or a redirect) to any other host is refused before it leaves.
-- `COMPANIES_STORAGE_*` — the disk and key prefix the published files are kept under as evidence (the
+- `COMPANIES_STORAGE_*` — the disk and key prefix the published files are kept under as evidence, and how
+  many copies of one file are kept (`KEEP_COPIES`; older ones are deleted as a new one is stored) (the
   bulk registers, GeoNames). The two live lookups keep no raw answer: the courts' portal names every party
   to a case, private persons among them, and ANAF's answer carries addresses, telephones and, for a sole
   trader, a person's name — only the facts read from them are stored.
@@ -131,7 +132,8 @@ All configuration is environment-only; see `.env.example` for the annotated list
 - `COMPANIES_ANAF_*`, `COMPANIES_PORTAL_*` — the ANAF v9 VAT
   service (CUIs per request, how long a snapshot is current, companies per background round, and the least
   time between two requests, held across every process), and the courts' portal — with
-  `COMPANIES_PORTAL_REFRESH_HOURS`, how long a company's cases stand before a visitor may ask the portal again.
+  `COMPANIES_PORTAL_REFRESH_HOURS`, how long a company's cases stand before a visitor may ask the portal again,
+  and `COMPANIES_PORTAL_LOOKUPS_PER_MINUTE`, how many lookups visitors may set off a minute across the installation.
 - `COMPANIES_PROCUREMENT_SUSPECT_ABOVE_LEI`, `COMPANIES_PROCUREMENT_CORRECTION_DAYS` — the direct-acquisition
   value check (below): the value above which one is looked at, and how many days a correcting notice may follow.
 - `COMPANIES_SEARCH_*` — the name-search result cap and how many recent contracts a profile shows.
@@ -163,7 +165,7 @@ each has its own discovery query, and a decoder is never read from a stale bundl
 | `OD_FIRME` (~650 MB) | Firme | `^` | `ext_companies` (identity, address), `ext_company_former_registrations` | `companies:import-onrc` |
 | `OD_STARE_FIRMA` (~90 MB) | Firme | `^` | `ext_company_state_codes`, and `ext_companies.status` from them | `companies:import-onrc` |
 | `N_STARE_FIRMA` | Nomenclatoare | `^` | `ext_company_states` (code → phrase, standing, state or mention) | `companies:import-onrc` |
-| `OD_CAEN_AUTORIZAT` (~440 MB) | Firme | `^` | `ext_company_caen` (authorised activities) | `companies:import-authorized-caen` |
+| `OD_CAEN_AUTORIZAT` (~440 MB) | Firme | `^` | `ext_company_caen` (authorised activities) | `companies:import-onrc` |
 | `N_CAEN` | Nomenclatoare | `^` | `ext_caen_codes` (nomenclature, both revisions) | `companies:import-references` |
 | `N_VERSIUNE_CAEN` | Nomenclatoare | `^` | decodes the CAEN edition → revision | `companies:import-references` |
 | `siruta_s…csv` | SIRUTA | `;` | `ext_siruta` (territory) | `companies:import-references` |
@@ -322,13 +324,12 @@ to start, recorded as a failed run that says so (`ReferenceData`).
 
 ```bash
 php artisan companies:import-references      # SIRUTA + GeoNames, CAEN (N_CAEN), the taxpayer register — run first
-php artisan companies:import-onrc            # states, then the company base record (OD_STARE_FIRMA, OD_FIRME)
-php artisan companies:import-onrc --only=firme
+php artisan companies:import-onrc            # states, the company base record, then the authorised activities (OD_STARE_FIRMA, OD_FIRME, OD_CAEN_AUTORIZAT)
+php artisan companies:import-onrc --only=firme   # or status, or caen
 php artisan companies:import-onrc --max-removed-percent=40   # this run only, after checking a large change is real
 php artisan companies:import-onrc --only=firme --force       # read the firm register again though unchanged (after clearing the companies)
-php artisan companies:import-authorized-caen # every authorised activity per company (~440 MB, ~15M rows)
 php artisan companies:import-financials      # latest year of accounts / bilanț (Ministry of Finance); --from=2018 for every year since
-php artisan companies:import-procurement-reports           # the latest year of SEAP procurement (ADR open data)
+php artisan companies:import-procurement-reports           # the latest year of SEAP procurement (ADR open data), then the totals and rankings
 php artisan companies:import-procurement-reports --year=2025   # …or a past year, to backfill
 php artisan companies:import-procurement-reports --force       # read every file again, changed or not
 ```
@@ -433,6 +434,25 @@ An existing company keeps its name, standing and address from ONRC; only the CAE
 registration state (`RADIERE din data …`) and ONRC's state names are read by one shared matcher
 (`CompanyStatus::fromRegisterWord`), so both sources agree. The tax snapshot also keeps the date the company
 joined RO e-Factura (`efactura_since`).
+
+**Procurement details from e-licitatie, on opening and in the background:**
+
+```bash
+php artisan companies:fetch-procurement-details              # one round: the records due
+php artisan companies:fetch-procurement-details DA41116398   # one record, now
+```
+
+The open-data reports leave out what only SEAP's own site shows: a direct acquisition's articles (quantity, unit,
+prices), terms and state; a notification's document and contract date; a notice's lots, awarded or cancelled and
+why. Each record is found by its number in its kind's list (`DA…`, `DAN…`, `CAN…`), then read by e-licitatie's id,
+and kept in tables of its own (`ext_seap_*_details`, `…_items`, `…_lots`) that a report import never touches. Opening a
+record (`GET procurement/{kind}/{id}`) reads it when due — a direct acquisition or notification there and then, a
+notice queued (`live.pending`) — and the round reads the rest. A record is due when never read; again after
+`COMPANIES_ELICITATIE_REFRESH_HOURS` while its state can change, never once final; a number e-licitatie does not
+know, after each of `COMPANIES_ELICITATIE_NOT_FOUND_RETRY_DAYS`, then never. A 429, server error or timeout only
+puts the record off (after `COMPANIES_ELICITATIE_MAX_FAILURES` in a row, for good: some notices with hundreds
+of lots take e-licitatie longer than a request may); a 403 or an answer not understood stops every read for `COMPANIES_ELICITATIE_PAUSE_MINUTES`.
+No person's name, e-mail, telephone or platform account is ever read out of an answer.
 
 ## Reading the record
 
@@ -608,8 +628,9 @@ lane is green and the Postgres-specific behaviour is covered by the embedded sui
   a per-CUI live lookup for a filing newer than that is a planned addition and awaits a verified endpoint.
 - **CAEN filtering** matches both the *principal* activity (one per company, from ANAF, on `ext_companies`)
   and every *authorised* activity (`ext_company_caen`, from ONRC `OD_CAEN_AUTORIZAT`). The authorised set is
-  the heavy one — ~440 MB, ~15 million rows — so it is its own source (`companies:import-authorized-caen`,
-  and a scheduled runner): a real weight on the database, carried because the record is meant to be complete.
+  the heavy one — ~440 MB, ~15 million rows — so it is its own source in the ledger, read as the last step of
+  `companies:import-onrc` (and skipped, like the others, when ONRC has not re-issued it): a real weight on the
+  database, carried because the record is meant to be complete.
   ONRC's `VER_CAEN_AUTORIZAT` is the CAEN *edition* code from `N_VERSIUNE_CAEN` (verified against the data:
   "2" = Versiunea 2008 = Rev.2, "3" = Versiunea 2025 = Rev.3; "0"/"1" are the pre-Rev.2 1998/2003 editions).
   It is stored verbatim as `caen_version` — lossless — and a Rev.2/Rev.3 filter maps onto it, so

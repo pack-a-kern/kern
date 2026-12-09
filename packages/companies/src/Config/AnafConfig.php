@@ -20,6 +20,10 @@ final readonly class AnafConfig
         public int $statusTtlDays,
         public int $refreshPerRun,
         public int $requestIntervalSeconds,
+        /** Whether opening a company whose snapshot is due checks it with ANAF then. */
+        public bool $live,
+        /** How long that check waits for its turn before the page is answered with what is held. */
+        public int $liveWaitSeconds,
     ) {
     }
 }

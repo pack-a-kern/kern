@@ -127,7 +127,12 @@ name. A database the old ones built keeps its tables (`Kern\Platform\Database\Me
 - The page routes split into one group per workspace (`routes/web.php` has TaxOS as one flat `auth` group
   today); API routes likewise. A workspace not installed has no routes at all: its addresses are 404, as
   Companies' are when off.
-- Shared routes stay outside both: sign-in, account, users, settings, audit, jobs, tasks.
+- Shared routes stay outside both: sign-in, account, settings, audit, jobs, tasks.
+- *Amended:* user administration (`/admin/users`, `v1/admin/users*`, `v1/admin/access`) is TaxOS's, not shared.
+  The people it administers — accountants, viewers, the roles they hold on taxpayers — exist only there. A
+  register alone has its operator, made on the server (`kern:admin:create`), and programs with API keys, so it
+  has no such page and no such routes. `kern/platform` ships the controllers and a route class
+  (`UserAdministrationRoutes`) the application mounts inside TaxOS's group.
 - `HandleInertiaRequests` shares `subjects`, `filingDeadline`, `currencies` and `documents` only with TaxOS
   installed; the installed workspaces are shared, so the shell knows them without guessing.
 - With one workspace installed there is no switcher; `/` and the redirect after sign-in go to its home.
@@ -142,6 +147,8 @@ With both installed, the active workspace is **session state**:
   a user across without switching.
 - The menu, the phone bar, notifications, the queue indicator and the taxpayer selector are the active
   workspace's; the shared pages (account, settings) open from either.
+- An API call outside the active workspace has no page to be sent to: it is refused with 409, naming the
+  workspace it belongs to.
 - Who may enter which workspace stays a permission (today SUPER_ADMIN alone for Companies). A role per
   workspace (a Companies-only administrator) can follow without changing this mechanism.
 

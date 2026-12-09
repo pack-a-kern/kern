@@ -11,8 +11,10 @@ import {
     CalendarClock,
     ChartCandlestick,
     ChartColumn,
+    Check,
     CheckCheck,
     ChevronDown,
+    ChevronsUpDown,
     CloudOff,
     Factory,
     FileSpreadsheet,
@@ -63,14 +65,20 @@ import {
 } from '../lib/sharedProps';
 import type { Notice } from '../types/notifications';
 import QueueActivity from './QueueActivity';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuTrigger,
+} from './ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import SubjectSwitcher, { SubjectChooser } from './SubjectSwitcher';
 import { ThemeToggle } from './ShellControls';
 import { signOut } from '../lib/signOut';
 import { useSettingsLink } from '../lib/settingsLink';
 import AppMark from './AppMark';
-import { ButtonGroup, EmptyState, PanelButton } from './panel';
+import { EmptyState, PanelButton } from './panel';
 
 /** A row inside a group: always a page of its own. */
 interface NavChild {
@@ -232,7 +240,8 @@ const ACCOUNT_GROUP: NavLink = {
    write to. Reading and doing are what separate them, so the two that act moved to administration. */
 const AUDIT_ITEM: NavLink = { href: '/audit', label: (d) => d.nav.adminAudit, icon: ScrollText };
 
-const ADMIN_GROUP: NavLink = {
+/* What administers the installation itself, in every workspace: its settings, its queue and its tasks. */
+const SHARED_ADMIN_GROUP: NavLink = {
     id: 'admin',
     label: (d) => d.nav.adminGroup,
     icon: Settings,
@@ -245,7 +254,6 @@ const ADMIN_GROUP: NavLink = {
             icon: Settings,
             permission: 'system.settings.view',
         },
-        { href: '/admin/users', label: (d) => d.nav.adminUsers, icon: Users, permission: 'users.view' },
         { href: '/admin/jobs', label: (d) => d.nav.adminJobs, icon: ListTodo, permission: 'operations.view' },
         {
             href: '/admin/tasks',
@@ -253,6 +261,17 @@ const ADMIN_GROUP: NavLink = {
             icon: CalendarClock,
             permission: 'operations.view',
         },
+    ],
+};
+
+/* TaxOS's, with the people who work in it after the settings: they are administered there and nowhere else
+   (the register has its operator and its API keys, and no one else to administer). */
+const ADMIN_GROUP: NavLink = {
+    ...SHARED_ADMIN_GROUP,
+    children: [
+        ...(SHARED_ADMIN_GROUP.children ?? []).slice(0, 1),
+        { href: '/admin/users', label: (d) => d.nav.adminUsers, icon: Users, permission: 'users.view' },
+        ...(SHARED_ADMIN_GROUP.children ?? []).slice(1),
     ],
 };
 
@@ -282,13 +301,13 @@ const NAV_SECTIONS: Array<{ id: string; heading?: (d: Dictionary) => string; ite
 
 /**
  * The pages every installation has, whatever it runs (ADR 0034 §4): the account — without its taxpayers, which
- * are TaxOS's — the audit trail and the administration. Open from either workspace, and all there is for someone
+ * are TaxOS's — the audit trail and the administration, without its people, who are TaxOS's too. Open from either workspace, and all there is for someone
  * who may enter none.
  */
 const SHARED_SECTION: (typeof NAV_SECTIONS)[number] = {
     id: 'system',
     heading: (d) => d.nav.sections.system,
-    items: [ACCOUNT_ITEM, AUDIT_ITEM, ADMIN_GROUP],
+    items: [ACCOUNT_ITEM, AUDIT_ITEM, SHARED_ADMIN_GROUP],
 };
 
 /**
@@ -1022,65 +1041,105 @@ function switchTo(workspace: Workspace): void {
     router.post(`/workspace/${workspace}`);
 }
 
+const WORKSPACE_ICONS: Record<Workspace, typeof Calculator> = { taxos: Calculator, companies: Factory };
+
 /**
- * TaxOS or the company register (ADR 0034 §5). Drawn only for someone who may enter both of those installed;
- * everyone else has one workspace and never sees the choice. Pressing one switches the session into it and
- * opens its home. On the rail, one button that crosses to the other.
+ * Which workspace you are in, and the way into another (ADR 0034 §5). The sidebar's head — the product's mark,
+ * its name, and the workspace under it — opens a menu of the workspaces this person may enter, the current one
+ * checked. On the rail and the phone's bar, where the head has no room, the workspace's own mark opens the same
+ * menu. Someone with one workspace sees the head alone, and nothing on the rail or the bar.
  */
-function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }): JSX.Element | null {
+function WorkspaceMenu({ placement = 'head' }: { placement?: 'head' | 'rail' | 'bar' }): JSX.Element | null {
     const { t } = useTranslation();
+    const appName = useAppName();
     const { enterable, active } = useWorkspaces();
 
     if (enterable.length < 2 || active === null) {
-        return null;
+        return placement === 'head' ? <SidebarBrand /> : null;
     }
 
-    const icons: Record<Workspace, typeof Calculator> = { taxos: Calculator, companies: Factory };
-    const options = enterable.map((value) => ({
-        value,
-        label: t((d) => d.nav.workspaces[value]),
-        icon: icons[value],
-    }));
+    const label = t((d) => d.nav.workspaces.label);
+    const name = t((d) => d.nav.workspaces[active]);
+    const ActiveIcon = WORKSPACE_ICONS[active];
+    const triggerLabel = `${label}: ${name}`;
 
-    if (collapsed) {
-        const other = options.find((option) => option.value !== active);
-
-        if (other === undefined) {
-            return null;
-        }
-
-        const label = t((d) => d.nav.workspaces.switchTo).replace('{name}', other.label);
-
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <PanelButton
-                        inline
-                        className="justify-center px-2"
-                        aria-label={label}
-                        onClick={() => {
-                            switchTo(other.value);
-                        }}
-                    >
-                        <other.icon className="size-4" aria-hidden="true" />
-                    </PanelButton>
-                </TooltipTrigger>
-                <TooltipContent side="right">{label}</TooltipContent>
-            </Tooltip>
+    const icon = <ActiveIcon className="size-4" aria-hidden="true" />;
+    // Each place's own button: the head's, the rail's panel button, the bar's icon button like its neighbours.
+    const trigger =
+        placement === 'head' ? (
+            <button
+                type="button"
+                className="focus-ring -ml-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 text-left hover:bg-slate-50 dark:hover:bg-[#33363B]"
+                aria-label={triggerLabel}
+            >
+                <AppMark className="size-8" />
+                <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold tracking-[-.02em]">{appName}</span>
+                    <span className="text-ink-400 block truncate text-2xs">{name}</span>
+                </span>
+                <ChevronsUpDown className="text-ink-400 size-3.5 shrink-0" aria-hidden="true" />
+            </button>
+        ) : placement === 'rail' ? (
+            <PanelButton inline className="justify-center px-2" aria-label={triggerLabel}>
+                {icon}
+            </PanelButton>
+        ) : (
+            <button
+                type="button"
+                className="shell-control bar-icon size-8 justify-center px-0"
+                aria-label={triggerLabel}
+            >
+                {icon}
+            </button>
         );
-    }
 
     return (
-        <nav aria-label={t((d) => d.nav.workspaces.label)}>
-            <ButtonGroup
-                stretch
-                value={active}
-                options={options}
-                onChange={(next) => {
-                    switchTo(next);
-                }}
-            />
-        </nav>
+        <DropdownMenu>
+            {placement === 'rail' ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">{triggerLabel}</TooltipContent>
+                </Tooltip>
+            ) : (
+                <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+            )}
+            <DropdownMenuContent
+                align="start"
+                side={placement === 'rail' ? 'right' : 'bottom'}
+                collisionPadding={12}
+                className="w-64"
+            >
+                <DropdownMenuLabel className="text-ink-400 text-2xs">{label}</DropdownMenuLabel>
+                {enterable.map((value) => {
+                    const Icon = WORKSPACE_ICONS[value];
+                    const current = value === active;
+
+                    return (
+                        <DropdownMenuItem
+                            key={value}
+                            aria-current={current ? 'true' : undefined}
+                            className="items-start gap-2.5"
+                            onSelect={() => {
+                                if (!current) {
+                                    switchTo(value);
+                                }
+                            }}
+                        >
+                            <Icon className="mt-0.5 size-4" aria-hidden="true" />
+                            <span className="min-w-0 flex-1">
+                                <span className="block font-semibold">{t((d) => d.nav.workspaces[value])}</span>
+                                <span className="text-ink-400 mt-0.5 block text-2xs leading-4">
+                                    {t((d) => d.nav.workspaces.hints[value])}
+                                </span>
+                            </span>
+                            {current && <Check className="text-accent-600 mt-0.5 size-4" aria-hidden="true" />}
+                        </DropdownMenuItem>
+                    );
+                })}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 
@@ -1115,9 +1174,11 @@ function SidebarBody({ collapsed, currentUrl }: { collapsed: boolean; currentUrl
 
     return (
         <>
-            <div className={cn(collapsed ? 'px-2 pb-1' : 'px-2.5 pb-1')}>
-                <WorkspaceSwitcher collapsed={collapsed} />
-            </div>
+            {collapsed && (
+                <div className="px-2 pb-1">
+                    <WorkspaceMenu placement="rail" />
+                </div>
+            )}
 
             <SidebarNav collapsed={collapsed} currentUrl={currentUrl} />
 
@@ -1278,7 +1339,7 @@ export default function AppShell({ children }: { children: ReactNode }): JSX.Ele
                     )}
                 >
                     <div className="flex h-14 items-center gap-2 px-3">
-                        {!collapsed && <SidebarBrand />}
+                        {!collapsed && <WorkspaceMenu />}
                         <button
                             type="button"
                             className="focus-ring border-border dark:bg-card ml-auto grid size-8 place-items-center rounded-lg border bg-white text-slate-500 hover:bg-slate-50 dark:hover:bg-[#33363B]"
@@ -1301,7 +1362,7 @@ export default function AppShell({ children }: { children: ReactNode }): JSX.Ele
                             here, first in the bar where the menu button was, as the switcher's compact
                             mark. From `lg` it is at the sidebar's foot. */}
                         <div className="flex min-w-0 items-center gap-2 lg:hidden">
-                            <WorkspaceSwitcher collapsed />
+                            <WorkspaceMenu placement="bar" />
                             {activeWorkspace === 'taxos' && <SubjectSwitcher bare />}
                         </div>
                         {/*

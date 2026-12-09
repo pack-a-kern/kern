@@ -5,6 +5,8 @@ declare(strict_types=1);
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Kern\Companies\Enums\CompanyStatus;
+use Kern\Companies\Ingestion\CompanyStandings;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyState;
 use Kern\Companies\Models\CompanyStateCode;
@@ -55,6 +57,18 @@ it('streams the evidence copy of a run\'s file, found by the run, and 404s where
     $this->getJson('/api/companies/status/runs/' . Str::uuid() . '/evidence', [OperatorGate::HEADER => '1'])->assertNotFound();
 });
 
+it('lists the files a source keeps, by page, and refuses a source that does not exist', function (): void {
+    seedExempluImpex();
+
+    $this->getJson('/api/companies/status/sources/onrc/files?page=1', [OperatorGate::HEADER => '1'])
+        ->assertOk()
+        ->assertJsonPath('total', 1)
+        ->assertJsonPath('files.0.has_evidence', true)
+        ->assertJsonMissingPath('files.0.evidence_key');
+    $this->getJson('/api/companies/status/sources/nothing/files', [OperatorGate::HEADER => '1'])->assertNotFound();
+    $this->getJson('/api/companies/status/sources/onrc/files?page=0', [OperatorGate::HEADER => '1'])->assertUnprocessable();
+});
+
 it('returns a company profile by CUI, with every ONRC state it holds, its states before the mentions', function (): void {
     seedExempluImpex();
     CompanyState::query()->insert([
@@ -65,6 +79,7 @@ it('returns a company profile by CUI, with every ONRC state it holds, its states
         ['reg_com' => 'J40/1234/2020', 'code' => 2069],
         ['reg_com' => 'J40/1234/2020', 'code' => 1048],
     ]);
+    app(CompanyStandings::class)->refreshAll();
 
     $this->getJson('/api/companies/12345674')
         ->assertOk()
@@ -143,12 +158,17 @@ it('does not take the status or procurement paths for a CUI, and accepts an RO-p
     $this->getJson('/api/companies/status')->assertForbidden();   // the status route, behind its own check
 });
 
-it('gives the table sizes as the summary, and nothing of the runs', function (): void {
+it('gives the table sizes as the summary, the active companies among them, and nothing of the runs', function (): void {
     seedExempluImpex();
+    // Never counted on a request: unknown until a refresh keeps it.
+    $this->getJson('/api/companies/summary')->assertJsonPath('active_companies', null);
+
+    holdsState('J40/1234/2020', CompanyStatus::Active);
 
     $this->getJson('/api/companies/summary')
         ->assertOk()
         ->assertJsonPath('tables.companies', 1)
+        ->assertJsonPath('active_companies', 1)
         ->assertJsonPath('tables_estimated', false)
         ->assertJsonMissingPath('sources');
 });
@@ -167,4 +187,14 @@ it('answers every year of accounts filed, oldest first, and the latest on its ow
         ->assertJsonPath('financial_years.1.turnover_lei', 900)
         ->assertJsonPath('financial_years.1.equity_lei', -5)
         ->assertJsonPath('financials.fiscal_year', 2024);
+});
+
+it('counts the active companies again on its own, for a cache that lost the number', function (): void {
+    seedExempluImpex();
+    holdsState('J40/1234/2020', CompanyStatus::Active);
+    Illuminate\Support\Facades\Cache::flush();
+
+    $this->getJson('/api/companies/summary')->assertJsonPath('active_companies', null);
+    $this->artisan('companies:refresh-standings', ['--count' => true])->assertSuccessful();
+    $this->getJson('/api/companies/summary')->assertJsonPath('active_companies', 1);
 });

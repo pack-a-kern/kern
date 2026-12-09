@@ -93,6 +93,23 @@ return [
             'report' => false,
         ],
 
+        /*
+         * The companies module's evidence: a copy of every public file it imports (the registers, the
+         * balance sheets, the procurement reports), as published. Public data, not a tax document — so
+         * on local disk, apart from the object store that holds the workspaces' documents, which an
+         * installation running both modules would otherwise share with it. Hundreds of MB a file; the
+         * module keeps only the newest few copies of each (COMPANIES_STORAGE_KEEP_COPIES). Never
+         * served: a copy is read through the module's own status controller. `throw`, so a copy that
+         * could not be written fails the import instead of passing for kept.
+         */
+        'companies' => [
+            'driver' => 'local',
+            'root' => storage_path('app/companies'),
+            'serve' => false,
+            'throw' => true,
+            'report' => false,
+        ],
+
         // A physically separate bucket from 's3' — Kern\Documents\Quarantine\
         // QuarantineObjectStore (docs/handoff/022-document-pipeline.md) relies on this being a
         // disk the rest of the application never reads documents from, so an unscanned upload is

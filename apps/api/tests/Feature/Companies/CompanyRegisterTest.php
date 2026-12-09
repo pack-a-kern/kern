@@ -79,7 +79,7 @@ it('reads the overview in a fixed number of queries, the sizes estimated on Post
         ->and($overview['sources'])->toHaveCount(4)
         ->and($overview['tables'])->toHaveKeys(['companies', 'financials', 'procurement', 'authorized_caen'])
         ->and($overview['tables']['companies'])->toBeGreaterThanOrEqual(0)
-        ->and(count(DB::getQueryLog()))->toBeLessThanOrEqual(3);
+        ->and(count(DB::getQueryLog()))->toBeLessThanOrEqual(4); // latest runs, run history, files kept per source, table sizes
 });
 
 /*

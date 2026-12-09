@@ -26,8 +26,8 @@ final class CompaniesTasks
         $module = CompaniesModule::NAME;
 
         return [
-            // The ONRC base record: firms, their states and their authorised activities. The importer compares
-            // the published file's metadata first and re-reads the export only when it has changed.
+            // The ONRC base record: the states, the firms, then their authorised activities (~440 MB more). Each
+            // step compares its published file's metadata first and re-reads the export only when it has changed.
             new OperationTask(
                 key: 'companies.import_onrc',
                 command: 'companies:import-onrc',
@@ -43,8 +43,6 @@ final class CompaniesTasks
             // The reference data every other import needs: SIRUTA with its GeoNames coordinates, the CAEN
             // nomenclature and the Ministry of Finance taxpayer register. Until it has loaded the others refuse.
             new OperationTask(key: 'companies.import_references', command: 'companies:import-references', schedule: 'companies.tasks.import_references', module: $module, long: true),
-            // The authorised-CAEN activities a company holds (ONRC OD_CAEN_AUTORIZAT), after the base record.
-            new OperationTask(key: 'companies.import_authorized_caen', command: 'companies:import-authorized-caen', schedule: 'companies.tasks.import_authorized_caen', module: $module, long: true),
             // The Ministry of Finance yearly company accounts — bilanț. It takes the latest published year.
             new OperationTask(key: 'companies.import_financials', command: 'companies:import-financials', schedule: 'companies.tasks.import_financials', module: $module, long: true),
             // Company accounts from a past year to the latest, oldest first; a year already read is skipped.
@@ -56,7 +54,7 @@ final class CompaniesTasks
                 long: true,
             ),
             // SEAP procurement from ADR's quarterly open-data reports — procedures, contracts, changes, direct
-            // acquisitions.
+            // acquisitions — then the totals and rankings the public pages show, worked out again every run.
             new OperationTask(key: 'companies.import_procurement_reports', command: 'companies:import-procurement-reports', schedule: 'companies.tasks.import_procurement_reports', module: $module, long: true),
             // One past year of SEAP procurement reports: a backfill, run once per older year.
             new OperationTask(
@@ -69,6 +67,9 @@ final class CompaniesTasks
             // A slice of the companies whose ANAF standing is due. A round is 50 requests, the configured
             // interval apart: minutes, past the default queue's limit.
             new OperationTask(key: 'companies.refresh_tax_statuses', command: 'companies:refresh-tax-statuses', schedule: 'companies.tasks.refresh_tax_statuses', module: $module, long: true),
+            // What e-licitatie shows and the procurement reports lack — a direct acquisition's articles, a notice's lots,
+            // the states — for a slice of the records due, the newest first.
+            new OperationTask(key: 'companies.fetch_procurement_details', command: 'companies:fetch-procurement-details', schedule: 'companies.tasks.fetch_procurement_details', module: $module, long: true),
         ];
     }
 }

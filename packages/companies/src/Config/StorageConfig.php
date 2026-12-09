@@ -18,6 +18,8 @@ final readonly class StorageConfig
         public string $downloadDir,
         /** How long another machine's download may sit unwritten before it counts as abandoned. */
         public int $downloadOrphanHours,
+        /** How many copies of one published file are kept as evidence; older ones are deleted as a new one lands. */
+        public int $keepCopies,
     ) {
     }
 

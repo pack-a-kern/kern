@@ -98,15 +98,11 @@ export async function registerPfSubject(input: RegisterPfInput): Promise<string>
 /**
  * `DELETE /api/v1/auth/mfa/totp` — removes the authenticator app.
  *
- * The current password is required again even on an authenticated session: stripping a second
- * factor is exactly what someone holding a stolen session wants to do. An account with no password
- * signs in by passkey, which survives this, so none is asked for.
+ * Behind `verify-recent`: stripping a second factor is exactly what someone holding a stolen session wants
+ * to do, so the step-up prompt asks for a factor first, as it does before every such change.
  */
-export async function disableTotp(currentPassword: string | null): Promise<void> {
-    await apiRequest('/v1/auth/mfa/totp', {
-        method: 'DELETE',
-        body: currentPassword === null ? {} : { current_password: currentPassword },
-    });
+export async function disableTotp(): Promise<void> {
+    await apiRequest('/v1/auth/mfa/totp', { method: 'DELETE' });
 }
 
 /** `GET /api/v1/subjects/counts` — how many taxpayers are in use, and how many of them let an AI read their documents. */

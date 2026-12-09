@@ -22,6 +22,16 @@ use Throwable;
  */
 final class IngestionLedger
 {
+    /** What the process says when it ends with a run still open, by the cause PHP reports. */
+    public const OUT_OF_MEMORY = 'The import ran out of memory and stopped before finishing.';
+
+    public const ENDED = 'The import process ended before finishing.';
+
+    /** @var array<string, SourceRun> the runs open in this process, by id */
+    private static array $open = [];
+
+    private static bool $watching = false;
+
     /**
      * @param  Closure(SourceRun): RunResult  $work  handed its own run, so what it writes can name the run it came from
      */
@@ -33,6 +43,8 @@ final class IngestionLedger
             'status' => RunStatus::Running,
             'started_at' => Carbon::now(),
         ]);
+
+        self::watch($run);
 
         try {
             $result = $work($run);
@@ -59,6 +71,58 @@ final class IngestionLedger
             ]);
 
             throw $e;
+        } finally {
+            unset(self::$open[$run->id]);
+        }
+    }
+
+    /**
+     * Close, as failed, every run this process opened and did not finish — called as the process ends.
+     *
+     * A fatal error does not throw: running out of memory, or a fatal anywhere, ends the process where it stands,
+     * and neither the `catch` nor the `finally` above runs. The run stayed `running` for ever, an import nothing was
+     * doing — on 2026-12-08 a contracts report too large for one slice left one so. A shutdown function still runs
+     * then. Not after a SIGKILL (a worker's timeout): nothing in the process runs after that.
+     *
+     * The message is ours, not PHP's: the fatal's own names a file on the server.
+     *
+     * @param  array{type?: int, message?: string}|null  $error  what `error_get_last()` reports
+     */
+    public static function closeInterrupted(?array $error): void
+    {
+        if (self::$open === []) {
+            return;
+        }
+
+        if (str_contains($error['message'] ?? '', 'Allowed memory size')) {
+            // The limit is still the one that was reached: room for the few queries below.
+            ini_set('memory_limit', (string) (memory_get_usage() + 32 * 1024 * 1024));
+        }
+
+        $message = str_contains($error['message'] ?? '', 'Allowed memory size') ? self::OUT_OF_MEMORY : self::ENDED;
+
+        foreach (self::$open as $id => $run) {
+            unset(self::$open[$id]);
+
+            try {
+                SourceRun::query()->whereKey($id)->where('status', RunStatus::Running)
+                    ->update(['status' => RunStatus::Failed, 'message' => $message, 'finished_at' => Carbon::now()]);
+            } catch (Throwable) {
+                // The database may be what failed. Nothing is left to tell, and a shutdown function must not throw.
+            }
+        }
+    }
+
+    /** Remember a run as open, and — once per process — ask to be told when the process ends. */
+    private static function watch(SourceRun $run): void
+    {
+        self::$open[$run->id] = $run;
+
+        if (! self::$watching) {
+            self::$watching = true;
+            register_shutdown_function(static function (): void {
+                self::closeInterrupted(error_get_last());
+            });
         }
     }
 

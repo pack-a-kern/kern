@@ -40,6 +40,10 @@ export const ro = {
             taxos: 'TaxOS',
             companies: 'Companii',
             switchTo: 'Treci la {name}',
+            hints: {
+                taxos: 'Taxe, documente și declarații',
+                companies: 'Registrul companiilor și accesul API',
+            },
             crossed: 'Pagina aceea este în {name}. Treci la {name} ca s-o deschizi.',
         },
         sections: {
@@ -2410,8 +2414,6 @@ export const ro = {
             disableHint: 'Metoda va fi eliminată de pe acest cont.',
             disableWarning:
                 'Codurile de recuperare nefolosite se șterg și ele, altfel ar rămâne valabile. Conectarea la SPV cere o metodă puternică de autentificare; dacă nu ai passkey, va trebui să reactivezi codul.',
-            currentPassword: 'Parola actuală',
-            currentPasswordHint: 'O cerem din nou, ca o sesiune furată să nu poată elimina a doua metodă.',
             totpDisabled: 'Codul din aplicație a fost dezactivat',
             totpDisableFailed: 'Metoda nu a putut fi dezactivată.',
             managePasskeys: 'Gestionează',
@@ -3163,12 +3165,12 @@ export const ro = {
                     'sources.user_agents': 'Lista de nume de browser',
                     'companies.import_references': 'Import date de referință',
                     'companies.import_onrc': 'Import firme ONRC',
-                    'companies.import_authorized_caen': 'Import CAEN autorizat',
                     'companies.import_financials': 'Import situații financiare',
                     'companies.backfill_financials': 'Recuperare situații financiare dintr-un an',
                     'companies.import_procurement_reports': 'Import achiziții publice (rapoarte)',
                     'companies.backfill_procurement_reports': 'Recuperare achiziții publice dintr-un an',
                     'companies.refresh_tax_statuses': 'Actualizare statut fiscal ANAF',
+                    'companies.fetch_procurement_details': 'Detalii achiziții din e-licitatie',
                 },
                 descriptions: {
                     'holdings.post_payouts':
@@ -3210,19 +3212,19 @@ export const ro = {
                     'companies.import_references':
                         'Localitățile SIRUTA cu coordonatele lor, nomenclatorul CAEN și registrul plătitorilor de la Ministerul Finanțelor. Celelalte importuri de firme așteaptă până s-a încărcat o dată.',
                     'companies.import_onrc':
-                        'Citește registrul firmelor de la ONRC prin data.gov.ro — firmele, starea lor și activitățile autorizate. Reia fișierul de ~650 MB doar când ONRC îl republică.',
-                    'companies.import_authorized_caen':
-                        'Activitățile CAEN autorizate pe care le are fiecare firmă (ONRC OD_CAEN_AUTORIZAT).',
+                        'Citește registrul firmelor de la ONRC prin data.gov.ro — firmele, starea lor și activitățile autorizate. Fiecare fișier (registrul de ~650 MB, activitățile de ~440 MB) e recitit doar când ONRC îl republică.',
                     'companies.import_financials':
                         'Situațiile financiare anuale ale firmelor (bilanț), de la Ministerul Finanțelor. Ia ultimul an publicat.',
                     'companies.backfill_financials':
                         'Situațiile financiare din anul ales până la ultimul publicat, de la cel mai vechi. Un an deja citit este sărit.',
                     'companies.import_procurement_reports':
-                        'Achizițiile publice din rapoartele trimestriale ADR — proceduri, contracte, modificări de contract și achiziții directe.',
+                        'Achizițiile publice din rapoartele trimestriale ADR — proceduri, contracte, modificări de contract și achiziții directe — apoi recalculează totalurile și clasamentele din paginile publice.',
                     'companies.backfill_procurement_reports':
                         'Un an anterior de rapoarte de achiziții publice — o completare, rulată o dată pentru fiecare an mai vechi.',
                     'companies.refresh_tax_statuses':
                         'Verifică la ANAF statutul de TVA și de activitate al firmelor neverificate sau verificate cu mai mult de numărul de zile configurat în urmă, câte o tranșă pe rând; firmele radiate sunt omise.',
+                    'companies.fetch_procurement_details':
+                        'Citește din e-licitatie ce lipsește din rapoartele de achiziții — articolele achizițiilor directe, loturile anunțurilor, stările — pentru o tranșă din înregistrările scadente: cele care așteaptă recitirea, apoi cele mai noi necitite. Un număr pe care e-licitatie nu îl cunoaște este reîncercat de câteva ori, la zile distanță, apoi lăsat.',
                 },
                 details: 'Istoric',
                 detailsTitle: 'Istoricul rulărilor',
@@ -3278,6 +3280,7 @@ export const ro = {
                 geonames: 'Coordonate (GeoNames)',
                 caen: 'Nomenclatorul CAEN',
                 caen_authorized: 'Activități CAEN autorizate',
+                elicitatie: 'Detalii achiziții (e-licitatie)',
             },
             statuses: {
                 running: 'În curs',
@@ -3292,19 +3295,27 @@ export const ro = {
                 'Importurile se pornesc și se programează din Sarcini. „Neschimbat” înseamnă că fișierul publicat nu s-a modificat de la ultimul import, deci nu s-a descărcat nimic.',
             empty: 'Nicio sursă nu a rulat încă',
             emptyHint: 'Pornește din Sarcini, cu datele de referință mai întâi; rezultatul apare aici.',
-            lastRun: 'Ultima rulare',
-            lastImport: 'Ultimul import',
             never: 'Niciodată',
-            rows: 'Rânduri',
-            file: 'Fișier',
-            size: 'Dimensiune',
-            published: 'Publicat',
+            sourcesTitle: 'Surse',
+            columns: {
+                source: 'Sursă',
+                lastImport: 'Ultimul import',
+                file: 'Fișierul curent',
+                runs: 'Ultimele rulări',
+            },
+            rowsWritten: '{count} rânduri',
             original: 'Original',
-            openOriginal: 'Deschide fișierul publicat',
             evidence: 'Copia noastră',
-            downloadEvidence: 'Descarcă',
-            noEvidence: 'Nepăstrată pentru această rulare',
-            recentRuns: 'Rulări recente',
+            filesButton: 'Fișiere ({count})',
+            filesTitle: '{source} – fișiere',
+            filesDescription:
+                'Fiecare fișier importat și păstrat, cele mai noi primele: originalul pe site-ul publicatorului și copia noastră, exact cum a fost citită.',
+            filesEmpty: 'Niciun fișier păstrat încă',
+            filesFailed: 'Fișierele nu au putut fi încărcate.',
+            filesUnit: 'fișiere',
+            importedLabel: 'Importat',
+            current: 'Curent',
+            publishedOn: 'publicat {when}',
             referenceTitle: 'Alte tabele',
             referenceDescription:
                 'Statutul fiscal și activitățile fiecărei firme, plus nomenclatoarele care le decodifică.',

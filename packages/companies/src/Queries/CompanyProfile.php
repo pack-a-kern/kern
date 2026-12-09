@@ -27,7 +27,7 @@ use Kern\Companies\Support\Value;
  */
 final readonly class CompanyProfile
 {
-    public function __construct(private SearchConfig $config, private ProcurementRecords $procurement)
+    public function __construct(private SearchConfig $config, private ProcurementRecords $procurement, private SameAddress $sameAddress)
     {
     }
 
@@ -39,7 +39,7 @@ final readonly class CompanyProfile
             return null;
         }
 
-        $company = Company::query()->withStatus()->with('place.county', 'place.locality')->where('cui', $normalized)->first();
+        $company = Company::query()->with('place.county', 'place.locality')->where('cui', $normalized)->first();
 
         if ($company === null) {
             return null;
@@ -60,6 +60,7 @@ final readonly class CompanyProfile
             recentProcurement: $this->procurement->page(new ProcurementFilter(supplier: $normalized), 1, $this->config->profileContracts)->records,
             formerRegistrations: array_values(CompanyFormerRegistration::query()->withStatus()->with('place')->where('cui', $normalized)
                 ->orderByDesc('registered_at')->get()->all()),
+            sameAddress: $this->sameAddress->page($company, 1, SameAddress::FIRST),
         );
     }
 

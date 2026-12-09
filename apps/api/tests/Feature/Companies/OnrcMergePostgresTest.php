@@ -7,6 +7,7 @@ namespace Tests\Feature\Companies\OnrcMergePostgresTest;
 use Illuminate\Support\Facades\DB;
 use Kern\Companies\Enums\CompanyStatus;
 use Kern\Companies\Ingestion\CompanyChanges;
+use Kern\Companies\Ingestion\CompanyStandings;
 use Kern\Companies\Ingestion\SnapshotRefused;
 use Kern\Companies\Ingestion\SnapshotSync;
 use Kern\Companies\Models\Company;
@@ -60,7 +61,10 @@ function states(array $pairs): void
 
 function standing(string $cui): ?CompanyStatus
 {
-    return Company::query()->withStatus()->where('cui', $cui)->sole()->status;
+    // As the import does once the merge is written.
+    app(CompanyStandings::class)->refresh([$cui]);
+
+    return Company::query()->where('cui', $cui)->sole()->status;
 }
 
 it('inserts new companies as the file gives them, and writes nothing for an unchanged file', function (): void {

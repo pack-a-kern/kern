@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use JsonException;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Enums\SourceName;
+use Kern\Companies\Ingestion\CompanyStandings;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyTaxStatus;
 use Kern\Companies\Reference\PlaceNames;
@@ -37,19 +38,31 @@ final readonly class RefreshTaxStatus
         private AnafConfig $config,
         private PrincipalCaen $principalCaen,
         private PlaceNames $places,
+        private CompanyStandings $standings,
     ) {
     }
 
-    /** The held snapshot while it is current; otherwise ANAF's answer. Null when ANAF does not know the CUI. */
-    public function refreshIfStale(string $cui): ?CompanyTaxStatus
+    /**
+     * The held snapshot while it is current; otherwise ANAF's answer. Null when ANAF does not know the CUI. With
+     * `$waitSeconds`, the turn to ask ANAF is waited for no longer than that.
+     */
+    public function refreshIfStale(string $cui, ?int $waitSeconds = null): ?CompanyTaxStatus
     {
         $held = CompanyTaxStatus::query()->find($cui);
 
-        if ($held !== null && $held->checked_at->greaterThan(Carbon::now()->subDays($this->config->statusTtlDays))) {
+        if ($held !== null && ! $this->isStale($held)) {
             return $held->found ? $held : null;
         }
 
-        return $this->refresh($cui);
+        $this->check([$cui], $waitSeconds);
+
+        return CompanyTaxStatus::query()->where('found', true)->find($cui);
+    }
+
+    /** Whether a snapshot has outlived `statusTtlDays` — when the background refresh and a page alike ask again. */
+    public function isStale(?CompanyTaxStatus $held): bool
+    {
+        return $held === null || ! $held->checked_at->greaterThan(Carbon::now()->subDays($this->config->statusTtlDays));
     }
 
     /** ANAF's answer now, whatever is held. Null when ANAF does not know the CUI. */
@@ -65,7 +78,7 @@ final readonly class RefreshTaxStatus
      *
      * @param  list<string>  $cuis  normalised CUIs
      */
-    public function check(array $cuis): TaxCheck
+    public function check(array $cuis, ?int $waitSeconds = null): TaxCheck
     {
         if ($cuis === []) {
             return new TaxCheck(0, 0);
@@ -76,7 +89,7 @@ final readonly class RefreshTaxStatus
         }
 
         $now = Carbon::now();
-        $response = $this->client->tva($cuis, $now->format('Y-m-d'));
+        $response = $this->client->tva($cuis, $now->format('Y-m-d'), $waitSeconds);
 
         if (! $response->successful()) {
             throw new RuntimeException("ANAF answered {$response->status}.");
@@ -128,6 +141,9 @@ final readonly class RefreshTaxStatus
         }
 
         $this->enrichCompanies($companies, $now);
+        // ANAF's word decides the standing of a company ONRC does not list. (An all-digit CUI became an integer
+        // key; the column is text.)
+        $this->standings->refresh(array_map(strval(...), array_keys($statuses)));
 
         $foundCount = count(array_filter($statuses, static fn (array $row): bool => $row['found'] === true));
 

@@ -34,6 +34,7 @@ final readonly class CompaniesConfig
         public BulkSourceConfig $mfinante,
         public BulkSourceConfig $procurement,
         public ProcurementChecksConfig $procurementChecks,
+        public ElicitatieConfig $elicitatie,
         public BulkSourceConfig $payers,
         /** @var list<FinancialFile> the kinds of filer read from each year's accounts, the first choosing the year */
         public array $financialFiles,
@@ -56,6 +57,7 @@ final readonly class CompaniesConfig
                 prefix: self::dedicatedPath($config, 'companies.storage.prefix', 'COMPANIES_STORAGE_PREFIX', absolute: false),
                 downloadDir: self::dedicatedPath($config, 'companies.storage.download_dir', 'COMPANIES_STORAGE_DOWNLOAD_DIR', absolute: true),
                 downloadOrphanHours: self::intInRange($config, 'companies.storage.download_orphan_hours', 'COMPANIES_STORAGE_DOWNLOAD_ORPHAN_HOURS', 1, 720),
+                keepCopies: self::intInRange($config, 'companies.storage.keep_copies', 'COMPANIES_STORAGE_KEEP_COPIES', 1, 50),
             ),
             new AnafConfig(
                 tvaUrl: self::url($config, 'companies.anaf.tva_url', 'COMPANIES_ANAF_TVA_URL'),
@@ -63,11 +65,14 @@ final readonly class CompaniesConfig
                 statusTtlDays: self::intInRange($config, 'companies.anaf.status_ttl_days', 'COMPANIES_ANAF_STATUS_TTL_DAYS', 1, 365),
                 refreshPerRun: self::intInRange($config, 'companies.anaf.refresh_per_run', 'COMPANIES_ANAF_REFRESH_PER_RUN', 1, 100000),
                 requestIntervalSeconds: self::intInRange($config, 'companies.anaf.request_interval_seconds', 'COMPANIES_ANAF_REQUEST_INTERVAL_SECONDS', 1, 60),
+                live: self::bool($config, 'companies.anaf.live', 'COMPANIES_ANAF_LIVE'),
+                liveWaitSeconds: self::intInRange($config, 'companies.anaf.live_wait_seconds', 'COMPANIES_ANAF_LIVE_WAIT_SECONDS', 0, 30),
             ),
             new PortalConfig(
                 queryUrl: self::url($config, 'companies.portal.query_url', 'COMPANIES_PORTAL_QUERY_URL'),
                 maxCases: self::intInRange($config, 'companies.portal.max_cases', 'COMPANIES_PORTAL_MAX_CASES', 1, 1000),
                 refreshHours: self::intInRange($config, 'companies.portal.refresh_hours', 'COMPANIES_PORTAL_REFRESH_HOURS', 1, 720),
+                lookupsPerMinute: self::intInRange($config, 'companies.portal.lookups_per_minute', 'COMPANIES_PORTAL_LOOKUPS_PER_MINUTE', 1, 600),
             ),
             new SearchConfig(
                 maxResults: self::intInRange($config, 'companies.search.max_results', 'COMPANIES_SEARCH_MAX_RESULTS', 1, 200),
@@ -76,6 +81,7 @@ final readonly class CompaniesConfig
             ),
             new StatusConfig(
                 recentRuns: self::intInRange($config, 'companies.status.recent_runs', 'COMPANIES_STATUS_RECENT_RUNS', 1, 50),
+                filesPerPage: self::intInRange($config, 'companies.status.files_per_page', 'COMPANIES_STATUS_FILES_PER_PAGE', 1, 100),
             ),
             new ApiConfig(
                 failedKeysPerMinute: self::intInRange($config, 'companies.api.failed_keys_per_minute', 'COMPANIES_API_FAILED_KEYS_PER_MINUTE', 1, 10000),
@@ -102,6 +108,19 @@ final readonly class CompaniesConfig
             new ProcurementChecksConfig(
                 suspectAboveLei: self::intInRange($config, 'companies.procurement.suspect_above_lei', 'COMPANIES_PROCUREMENT_SUSPECT_ABOVE_LEI', 1, 1_000_000_000_000),
                 correctionDays: self::intInRange($config, 'companies.procurement.correction_days', 'COMPANIES_PROCUREMENT_CORRECTION_DAYS', 1, 365),
+            ),
+            new ElicitatieConfig(
+                baseUrl: rtrim(self::url($config, 'companies.elicitatie.base_url', 'COMPANIES_ELICITATIE_BASE_URL'), '/'),
+                userAgent: self::string($config, 'companies.elicitatie.user_agent', 'COMPANIES_ELICITATIE_USER_AGENT'),
+                referer: self::url($config, 'companies.elicitatie.referer', 'COMPANIES_ELICITATIE_REFERER'),
+                requestIntervalSeconds: self::intInRange($config, 'companies.elicitatie.request_interval_seconds', 'COMPANIES_ELICITATIE_REQUEST_INTERVAL_SECONDS', 1, 60),
+                live: self::bool($config, 'companies.elicitatie.live', 'COMPANIES_ELICITATIE_LIVE'),
+                liveWaitSeconds: self::intInRange($config, 'companies.elicitatie.live_wait_seconds', 'COMPANIES_ELICITATIE_LIVE_WAIT_SECONDS', 0, 30),
+                refreshHours: self::intInRange($config, 'companies.elicitatie.refresh_hours', 'COMPANIES_ELICITATIE_REFRESH_HOURS', 1, 24 * 365),
+                notFoundRetryDays: self::dayList($config, 'companies.elicitatie.not_found_retry_days', 'COMPANIES_ELICITATIE_NOT_FOUND_RETRY_DAYS'),
+                pauseMinutes: self::intInRange($config, 'companies.elicitatie.pause_minutes', 'COMPANIES_ELICITATIE_PAUSE_MINUTES', 1, 7 * 24 * 60),
+                maxFailures: self::intInRange($config, 'companies.elicitatie.max_failures', 'COMPANIES_ELICITATIE_MAX_FAILURES', 1, 50),
+                perRun: self::intInRange($config, 'companies.elicitatie.per_run', 'COMPANIES_ELICITATIE_PER_RUN', 1, 10000),
             ),
             self::bulkSource($config, 'companies.payers', 'COMPANIES_PAYERS'),
             self::financialFiles($config, 'companies.mfinante.files', 'COMPANIES_MFINANTE_FILES'),
@@ -288,6 +307,36 @@ final readonly class CompaniesConfig
         }
 
         return array_values($sources);
+    }
+
+    /**
+     * A comma-separated list of day counts (`1,7,30`), each from 1 to 365, in the order given; none is allowed —
+     * then what is not found is not asked again.
+     *
+     * @return list<positive-int>
+     */
+    private static function dayList(ConfigRepository $config, string $key, string $var): array
+    {
+        $value = $config->get($key);
+        $text = is_int($value) ? (string) $value : (is_string($value) ? trim($value) : null);
+
+        if ($text === null) {
+            throw new InvalidArgumentException("{$var} must be a comma-separated list of days.");
+        }
+
+        $days = [];
+
+        foreach ($text === '' ? [] : explode(',', $text) as $part) {
+            $part = trim($part);
+
+            if (preg_match('/^\d{1,3}$/', $part) !== 1 || (int) $part < 1 || (int) $part > 365) {
+                throw new InvalidArgumentException("{$var} must list days from 1 to 365, comma-separated.");
+            }
+
+            $days[] = max(1, (int) $part);
+        }
+
+        return $days;
     }
 
     /**

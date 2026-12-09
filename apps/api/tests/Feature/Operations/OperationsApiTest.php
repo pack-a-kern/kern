@@ -172,7 +172,7 @@ it('runs a long task on its own queue, and any other on the manual-runs queue', 
     Queue::fake();
 
     $actor = operationsUser('SUPER_ADMIN');
-    $long = declaredTask('companies.import_authorized_caen');
+    $long = declaredTask('companies.import_onrc');
     $short = declaredTask('access.sync');
 
     expect($long->long)->toBeTrue()

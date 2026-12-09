@@ -33,7 +33,7 @@ it('migrates, and places a company by its place names, through the dictionary of
 
     holdsState('J10/100/2020', CompanyStatus::Active);
     $place = $company->place ?? throw new RuntimeException('The company has no place.');
-    $fresh = Company::query()->withStatus()->where('cui', '12345678')->sole();
+    $fresh = Company::query()->where('cui', '12345678')->sole();
 
     expect($fresh->status)->toBe(CompanyStatus::Active)
         ->and($fresh->status->isLive())->toBeTrue()

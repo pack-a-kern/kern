@@ -89,3 +89,32 @@ it('counts exactly where there is no planner estimate to read', function (): voi
         ->tables_estimated->toBeFalse()
         ->tables->companies->toBe(0);
 });
+
+it('counts the files each source keeps, and lists them newest first, a page at a time', function (): void {
+    config(['companies.status.files_per_page' => 2]);
+    app()->forgetInstance(Kern\Companies\Config\CompaniesConfig::class);
+    app()->forgetInstance(Kern\Companies\Config\StatusConfig::class);
+    app()->forgetInstance(SourceStatus::class);
+
+    foreach ([1, 2, 3] as $day) {
+        SourceRun::query()->create([
+            'source' => 'onrc', 'status' => 'success', 'resource_name' => "file-{$day}.csv",
+            'evidence_key' => "evidence/onrc-{$day}.csv",
+            'started_at' => Carbon::parse('2026-11-01')->addDays($day), 'finished_at' => Carbon::parse('2026-11-01')->addDays($day),
+        ]);
+    }
+    // A run that kept nothing is not a file.
+    SourceRun::query()->create(['source' => 'onrc', 'status' => 'failed', 'started_at' => Carbon::parse('2026-11-09')]);
+    seedRuns([SourceName::Siruta]);
+
+    $status = app(SourceStatus::class);
+    $first = $status->files(SourceName::Onrc, 1);
+    $second = $status->files(SourceName::Onrc, 2);
+
+    expect(collect($status->overview()['sources'])->pluck('files', 'source')->all())->toBe(['onrc' => 3, 'siruta' => 1])
+        ->and(array_column($first['files'], 'resource_name'))->toBe(['file-3.csv', 'file-2.csv'])
+        ->and(array_column($second['files'], 'resource_name'))->toBe(['file-1.csv'])
+        ->and([$first['page'], $first['per_page'], $first['total']])->toBe([1, 2, 3])
+        ->and($first['files'][0])->not->toHaveKey('evidence_key')
+        ->and($status->files(SourceName::Portal, 1))->files->toBe([])->total->toBe(0);
+});

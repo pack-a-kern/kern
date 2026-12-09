@@ -92,3 +92,18 @@ it('loads every authorised activity, and finds companies by one that is not thei
     expect(array_map(static fn (array $a): string => $a['code'] . '/' . $a['revision']?->value, $profile->authorizedCaen))
         ->toBe(['4110/rev2', '4120/rev3', '6820/rev2']);
 });
+
+it('is read as the ONRC import\'s step, and refused there as any other', function (): void {
+    Storage::fake('companies-test');
+    app()->instance(HttpFetcher::class, authorizedCaenFetcher());
+
+    $this->artisan('companies:import-onrc', ['--only' => 'caen'])
+        ->expectsOutputToContain('ONRC authorised activities: success — 4 rows')
+        ->assertSuccessful();
+
+    expect(CompanyCaen::query()->count())->toBe(4);
+
+    $this->artisan('companies:import-onrc', ['--only' => 'activities'])
+        ->expectsOutputToContain('--only must be "status", "firme" or "caen".')
+        ->assertFailed();
+});

@@ -119,7 +119,7 @@ function importOnrc(?int $maxRemovedPercent = null): void
 
 function onrcCompany(string $cui): Company
 {
-    return Company::query()->withStatus()->where('cui', $cui)->sole();
+    return Company::query()->where('cui', $cui)->sole();
 }
 
 it('imports the company base record from OD_FIRME, skipping sole traders with no CUI', function (): void {

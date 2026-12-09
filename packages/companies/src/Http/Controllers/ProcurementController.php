@@ -9,9 +9,14 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Http\ProcurementRecordJson;
+use Kern\Companies\Queries\LiveRecordDetails;
 use Kern\Companies\Queries\ProcurementFilter;
 use Kern\Companies\Queries\ProcurementRecord;
 use Kern\Companies\Queries\ProcurementRecords;
+use Kern\Companies\Queries\RolledUp;
+use Kern\Companies\Sources\Elicitatie\LiveOutcome;
+use Kern\Companies\Sources\Elicitatie\OnRecordOpened;
+use Kern\Companies\Sources\Seap\ProcurementRollup;
 use Kern\Companies\Support\FiscalCode;
 
 /**
@@ -20,7 +25,7 @@ use Kern\Companies\Support\FiscalCode;
  * Malformed input is answered 422 before anything reaches the database; page sizes and top lengths are capped
  * at the configured maximum.
  *
- * Filters, all optional: `supplier`, `authority` (CUI), `cpv` (39294100-0), `county`, `locality` (SIRUTA
+ * Filters, all optional: `supplier`, `authority` (CUI), `cpv` (39294100-0, or without the check digit), `county`, `locality` (SIRUTA
  * codes) with `side` (authority, supplier, either), `kind` (contract, direct_acquisition), `q` (in the title),
  * `from`, `to` (YYYY-MM-DD), `min_value`, `max_value` (lei).
  */
@@ -29,6 +34,8 @@ final class ProcurementController
     public function __construct(
         private readonly ProcurementRecords $records,
         private readonly SearchConfig $config,
+        private readonly RolledUp $rolledUp,
+        private readonly OnRecordOpened $opened,
     ) {
     }
 
@@ -36,7 +43,8 @@ final class ProcurementController
     public function index(Request $request): JsonResponse
     {
         $input = $request->validate([
-            'page' => ['nullable', 'integer', 'min:1'],
+            // Bounded: each kind's newest are read as far as the page reaches.
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'per_page' => ['nullable', 'integer', 'min:1', "max:{$this->config->maxResults}"],
         ]);
         $page = (int) ($input['page'] ?? 1);
@@ -51,7 +59,10 @@ final class ProcurementController
         ]);
     }
 
-    /** How many records and for how much, by year and by month, and how many authorities and suppliers. */
+    /**
+     * How many records and for how much, by year and by month, and how many authorities and suppliers. With
+     * `period` (last_12_months or all_time) instead of a range, the whole country or a place answers at once.
+     */
     public function summary(Request $request): JsonResponse
     {
         $summary = $this->records->summary($this->filter($request));
@@ -66,7 +77,10 @@ final class ProcurementController
         ]);
     }
 
-    /** The authorities, suppliers, CPV codes or localities with the most, by value (`limit`). */
+    /**
+     * The authorities, suppliers, CPV codes or localities with the most, by value (`limit`). With `period`
+     * (last_12_months or all_time) instead of a range, the whole country or a place answers at once.
+     */
     public function top(Request $request, string $by): JsonResponse
     {
         $input = $request->validate(['limit' => ['nullable', 'integer', 'min:1', "max:{$this->config->maxResults}"]]);
@@ -75,7 +89,10 @@ final class ProcurementController
         return new JsonResponse(['data' => array_map(ProcurementRecordJson::top(...), $top)]);
     }
 
-    /** One record in full, by kind and id. */
+    /**
+     * One record in full, by kind and id, with what e-licitatie added (`live`). Opening a record due a read from
+     * e-licitatie reads it — there and then when quick, else queued, `live.pending` saying so.
+     */
     public function show(string $kind, int $id): JsonResponse
     {
         $detail = $this->records->find($kind, $id);
@@ -84,7 +101,12 @@ final class ProcurementController
             return new JsonResponse(['message' => "No {$kind} {$id}."], 404);
         }
 
-        return new JsonResponse(ProcurementRecordJson::detail($detail));
+        $outcome = $this->opened->handle($detail->row);
+
+        return new JsonResponse([
+            ...ProcurementRecordJson::detail($detail),
+            'live' => LiveRecordDetails::of($detail->row, pending: $outcome === LiveOutcome::Queued),
+        ]);
     }
 
     private function filter(Request $request): ProcurementFilter
@@ -93,12 +115,15 @@ final class ProcurementController
         $input = $request->validate([
             'supplier' => $cui,
             'authority' => $cui,
-            'cpv' => ['nullable', 'string', 'regex:/^[0-9]{8}-[0-9]$/'],
+            // With its check digit or without: 30213100-6 or 30213100.
+            'cpv' => ['nullable', 'string', 'regex:/^[0-9]{8}(-[0-9])?$/'],
             'county' => ['nullable', 'integer', 'min:1'],
             'locality' => ['nullable', 'integer', 'min:1'],
             'side' => ['nullable', Rule::in([ProcurementFilter::SIDE_AUTHORITY, ProcurementFilter::SIDE_SUPPLIER, ProcurementFilter::SIDE_EITHER])],
             'kind' => ['nullable', Rule::in([ProcurementRecord::CONTRACT, ProcurementRecord::DIRECT_ACQUISITION])],
             'q' => ['nullable', 'string', "min:{$this->config->minTermLength}", 'max:200'],
+            // A period the totals and rankings are kept for, instead of a range: they answer at once.
+            'period' => ['nullable', Rule::in([ProcurementRollup::PERIOD_YEAR, ProcurementRollup::PERIOD_ALL]), 'prohibits:from,to'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
             'min_value' => ['nullable', 'numeric', 'min:0'],
@@ -117,7 +142,10 @@ final class ProcurementController
             side: $text('side') ?? ProcurementFilter::SIDE_EITHER,
             kind: $text('kind'),
             text: $text('q'),
-            from: $text('from'),
+            from: $text('period') === ProcurementRollup::PERIOD_YEAR
+                // The day the kept twelve months start; until they are first worked out, a year back from today.
+                ? ($this->rolledUp->since() ?? now()->subYear()->toDateString())
+                : $text('from'),
             to: $text('to'),
             minBani: $bani('min_value'),
             maxBani: $bani('max_value'),

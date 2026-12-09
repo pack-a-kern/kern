@@ -32,6 +32,16 @@ export interface CompanySourceState {
     latest: CompanySourceRun;
     lastSuccess: CompanySourceRun | null;
     recent: CompanySourceRun[];
+    /** How many files the source keeps a copy of — every run that kept one. */
+    files: number;
+}
+
+/** One page of the files a source keeps, newest first, and how many there are. */
+export interface CompanySourceFiles {
+    files: CompanySourceRun[];
+    page: number;
+    perPage: number;
+    total: number;
 }
 
 /** The overview: each source that has run, and the size of each table. */
@@ -74,9 +84,21 @@ export function parseCompaniesStatus(payload: unknown): CompaniesStatus {
                 latest: parseRun(obj(row.latest)),
                 lastSuccess: row.last_success === null ? null : parseRun(obj(row.last_success)),
                 recent: (Array.isArray(row.recent) ? row.recent : []).map((run) => parseRun(obj(run))),
+                files: num(row, 'files'),
             };
         }),
         tables: Object.fromEntries(Object.keys(tables).map((key) => [key, num(tables, key)])),
         tablesEstimated: bool(body, 'tables_estimated'),
+    };
+}
+
+export function parseCompanySourceFiles(payload: unknown): CompanySourceFiles {
+    const body = obj(payload);
+
+    return {
+        files: (Array.isArray(body.files) ? body.files : []).map((run) => parseRun(obj(run))),
+        page: num(body, 'page'),
+        perPage: num(body, 'per_page'),
+        total: num(body, 'total'),
     };
 }

@@ -8,6 +8,7 @@ use Illuminate\Support\Carbon;
 use Kern\Companies\Config\BulkSourceConfig;
 use Kern\Companies\Config\DataGovConfig;
 use Kern\Companies\Enums\SourceName;
+use Kern\Companies\Ingestion\CompanyStandings;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Ingestion\RunResult;
 use Kern\Companies\Ingestion\StagingTable;
@@ -45,6 +46,7 @@ final readonly class ImportCompanies
         private BulkSourceConfig $onrc,
         private PlaceNames $places,
         private ReferenceData $references,
+        private CompanyStandings $standings,
     ) {
     }
 
@@ -84,6 +86,8 @@ final readonly class ImportCompanies
 
             // A company's place may have moved, and a SEAP party takes its place from its company's.
             $this->places->placeParties();
+            // A new company has no standing yet, and one that moved register takes its new number's.
+            $this->standings->refreshAll();
 
             return RunResult::merged($changes, $firme, $fetched->evidenceKey);
         });

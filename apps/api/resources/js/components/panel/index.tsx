@@ -242,6 +242,11 @@ export function ActionGroup(props: {
         title?: string;
         onClick?: () => void;
         href?: string;
+        /**
+         * Where an `href` goes: another page of the application (the default, an Inertia visit), a new tab
+         * (another site — opened without this page as its opener), or a download.
+         */
+        opens?: 'page' | 'tab' | 'download';
         disabled?: boolean;
     }>;
     className?: string;
@@ -317,10 +322,10 @@ export function ActionGroup(props: {
                                             {words}
                                         </>
                                     ) : (
-                                        <Link href={action.href}>
+                                        <ActionLink href={action.href} opens={action.opens}>
                                             {mark}
                                             {words}
-                                        </Link>
+                                        </ActionLink>
                                     )}
                                 </DropdownMenuItem>
                             );
@@ -337,6 +342,46 @@ export function ActionGroup(props: {
 }
 
 /** The wide form of {@link ActionGroup}: every action as its own button, joined into one control. */
+/**
+ * An action that goes somewhere, as the place needs: a page of this application through Inertia, another site in
+ * a new tab (`noopener noreferrer`: the page it opens gets no handle on this one), or a file to download. Shared
+ * by the joined buttons and the phone menu, so the two never disagree about where a press goes.
+ */
+function ActionLink(
+    props: {
+        href: string;
+        opens: 'page' | 'tab' | 'download' | undefined;
+        label?: string | undefined;
+        children: ReactNode;
+    } & Omit<ComponentProps<'a'>, 'href' | 'children'>,
+): JSX.Element {
+    const { href, opens, label, children, ...given } = props;
+    // What the button around it hands down (`asChild`): its class, its state, its handlers — passed on as given.
+    const rest: object = given;
+
+    if (opens === 'tab') {
+        return (
+            <a {...rest} href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
+                {children}
+            </a>
+        );
+    }
+
+    if (opens === 'download') {
+        return (
+            <a {...rest} href={href} download aria-label={label}>
+                {children}
+            </a>
+        );
+    }
+
+    return (
+        <Link {...rest} href={href} aria-label={label}>
+            {children}
+        </Link>
+    );
+}
+
 function ActionButtons(props: {
     actions: ComponentProps<typeof ActionGroup>['actions'];
     className?: string;
@@ -366,9 +411,9 @@ function ActionButtons(props: {
                     </Button>
                 ) : (
                     <Button key={action.key} asChild variant="ghost" className="ctl-action" data-tone={action.tone}>
-                        <Link href={action.href} aria-label={action.title}>
+                        <ActionLink href={action.href} opens={action.opens} label={action.title}>
                             {content}
-                        </Link>
+                        </ActionLink>
                     </Button>
                 );
             })}
@@ -1530,14 +1575,14 @@ export function CopyField(props: {
                 ) : null}
             </span>
             <span className="input-group-action">
-                <button type="button" className="copy-field-button" onClick={copy} aria-live="polite">
+                <PanelButton onClick={copy} aria-live="polite">
                     {copied ? (
                         <CheckIcon className="size-3.5" aria-hidden="true" />
                     ) : (
                         <CopyIcon className="size-3.5" aria-hidden="true" />
                     )}
                     {copied ? props.copiedLabel : props.copyLabel}
-                </button>
+                </PanelButton>
             </span>
         </div>
     );
@@ -1584,6 +1629,14 @@ export function Check({ granted, enforced }: { granted: boolean; enforced: boole
 
 export type StatusTone = 'ok' | 'warn' | 'bad' | 'idle';
 
+/** Each tone's dot colour — the `Status` dot's, and any other mark that says the same state (a run strip). */
+export const STATUS_DOT: Record<StatusTone, string> = {
+    ok: 'bg-emerald-500',
+    warn: 'bg-amber-500',
+    bad: 'bg-destructive',
+    idle: 'bg-muted-foreground/50',
+};
+
 /** A coloured dot and a word. Used for live state, never for a stored setting's value. */
 export function Status({ tone, children }: { tone: StatusTone; children: ReactNode }): JSX.Element {
     return (
@@ -1596,16 +1649,7 @@ export function Status({ tone, children }: { tone: StatusTone; children: ReactNo
                 tone === 'idle' && 'text-muted-foreground',
             )}
         >
-            <span
-                aria-hidden="true"
-                className={cn(
-                    'size-1.5 rounded-full',
-                    tone === 'ok' && 'bg-emerald-500',
-                    tone === 'warn' && 'bg-amber-500',
-                    tone === 'bad' && 'bg-destructive',
-                    tone === 'idle' && 'bg-muted-foreground/50',
-                )}
-            />
+            <span aria-hidden="true" className={cn('size-1.5 rounded-full', STATUS_DOT[tone])} />
             {children}
         </span>
     );

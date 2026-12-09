@@ -6,6 +6,7 @@ namespace Kern\Companies\Sources\DataGov;
 
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Contracts\ObjectStore;
+use Kern\Companies\Models\SourceRun;
 use RuntimeException;
 use Throwable;
 
@@ -37,6 +38,7 @@ final readonly class BulkFetch
         private ObjectStore $store,
         private string $downloadDir,
         private int $orphanAfterSeconds,
+        private int $keepCopies,
     ) {
     }
 
@@ -60,6 +62,14 @@ final readonly class BulkFetch
      */
     public function fetch(ResourceRef $ref, string $evidencePrefix): FetchedResource
     {
+        // Both name where the copy is kept, and both come from the publisher's catalogue: a CKAN id is a UUID, and a
+        // file name is one segment. Anything else — a `../` aimed at another file's copy — is refused before download.
+        if (preg_match('/^[A-Za-z0-9_-]{1,100}$/', $ref->resourceId) !== 1
+            || preg_match('/^[\w.() -]{1,200}$/u', $ref->fileName) !== 1
+            || trim($ref->fileName, '.') === '') {
+            throw new RuntimeException('data.gov.ro listed a resource whose id or file name cannot name a stored copy.');
+        }
+
         $dir = $this->directory();
         $this->removeOrphans($dir);
 
@@ -91,7 +101,26 @@ final readonly class BulkFetch
             throw $e;
         }
 
+        $this->keepNewest($evidencePrefix, $ref->fileName, $key);
+
         return new FetchedResource($ref, $tmp, $key);
+    }
+
+    /**
+     * The same file published again (the ONRC register, every month) adds a copy of hundreds of MB: only the newest
+     * few are kept. A run that pointed at a copy now gone is told it keeps none, so nothing offers it for download.
+     * Failing to tidy up does not fail the import — the new copy is stored, and the next fetch tries again.
+     */
+    private function keepNewest(string $evidencePrefix, string $fileName, string $current): void
+    {
+        try {
+            $deleted = $this->store->keepNewest($evidencePrefix, $fileName, $this->keepCopies, $current);
+            if ($deleted !== []) {
+                SourceRun::query()->whereIn('evidence_key', $deleted)->update(['evidence_key' => null]);
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     public function cleanup(FetchedResource $fetched): void

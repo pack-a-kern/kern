@@ -6,13 +6,7 @@ use Illuminate\Support\Facades\Route;
 use Kern\Platform\Http\Controllers\Account\ShowProfileController;
 use Kern\Platform\Http\Controllers\Account\UpdateOwnAvatarController;
 use Kern\Platform\Http\Controllers\Account\UpdatePasswordController;
-use Kern\Platform\Http\Controllers\Admin\CreateUserController;
-use Kern\Platform\Http\Controllers\Admin\EraseUserController;
 use Kern\Platform\Http\Controllers\Admin\ImpersonationController;
-use Kern\Platform\Http\Controllers\Admin\RemoveUserAvatarController;
-use Kern\Platform\Http\Controllers\Admin\ShowAccessCatalogueController;
-use Kern\Platform\Http\Controllers\Admin\UpdateUserRolesController;
-use Kern\Platform\Http\Controllers\Admin\UpdateUserStatusController;
 use Kern\Platform\Http\Controllers\Auth\DisableTotpController;
 use Kern\Platform\Http\Controllers\Auth\EmailVerificationController;
 use Kern\Platform\Http\Controllers\Auth\LoginController;
@@ -112,16 +106,17 @@ Route::prefix('v1/auth')->group(function (): void {
             ->middleware('throttle:step-up-per-user');
 
         Route::get('mfa/status', MfaStatusController::class);
-        // Enrolling and confirming an authenticator, and minting fresh recovery codes, are gated by
-        // `verify-recent` for the same reason as the passkey routes above: a session alone must not be
-        // able to add a factor and bootstrap itself past step-up. Disabling (`DELETE mfa/totp`) is not
-        // listed here because it already demands the current password in its controller — the same
-        // proof `verify-recent` would ask for.
+        // Enrolling, confirming and disabling an authenticator, and minting fresh recovery codes, are gated by
+        // `verify-recent` for the same reason as the passkey routes above: a session alone must not be able to
+        // add a factor, bootstrap itself past step-up, or strip one. Disabling once checked the password in its
+        // controller instead, with no limit on tries: a stolen session could guess the password there, as fast
+        // as bcrypt allowed, and take the second factor with it. Step-up is throttled per user.
         Route::post('mfa/totp/enroll', [TotpController::class, 'enroll'])
             ->middleware('verify-recent');
         Route::post('mfa/totp/confirm', [TotpController::class, 'confirm'])
             ->middleware('verify-recent');
-        Route::delete('mfa/totp', DisableTotpController::class);
+        Route::delete('mfa/totp', DisableTotpController::class)
+            ->middleware('verify-recent');
         Route::post('mfa/recovery-codes/regenerate', [RecoveryCodeController::class, 'regenerate'])
             ->middleware('verify-recent');
 
@@ -158,33 +153,9 @@ Route::prefix('v1/auth')->group(function (): void {
  */
 Route::post('v1/admin/impersonation/stop', [ImpersonationController::class, 'stop'])->middleware('auth:web');
 
-// User administration. Same gate as settings and audit: this lists every account on the
-// installation, with decrypted email addresses.
-Route::prefix('v1/admin')->middleware(['auth:web'])->group(function (): void {
-    // `GET admin/users` is not here: it reports how many memberships hold each tenant role
-    // alongside each account, and what a membership is belongs to the application. It is registered
-    // in `routes/api.php` beside the other compositions.
-    Route::middleware('permission:users.view')->group(function (): void {
-        Route::get('access', ShowAccessCatalogueController::class);
-    });
-
-    // `verify-recent` on each mutating route, not on the group: these acts — minting an account with
-    // a password, changing roles, suspending, erasing, impersonating — are the most powerful in the
-    // installation, and a stolen or walked-away admin session must not reach them on a cookie alone.
-    // Marked per route rather than on the group so a read like avatar-removal below is never swept in,
-    // and so a route added later must opt in deliberately.
-    Route::middleware('permission:users.manage')->group(function (): void {
-        Route::post('users', CreateUserController::class)->middleware('verify-recent');
-        // Removal only — choosing a face is the account holder's own, on `v1/me/avatar` below.
-        Route::delete('users/{user}/avatar', RemoveUserAvatarController::class);
-        Route::put('users/{user}/roles', UpdateUserRolesController::class)->middleware('verify-recent');
-        Route::put('users/{user}/status', UpdateUserStatusController::class)->middleware('verify-recent');
-        // Erasing a person and acting as one are not role changes: both check SUPER_ADMIN
-        // themselves, on top of the `users.manage` permission this group already requires.
-        Route::delete('users/{user}', EraseUserController::class)->middleware('verify-recent');
-        Route::post('users/{user}/impersonate', [ImpersonationController::class, 'start'])->middleware('verify-recent');
-    });
-});
+// User administration — the accounts, their roles, suspending, erasing, impersonating — is not mounted here:
+// it belongs to the product the people work in, which decides where it exists
+// ({@see \Kern\Platform\Http\UserAdministrationRoutes}, mounted by the application's routes/api.php).
 
 /*
  * A user's picture, read by the screens that list people.

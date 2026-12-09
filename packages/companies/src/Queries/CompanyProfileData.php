@@ -28,6 +28,8 @@ final readonly class CompanyProfileData
      * @param  list<ProcurementRecord>  $recentProcurement  contracts and direct acquisitions, newest first
      * @param  list<CompanyFormerRegistration>  $formerRegistrations  the registrations it held before, each with
      *     its standing, the most recently entered first
+     * @param  array{total: int, capped: bool, has_more: bool, companies: list<Company>}|null  $sameAddress  the other companies at
+     *     its address ({@see SameAddress}); null when its address is not one to look up
      */
     public function __construct(
         public Company $company,
@@ -43,6 +45,7 @@ final readonly class CompanyProfileData
         public int $caseCount,
         public array $recentProcurement,
         public array $formerRegistrations,
+        public ?array $sameAddress,
     ) {
     }
 }

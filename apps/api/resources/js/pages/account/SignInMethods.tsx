@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Check, KeyRound, LockIcon, Plus, RefreshCw, ShieldCheckIcon, ShieldOff, X } from 'lucide-react';
+import { Check, KeyRound, Plus, RefreshCw, ShieldCheckIcon, ShieldOff, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { startRegistration } from '@simplewebauthn/browser';
 
@@ -49,7 +49,6 @@ export default function SignInMethods(props: {
     const [code, setCode] = useState('');
     const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
     const [disabling, setDisabling] = useState(false);
-    const [password, setPassword] = useState('');
     const [managingPasskeys, setManagingPasskeys] = useState(false);
     const errors = useFormErrors();
 
@@ -80,7 +79,7 @@ export default function SignInMethods(props: {
             toast.success(t((d) => d.pages.settingsSecurity.totpEnabled));
             props.onChanged();
         } catch (cause: unknown) {
-            // A rejected code or a wrong password is named by the server; the field shows it.
+            // A rejected code is named by the server; the field shows it.
             if (errors.capture(cause)) {
                 return;
             }
@@ -140,16 +139,11 @@ export default function SignInMethods(props: {
         setBusy(true);
 
         try {
-            await disableTotp(password === '' ? null : password);
+            await disableTotp();
             setDisabling(false);
-            setPassword('');
             toast.success(t((d) => d.pages.settingsSecurity.totpDisabled));
             props.onChanged();
         } catch (cause: unknown) {
-            if (errors.capture(cause)) {
-                return;
-            }
-
             toast.error(
                 t((d) => d.pages.settingsSecurity.totpDisableFailed),
                 { description: props.describeFailure(cause) },
@@ -365,7 +359,6 @@ export default function SignInMethods(props: {
                 onOpenChange={(open) => {
                     if (!open) {
                         setDisabling(false);
-                        setPassword('');
                     }
                 }}
                 title={t((d) => d.pages.settingsSecurity.disableTitle)}
@@ -376,7 +369,6 @@ export default function SignInMethods(props: {
                             variant="outline"
                             onClick={() => {
                                 setDisabling(false);
-                                setPassword('');
                             }}
                         >
                             <X className="size-3.5" aria-hidden="true" />
@@ -395,26 +387,7 @@ export default function SignInMethods(props: {
                     </>
                 }
             >
-                <div className="space-y-3">
-                    <p className="note">{t((d) => d.pages.settingsSecurity.disableWarning)}</p>
-
-                    <Field
-                        label={t((d) => d.pages.settingsSecurity.currentPassword)}
-                        hint={t((d) => d.pages.settingsSecurity.currentPasswordHint)}
-                        error={errors.get('currentPassword')}
-                    >
-                        <PanelInput
-                            icon={<LockIcon className="size-3.5" />}
-                            type="password"
-                            autoComplete="current-password"
-                            value={password}
-                            onChange={(event) => {
-                                setPassword(event.target.value);
-                                errors.clear('currentPassword');
-                            }}
-                        />
-                    </Field>
-                </div>
+                <p className="note">{t((d) => d.pages.settingsSecurity.disableWarning)}</p>
             </PanelDialog>
 
             <PanelDialog

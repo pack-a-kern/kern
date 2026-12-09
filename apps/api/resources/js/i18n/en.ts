@@ -40,6 +40,10 @@ export const en = {
             taxos: 'TaxOS',
             companies: 'Companies',
             switchTo: 'Switch to {name}',
+            hints: {
+                taxos: 'Taxes, documents and declarations',
+                companies: 'The company register and API access',
+            },
             crossed: 'That page is in {name}. Switch to {name} to open it.',
         },
         sections: {
@@ -2408,8 +2412,6 @@ export const en = {
             disableHint: 'The method will be removed from this account.',
             disableWarning:
                 'Unused recovery codes are deleted too, otherwise they would stay valid. Connecting to SPV needs strong sign-in; without a passkey you would have to turn this on again.',
-            currentPassword: 'Current password',
-            currentPasswordHint: 'Asked again so a stolen session cannot remove your second factor.',
             totpDisabled: 'Authenticator codes disabled',
             totpDisableFailed: 'The method could not be disabled.',
             managePasskeys: 'Manage',
@@ -3151,12 +3153,12 @@ export const en = {
                     'sources.user_agents': 'Browser names list',
                     'companies.import_references': 'Reference data import',
                     'companies.import_onrc': 'ONRC company import',
-                    'companies.import_authorized_caen': 'Authorised CAEN import',
                     'companies.import_financials': 'Financial statements import',
                     'companies.backfill_financials': 'Financial statements backfill from a year',
                     'companies.import_procurement_reports': 'Procurement reports import',
                     'companies.backfill_procurement_reports': 'Procurement reports backfill from a year',
                     'companies.refresh_tax_statuses': 'ANAF tax status refresh',
+                    'companies.fetch_procurement_details': 'Procurement details from e-licitatie',
                 },
                 descriptions: {
                     'holdings.post_payouts':
@@ -3197,19 +3199,19 @@ export const en = {
                     'companies.import_references':
                         'SIRUTA localities with their coordinates, the CAEN nomenclature and the Ministry of Finance taxpayer register. Every other companies import waits until it has loaded once.',
                     'companies.import_onrc':
-                        'Reads the ONRC company register via data.gov.ro — the firms, their state and their authorised activities. Re-reads the ~650 MB export only when ONRC reissues it.',
-                    'companies.import_authorized_caen':
-                        'The authorised CAEN activities each company holds (ONRC OD_CAEN_AUTORIZAT).',
+                        'Reads the ONRC company register via data.gov.ro — the firms, their state and their authorised activities. Each file (the ~650 MB register, the ~440 MB of activities) is re-read only when ONRC reissues it.',
                     'companies.import_financials':
                         'Companies’ yearly accounts (bilanț) from the Ministry of Finance. Takes the latest published year.',
                     'companies.backfill_financials':
                         'Company accounts from the year you give to the latest published, oldest first. A year already read is skipped.',
                     'companies.import_procurement_reports':
-                        'Public procurement from ADR’s quarterly reports — procedures, contracts, contract changes and direct acquisitions.',
+                        'Public procurement from ADR’s quarterly reports — procedures, contracts, contract changes and direct acquisitions — then works out again the totals and rankings the public pages show.',
                     'companies.backfill_procurement_reports':
                         'One past year of procurement reports — a backfill, run once per older year.',
                     'companies.refresh_tax_statuses':
                         'Checks with ANAF the VAT and activity standing of companies never checked or last checked over the configured days ago, a slice at a time; dissolved companies are skipped.',
+                    'companies.fetch_procurement_details':
+                        'Reads from e-licitatie what the procurement reports lack — direct acquisitions\' articles, notices\' lots, the states — for a slice of the records due: those waiting to be read again, then the newest never read. A number e-licitatie does not know is asked again a few times, days apart, then left.',
                 },
                 details: 'History',
                 detailsTitle: 'Run history',
@@ -3265,6 +3267,7 @@ export const en = {
                 geonames: 'Coordinates (GeoNames)',
                 caen: 'CAEN nomenclature',
                 caen_authorized: 'Authorised CAEN activities',
+                elicitatie: 'Procurement details (e-licitatie)',
             },
             statuses: {
                 running: 'Running',
@@ -3279,19 +3282,22 @@ export const en = {
                 'Imports are run and scheduled from Tasks. "Unchanged" means the published file had not changed since the last import, so nothing was downloaded.',
             empty: 'No source has run yet',
             emptyHint: 'Start from Tasks, with the reference data first; the result shows here.',
-            lastRun: 'Latest run',
-            lastImport: 'Last import',
             never: 'Never',
-            rows: 'Rows',
-            file: 'File',
-            size: 'Size',
-            published: 'Published',
+            sourcesTitle: 'Sources',
+            columns: { source: 'Source', lastImport: 'Last import', file: 'Current file', runs: 'Latest runs' },
+            rowsWritten: '{count} rows',
             original: 'Original',
-            openOriginal: 'Open the published file',
             evidence: 'Our copy',
-            downloadEvidence: 'Download',
-            noEvidence: 'Not kept for this run',
-            recentRuns: 'Recent runs',
+            filesButton: 'Files ({count})',
+            filesTitle: '{source} – files',
+            filesDescription:
+                'Every file imported and kept, newest first: the original on the publisher’s site, and our copy exactly as it was read.',
+            filesEmpty: 'No file kept yet',
+            filesFailed: 'The files could not be loaded.',
+            filesUnit: 'files',
+            importedLabel: 'Imported',
+            current: 'Current',
+            publishedOn: 'published {when}',
             referenceTitle: 'Other tables',
             referenceDescription: 'Per-company tax status and activities, and the nomenclatures that decode them.',
             openTasks: 'Open Tasks',

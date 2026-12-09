@@ -58,8 +58,13 @@ final readonly class SeapContractAssembly
         'value_bani', 'source_run_id', 'updated_at',
     ];
 
-    /** Award notices read back at a time: a few thousand lines, whatever the file's size. */
-    private const NOTICES_PER_SLICE = 1000;
+    /**
+     * Lines read back at a time, give or take one notice: the slice is whole notices up to this many lines. Counted
+     * in lines rather than notices because a notice's size varies by three orders of magnitude — a framework for
+     * medicines is hundreds of lots, each with several winners — and a slice of a thousand such notices ran a
+     * worker out of memory.
+     */
+    private const LINES_PER_SLICE = 5000;
 
     /** Ids per `in (…)` list, under either driver's ceiling on bound parameters. */
     private const IDS_PER_STATEMENT = 1000;
@@ -79,21 +84,49 @@ final readonly class SeapContractAssembly
         $after = '';
 
         while (true) {
-            /** @var list<string> $notices */
-            $notices = $this->staged($connection, $staging)->where('award_notice_no', '>', $after)->distinct()
-                ->orderBy('award_notice_no')->limit(self::NOTICES_PER_SLICE)->pluck('award_notice_no')->map(Value::text(...))->all();
+            $notices = $this->slice($connection, $staging, $after);
 
             if ($notices === []) {
                 return;
             }
 
             $after = $notices[array_key_last($notices)];
-            /** @var list<array<string, scalar|null>> $lines */
+            // Streamed into the contracts as they are read: the lines are never all held at once beside them.
             $lines = $this->staged($connection, $staging)->whereIn('award_notice_no', $notices)
-                ->orderBy('award_notice_no')->orderBy(StagingTable::LINE)->get()->map(static fn (object $line): array => (array) $line)->all();
+                ->orderBy('award_notice_no')->orderBy(StagingTable::LINE)->cursor();
 
             $this->write(self::contracts($lines), $notices, $run, $resourceId, $now);
         }
+    }
+
+    /**
+     * The next notices after `$after`, whole, up to {@see self::LINES_PER_SLICE} lines between them — and always at
+     * least one, however many lines it has, so a slice never stops short of progress.
+     *
+     * @return list<string>
+     */
+    private function slice(Connection $connection, StagingTable $staging, string $after): array
+    {
+        $sizes = $this->staged($connection, $staging)->where('award_notice_no', '>', $after)
+            ->groupBy('award_notice_no')->orderBy('award_notice_no')->limit(self::LINES_PER_SLICE)
+            ->select('award_notice_no')->selectRaw('count(*) as line_count')->get();
+
+        $notices = [];
+        $lines = 0;
+
+        foreach ($sizes as $size) {
+            /** @var object{award_notice_no: scalar, line_count: scalar} $size */
+            $count = Value::int($size->line_count);
+
+            if ($notices !== [] && $lines + $count > self::LINES_PER_SLICE) {
+                break;
+            }
+
+            $notices[] = Value::text($size->award_notice_no);
+            $lines += $count;
+        }
+
+        return $notices;
     }
 
     private function staged(Connection $connection, StagingTable $staging): QueryBuilder
@@ -105,14 +138,16 @@ final readonly class SeapContractAssembly
     /**
      * The lines as contracts, each with its key, its first line, its winners and its lots' values by lot number.
      *
-     * @param  list<array<string, scalar|null>>  $lines  in file order
+     * @param  iterable<object>  $lines  in file order
      * @return array<string, array{line: array<string, scalar|null>, winners: list<int>, lots: array<string, int|null>}>
      */
-    private static function contracts(array $lines): array
+    private static function contracts(iterable $lines): array
     {
         $lots = [];
 
-        foreach ($lines as $line) {
+        foreach ($lines as $staged) {
+            /** @var array<string, scalar|null> $line */
+            $line = (array) $staged;
             $lot = implode("\0", [Value::text($line['award_notice_no']), Value::text($line['contract_no']), Value::text($line['contract_date'] ?? ''), Value::text($line['lot_no'])]);
             $lots[$lot] ??= ['line' => $line, 'winners' => [], 'value' => null];
 

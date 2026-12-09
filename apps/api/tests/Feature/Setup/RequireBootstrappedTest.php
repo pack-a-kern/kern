@@ -109,5 +109,5 @@ it('holds only TaxOS: the company register is not waiting for its legislation', 
     // The switch out of TaxOS is open while it waits, and the register's pages are not held.
     $this->post('/workspace/companies')->assertRedirect('/companies');
     $this->get('/companies')->assertOk();
-    $this->get('/admin/users')->assertOk();
+    $this->get('/admin/settings')->assertOk();
 });

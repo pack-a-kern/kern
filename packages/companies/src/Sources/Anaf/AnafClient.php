@@ -24,7 +24,7 @@ final readonly class AnafClient
     /**
      * @param  list<string>  $cuis  at most the configured batch size
      */
-    public function tva(array $cuis, string $referenceDate): FetchResponse
+    public function tva(array $cuis, string $referenceDate, ?int $waitSeconds = null): FetchResponse
     {
         $payload = array_map(
             static fn (string $cui): array => ['cui' => (int) $cui, 'data' => $referenceDate],
@@ -32,7 +32,7 @@ final readonly class AnafClient
         );
 
         // Every request to ANAF goes through here, so this is where its turn is awaited.
-        $this->pace->await();
+        $this->pace->await($waitSeconds);
 
         return $this->fetcher->post(
             $this->config->tvaUrl,

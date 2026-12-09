@@ -80,3 +80,46 @@ it('a failed run is not treated as the last success', function (): void {
 
     expect($ledger->lastSuccess(SourceName::Onrc))->toBeNull();
 });
+
+it('closes as failed a run the process ended in the middle of, saying why without PHP\'s own words', function (): void {
+    $ledger = app(IngestionLedger::class);
+    $seen = null;
+
+    // What the shutdown function does when a fatal error ends the process mid-import: the work never returns.
+    try {
+        $ledger->capture(SourceName::SeapOpenData, function (SourceRun $run) use (&$seen): RunResult {
+            IngestionLedger::closeInterrupted(['type' => E_ERROR, 'message' => 'Allowed memory size of 268435456 bytes exhausted in /var/packages/x.php']);
+            $seen = SourceRun::query()->findOrFail($run->id);
+
+            throw new RuntimeException('stop here');
+        });
+    } catch (RuntimeException) {
+        // The work's own end, standing in for the process's.
+    }
+
+    expect($seen?->status)->toBe(RunStatus::Failed)
+        ->and($seen?->message)->toBe(IngestionLedger::OUT_OF_MEMORY)
+        ->and($seen?->finished_at)->not->toBeNull();
+});
+
+it('names a process that ended for another reason, and leaves a finished run alone', function (): void {
+    $ledger = app(IngestionLedger::class);
+    $seen = null;
+
+    try {
+        $ledger->capture(SourceName::Onrc, function (SourceRun $run) use (&$seen): RunResult {
+            IngestionLedger::closeInterrupted(null);
+            $seen = SourceRun::query()->findOrFail($run->id);
+
+            throw new RuntimeException('stop here');
+        });
+    } catch (RuntimeException) {
+        // As above.
+    }
+    expect($seen?->message)->toBe(IngestionLedger::ENDED);
+
+    $done = $ledger->capture(SourceName::Siruta, fn (): RunResult => RunResult::wrote(1, publishedFile('res-1', '2026-08-11T11:42:48'), 'k'));
+    IngestionLedger::closeInterrupted(['type' => E_ERROR, 'message' => 'Allowed memory size exhausted']);
+
+    expect($done->fresh()?->status)->toBe(RunStatus::Success);
+});

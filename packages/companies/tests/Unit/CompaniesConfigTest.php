@@ -18,17 +18,24 @@ function companiesConfig(array $overrides = []): Repository
                 'max_download_bytes' => 2147483648,
                 'allowed_hosts' => 'Data.gov.ro, data.gov.ro ,WebServicesP.anaf.ro',
             ],
-            'storage' => ['disk' => 'companies', 'prefix' => 'companies', 'download_dir' => 'app/companies-downloads', 'download_orphan_hours' => 24],
+            'storage' => ['disk' => 'companies', 'prefix' => 'companies', 'download_dir' => 'app/companies-downloads', 'download_orphan_hours' => 24, 'keep_copies' => 3],
             'anaf' => [
                 'tva_url' => 'https://webservicesp.anaf.ro/api/PlatitorTvaRest/v9/tva',
                 'batch_size' => 100,
                 'status_ttl_days' => 60,
                 'refresh_per_run' => 5000,
                 'request_interval_seconds' => 3,
+                'live' => 'true',
+                'live_wait_seconds' => 5,
             ],
-            'portal' => ['query_url' => 'http://portalquery.just.ro/Query.asmx', 'max_cases' => 1000, 'refresh_hours' => 24],
+            'elicitatie' => [
+                'base_url' => 'https://www.e-licitatie.ro/', 'user_agent' => 'Mozilla/5.0 Chrome/143.0.0.0', 'referer' => 'https://www.e-licitatie.ro/',
+                'request_interval_seconds' => 3, 'live' => 'true', 'live_wait_seconds' => 5, 'refresh_hours' => 24,
+                'not_found_retry_days' => ' 1, 7,30', 'pause_minutes' => 60, 'max_failures' => 6, 'per_run' => 100,
+            ],
+            'portal' => ['query_url' => 'http://portalquery.just.ro/Query.asmx', 'max_cases' => 1000, 'refresh_hours' => 24, 'lookups_per_minute' => 30],
             'search' => ['max_results' => 50, 'profile_contracts' => 20, 'min_term_length' => 3],
-            'status' => ['recent_runs' => 5],
+            'status' => ['recent_runs' => 5, 'files_per_page' => 10],
             'api' => ['failed_keys_per_minute' => 30],
             'schedule' => ['enabled' => true, 'time' => '05:30', 'sources' => 'seap_od'],
             'reference' => ['load_chunk' => 1000],
@@ -57,6 +64,20 @@ it('reads a valid configuration, lower-casing and de-duplicating hosts', functio
         ->and($config->http->allowedHosts)->toBe(['data.gov.ro', 'webservicesp.anaf.ro'])
         ->and($config->storage->disk)->toBe('companies');
 });
+
+it('reads e-licitatie\'s settings: the base without its trailing slash, the not-found retries in order', function (): void {
+    $config = CompaniesConfig::read(companiesConfig())->elicitatie;
+
+    expect($config->baseUrl)->toBe('https://www.e-licitatie.ro')
+        ->and($config->live)->toBeTrue()
+        ->and($config->notFoundRetryDays)->toBe([1, 7, 30])
+        ->and(CompaniesConfig::read(companiesConfig(['companies.elicitatie.not_found_retry_days' => '']))->elicitatie->notFoundRetryDays)->toBe([]);
+});
+
+it('fails on not-found retries that are not days from 1 to 365', function (string $days): void {
+    expect(fn () => CompaniesConfig::read(companiesConfig(['companies.elicitatie.not_found_retry_days' => $days])))
+        ->toThrow(InvalidArgumentException::class, 'COMPANIES_ELICITATIE_NOT_FOUND_RETRY_DAYS');
+})->with(['0', '1,,7', '400', '1;7', '-1', '1.5']);
 
 it('fails naming a missing variable', function (): void {
     expect(fn () => CompaniesConfig::read(companiesConfig(['companies.http.user_agent' => null])))

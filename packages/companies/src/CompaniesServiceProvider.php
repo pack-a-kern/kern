@@ -17,6 +17,7 @@ use Kern\Companies\Access\Models\ApiKey;
 use Kern\Companies\Config\AnafConfig;
 use Kern\Companies\Config\CompaniesConfig;
 use Kern\Companies\Config\DataGovConfig;
+use Kern\Companies\Config\ElicitatieConfig;
 use Kern\Companies\Config\GeoNamesConfig;
 use Kern\Companies\Config\HttpConfig;
 use Kern\Companies\Config\PortalConfig;
@@ -25,12 +26,13 @@ use Kern\Companies\Config\ScheduleConfig;
 use Kern\Companies\Config\SearchConfig;
 use Kern\Companies\Config\StatusConfig;
 use Kern\Companies\Console\FetchCompanyCasesCommand;
-use Kern\Companies\Console\ImportAuthorizedCaenCommand;
+use Kern\Companies\Console\FetchProcurementDetailsCommand;
 use Kern\Companies\Console\ImportFinancialsCommand;
 use Kern\Companies\Console\ImportOnrcCommand;
 use Kern\Companies\Console\ImportProcurementReportsCommand;
 use Kern\Companies\Console\ImportReferencesCommand;
 use Kern\Companies\Console\PurgeCommand;
+use Kern\Companies\Console\RefreshStandingsCommand;
 use Kern\Companies\Console\RefreshTaxStatusCommand;
 use Kern\Companies\Console\RefreshTaxStatusesCommand;
 use Kern\Companies\Console\RunCommand;
@@ -39,11 +41,11 @@ use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Contracts\ObjectStore;
 use Kern\Companies\Http\AllowlistedHttpFetcher;
 use Kern\Companies\Ingestion\BulkUpsert;
+use Kern\Companies\Ingestion\CompanyStandings;
 use Kern\Companies\Ingestion\IngestionLedger;
 use Kern\Companies\Ingestion\SnapshotSync;
 use Kern\Companies\Reference\PlaceNames;
 use Kern\Companies\Reference\ReferenceData;
-use Kern\Companies\Scheduling\AuthorizedCaenScheduledRunner;
 use Kern\Companies\Scheduling\CaenScheduledRunner;
 use Kern\Companies\Scheduling\MfinanteScheduledRunner;
 use Kern\Companies\Scheduling\OnrcScheduledRunner;
@@ -62,6 +64,7 @@ use Kern\Companies\Sources\Onrc\ImportCompanies;
 use Kern\Companies\Sources\Onrc\ImportCompanyStatus;
 use Kern\Companies\Sources\Seap\DirectAcquisitionValues;
 use Kern\Companies\Sources\Seap\ImportSeapReports;
+use Kern\Companies\Sources\Seap\ProcurementRollup;
 use Kern\Companies\Sources\Seap\ProcurementStats;
 use Kern\Companies\Sources\Seap\SeapContractAssembly;
 use Kern\Companies\Sources\Seap\SeapReportLoader;
@@ -122,6 +125,7 @@ final class CompaniesServiceProvider extends ServiceProvider
                 $app->make(ObjectStore::class),
                 $storage->downloadPath($app->storagePath()),
                 $storage->downloadOrphanHours * 3600,
+                $storage->keepCopies,
             );
         });
 
@@ -141,6 +145,7 @@ final class CompaniesServiceProvider extends ServiceProvider
         $this->app->singleton(ScheduleConfig::class, static fn (Application $app): ScheduleConfig => $app->make(CompaniesConfig::class)->schedule);
         $this->app->singleton(DataGovConfig::class, static fn (Application $app): DataGovConfig => $app->make(CompaniesConfig::class)->dataGov);
         $this->app->singleton(ProcurementChecksConfig::class, static fn (Application $app): ProcurementChecksConfig => $app->make(CompaniesConfig::class)->procurementChecks);
+        $this->app->singleton(ElicitatieConfig::class, static fn (Application $app): ElicitatieConfig => $app->make(CompaniesConfig::class)->elicitatie);
 
         // The bulk importers are handed their own source's discovery recipe — not the whole configuration.
         $this->app->singleton(ImportCaenCodes::class, static fn (Application $app): ImportCaenCodes => new ImportCaenCodes(
@@ -160,6 +165,7 @@ final class CompaniesServiceProvider extends ServiceProvider
             $app->make(CompaniesConfig::class)->onrc,
             $app->make(PlaceNames::class),
             $app->make(ReferenceData::class),
+            $app->make(CompanyStandings::class),
         ));
         $this->app->singleton(ImportCompanyStatus::class, static fn (Application $app): ImportCompanyStatus => new ImportCompanyStatus(
             $app->make(CkanClient::class),
@@ -169,6 +175,7 @@ final class CompaniesServiceProvider extends ServiceProvider
             $app->make(DataGovConfig::class),
             $app->make(CompaniesConfig::class)->onrc,
             $app->make(ReferenceData::class),
+            $app->make(CompanyStandings::class),
         ));
         $this->app->singleton(ImportSiruta::class, static fn (Application $app): ImportSiruta => new ImportSiruta(
             $app->make(CkanClient::class),
@@ -223,6 +230,7 @@ final class CompaniesServiceProvider extends ServiceProvider
             $app->make(SeapReportLoader::class),
             $app->make(DirectAcquisitionValues::class),
             $app->make(ProcurementStats::class),
+            $app->make(ProcurementRollup::class),
             $app->make(PlaceNames::class),
             $app->make(DatabaseManager::class),
             $app->make(CompaniesConfig::class)->procurement,
@@ -236,7 +244,6 @@ final class CompaniesServiceProvider extends ServiceProvider
             CaenScheduledRunner::class,
             PayersScheduledRunner::class,
             OnrcScheduledRunner::class,
-            AuthorizedCaenScheduledRunner::class,
             MfinanteScheduledRunner::class,
             ProcurementReportsScheduledRunner::class,
         ], RunCommand::TAG);
@@ -263,14 +270,15 @@ final class CompaniesServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([
                 RefreshTaxStatusCommand::class,
+                RefreshStandingsCommand::class,
                 RefreshTaxStatusesCommand::class,
+                FetchProcurementDetailsCommand::class,
                 FetchCompanyCasesCommand::class,
                 SearchCommand::class,
                 RunCommand::class,
                 ImportOnrcCommand::class,
                 ImportReferencesCommand::class,
                 ImportFinancialsCommand::class,
-                ImportAuthorizedCaenCommand::class,
                 ImportProcurementReportsCommand::class,
             ]);
         }
