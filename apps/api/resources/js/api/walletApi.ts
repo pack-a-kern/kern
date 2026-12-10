@@ -96,6 +96,12 @@ export async function updateTransaction(
         bank_id?: string | null;
         /** The whole set of tag names, by name so a new one is made by typing it. */
         tags?: string[];
+        /**
+         * Or a change to the set the row holds when the server writes it — what a bulk change sends, so
+         * rows fetched earlier cannot put back a tag removed since. Never with `tags`.
+         */
+        tags_add?: string[];
+        tags_remove?: string[];
     },
 ): Promise<void> {
     await apiRequest(

@@ -15,6 +15,7 @@ use Kern\TaxRomania\Subjects\Models\TaxSubject;
 use Kern\TaxRomania\Wallet\Enums\AccountKind;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
+use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
 use Kern\TaxRomania\Wallet\Models\Tag;
 use Tests\TestCase;
 
@@ -184,4 +185,122 @@ it('keeps one taxpayer tags away from another', function (): void {
 
     expect($response->json('tags'))->toHaveCount(1)
         ->and($response->json('tags.0.name'))->toBe('alimente');
+});
+
+/**
+ * The tag names a transaction holds now, sorted.
+ *
+ * @return list<string>
+ */
+function tagsOf(string $transactionId): array
+{
+    $transaction = FinancialTransaction::query()->findOrFail($transactionId);
+    $names = array_values(array_map(
+        static fn (Tag $tag): string => (string) $tag->name_ciphertext,
+        $transaction->tags->all(),
+    ));
+    sort($names);
+
+    return $names;
+}
+
+/**
+ * A bulk change sends what to put on and what to take off, and the server applies it to the tags the
+ * row has when it writes — never a set worked out in the browser from rows fetched earlier.
+ */
+it('puts tags on and takes them off the row as it is, keeping the rest', function (): void {
+    [$user, $subjectId, $accountId] = taggedSubject();
+    $id = record($this, $user, $subjectId, $accountId, -5_000, ['fuel', 'work']);
+
+    $this->actingAs($user)
+        ->patchJson("/api/v1/subjects/{$subjectId}/wallet/transactions/{$id}", [
+            'tags_add' => ['Travel '],
+            'tags_remove' => ['work'],
+        ])
+        ->assertOk()
+        ->assertJsonPath('changed', true);
+
+    expect(tagsOf($id))->toBe(['fuel', 'travel']);
+});
+
+it('applies the change to what the row holds now, not to what a screen saw', function (): void {
+    [$user, $subjectId, $accountId] = taggedSubject();
+    $id = record($this, $user, $subjectId, $accountId, -5_000, ['fuel']);
+
+    // Somebody else adds a tag after the screen loaded the row with only "fuel".
+    $this->actingAs($user)
+        ->patchJson("/api/v1/subjects/{$subjectId}/wallet/transactions/{$id}", ['tags' => ['fuel', 'receipt']])
+        ->assertOk();
+
+    // The bulk change from the stale screen adds "travel": "receipt" stays.
+    $this->actingAs($user)
+        ->patchJson("/api/v1/subjects/{$subjectId}/wallet/transactions/{$id}", ['tags_add' => ['travel']])
+        ->assertOk();
+
+    expect(tagsOf($id))->toBe(['fuel', 'receipt', 'travel']);
+});
+
+it('leaves a row the change would not alter unwritten, and creates no tag to take off', function (): void {
+    [$user, $subjectId, $accountId] = taggedSubject();
+    $id = record($this, $user, $subjectId, $accountId, -5_000, ['fuel']);
+    $updates = fn (): int => DB::table('audit_events')
+        ->where('resource_id', $id)
+        ->where('event_type', 'WalletTransactionUpdated')
+        ->count();
+    $before = $updates();
+
+    $this->actingAs($user)
+        ->patchJson("/api/v1/subjects/{$subjectId}/wallet/transactions/{$id}", [
+            'tags_add' => ['fuel'],
+            'tags_remove' => ['never-used'],
+        ])
+        ->assertOk()
+        ->assertJsonPath('changed', false);
+
+    expect($updates())->toBe($before)
+        ->and(tagsOf($id))->toBe(['fuel'])
+        ->and(Tag::query()->get()->map(static fn (Tag $tag): string => (string) $tag->name_ciphertext)->all())
+        ->not->toContain('never-used');
+});
+
+it('refuses a change that would leave more than ten tags, and writes nothing', function (): void {
+    [$user, $subjectId, $accountId] = taggedSubject();
+    $nine = array_map(static fn (int $n): string => "t{$n}", range(1, 9));
+    $id = record($this, $user, $subjectId, $accountId, -5_000, $nine);
+
+    $this->actingAs($user)
+        ->patchJson("/api/v1/subjects/{$subjectId}/wallet/transactions/{$id}", ['tags_add' => ['extra1', 'extra2']])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('tags_add');
+
+    $expected = $nine;
+    sort($expected);
+    expect(tagsOf($id))->toBe($expected)
+        // The tags made for the refused change went with it.
+        ->and(Tag::query()->get()->map(static fn (Tag $tag): string => (string) $tag->name_ciphertext)->all())
+        ->not->toContain('extra1');
+});
+
+it('takes the whole set or a change, never both', function (): void {
+    [$user, $subjectId, $accountId] = taggedSubject();
+    $id = record($this, $user, $subjectId, $accountId, -5_000, ['fuel']);
+
+    $this->actingAs($user)
+        ->patchJson("/api/v1/subjects/{$subjectId}/wallet/transactions/{$id}", ['tags' => ['a'], 'tags_add' => ['b']])
+        ->assertUnprocessable();
+
+    expect(tagsOf($id))->toBe(['fuel']);
+});
+
+it('changes no tags through a taxpayer the person does not belong to', function (): void {
+    [$user, $subjectId, $accountId] = taggedSubject();
+    // Another taxpayer, whose owner is somebody else.
+    [, $otherSubjectId] = taggedSubject();
+    $id = record($this, $user, $subjectId, $accountId, -5_000, ['fuel']);
+
+    $this->actingAs($user)
+        ->patchJson("/api/v1/subjects/{$otherSubjectId}/wallet/transactions/{$id}", ['tags_add' => ['x']])
+        ->assertForbidden();
+
+    expect(tagsOf($id))->toBe(['fuel']);
 });

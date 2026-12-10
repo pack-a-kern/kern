@@ -100,6 +100,29 @@ final readonly class TagDirectory
         return $ids;
     }
 
+    /**
+     * The ids of the tags with these names that exist, creating none: what taking a tag off needs, where
+     * a name nobody has used is simply not on any row.
+     *
+     * @param  list<string>  $names
+     * @return list<string>
+     */
+    public function existingIdsFor(array $names): array
+    {
+        $ids = [];
+
+        foreach ($names as $name) {
+            $normalised = self::normalise($name);
+            $tag = $normalised === '' ? null : $this->findByIndex($this->indexFor($normalised));
+
+            if ($tag !== null && ! in_array($tag->id, $ids, true)) {
+                $ids[] = $tag->id;
+            }
+        }
+
+        return $ids;
+    }
+
     /** The ids that exist among the given ones — a caller's list, narrowed to this taxpayer's tags. */
     /**
      * @param  list<string>  $ids

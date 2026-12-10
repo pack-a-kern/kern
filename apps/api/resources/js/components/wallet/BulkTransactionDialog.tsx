@@ -9,7 +9,6 @@ import TagsInput from './TagsInput';
 import { useTranslation } from '../../i18n';
 import { describeApiFailure } from '../../lib/apiErrors';
 import { applyInTurn } from '../../lib/applyInTurn';
-import { retagged } from '../../lib/retagged';
 import { categoriesFor, type Tag, type TaxCategory, type TransactionSummary } from '../../types/wallet';
 
 /** Which bulk change the dialog makes. */
@@ -28,7 +27,9 @@ export type BulkChange = 'payee' | 'category' | 'tags';
  * ones, so a selection of both is offered only the categories that fit either.
  *
  * Tags are added and removed rather than replaced: "add 'travel' to these" must not take off the other
- * tags each of them already has, which a single set for all of them would.
+ * tags each of them already has, which a single set for all of them would. The server applies the change
+ * to each row as it then is — a set computed here, from rows fetched on earlier pages, could put back a
+ * tag removed since.
  */
 export default function BulkTransactionDialog(props: {
     change: BulkChange;
@@ -80,15 +81,9 @@ export default function BulkTransactionDialog(props: {
 
         const { done, failure } = await applyInTurn(props.transactions, async (transaction) => {
             if (props.change === 'tags') {
-                const next = retagged(
-                    transaction.tags.map((tag) => tag.name),
-                    adding,
-                    removing,
-                );
-
-                if (next !== null) {
-                    await updateTransaction(props.subjectId, transaction.id, { tags: next });
-                }
+                // The change, not a set worked out here: the server applies it to the tags the row has
+                // when it writes, and leaves a row it would not change as it is.
+                await updateTransaction(props.subjectId, transaction.id, { tags_add: adding, tags_remove: removing });
 
                 return;
             }

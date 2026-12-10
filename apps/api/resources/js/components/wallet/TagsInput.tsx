@@ -5,9 +5,12 @@ import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utils';
 import type { Tag } from '../../types/wallet';
 
-/** One spelling for a tag, matching `TagDirectory::normalise()` on the server. */
+/**
+ * One spelling for a tag, matching `TagDirectory::normalise()` on the server — forty characters as it
+ * counts them, by code point, so a name with an emoji in it is not cut through the middle of one.
+ */
 function normalise(name: string): string {
-    return name.trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 40);
+    return Array.from(name.trim().replace(/\s+/g, ' ').toLowerCase()).slice(0, 40).join('');
 }
 
 /**
