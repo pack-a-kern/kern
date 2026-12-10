@@ -54,6 +54,14 @@ Checked: **2026-09-07**
 > Carbon, Guzzle, Monolog, `league/uri`, `symfony/translation`, `symfony/clock` and their peers;
 > `composer audit` clean afterwards.
 
+> **Security bump 2026-12-10:** `laravel/framework` 13.45.0 → **13.46.0** (latest 13.x) for six
+> medium advisories published 2026-12-09 (among them GHSA-ghf7-h74p-xxrm, GHSA-fm9p-5jp3-v552:
+> X-Forwarded-Prefix handling, an open-redirect bypass, wildcard validation-message memory, operator
+> injection in two-argument `whereRelation()`), and `guzzlehttp/guzzle` 7.17.2 → **7.18.0** (low:
+> response header lines misread). With their direct dependencies only (`--with-dependencies`):
+> `guzzlehttp/psr7`, `laravel/prompts`, Symfony 8.2.0 → 8.2.1 and two polyfills; `composer audit`
+> clean afterwards.
+
 > **Host gotcha:** this machine's CLI PHP is 8.3, but Pest 5 needs ^8.4. Pin the target runtime in
 > `composer.json` so resolution matches the container, not the host:
 > `"config": { "platform": { "php": "8.5.10" } }`
