@@ -283,7 +283,7 @@ This fetches the new release's files and checks their signature with the checker
 server, before one file is copied in. Then it pulls the new images and checks theirs. If either check
 fails, nothing changes. If both pass, it runs the migrations, recreates only the containers whose
 image changed, and health-checks the result. Behind the router, it brings the router to the new release
-first. `apps/api/.env` and your certificates are never touched. To go back, run the same steps with the older version; note that a
+first. Settings the new release brought are added to `apps/api/.env` at their defaults, and listed by name; nothing already in it, and none of your certificates, is changed. To go back, run the same steps with the older version; note that a
 migration is not undone by this.
 
 **Installed from source:**

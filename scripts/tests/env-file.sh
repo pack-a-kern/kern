@@ -1,6 +1,7 @@
 #!/bin/sh
 # scripts/env-file.sh: how it reads the environment file (as Docker Compose does) and how it writes it (one line
-# per key, the file's inode kept, nothing left beside it, one writer at a time). No Docker. `make test-env-file`.
+# per key, the file's inode kept, nothing left beside it, one writer at a time), and what an update adds to it.
+# No Docker. `make test-env-file`.
 
 set -eu
 
@@ -119,6 +120,62 @@ sleep 3
 check 'a writer stopped half-way leaves no lock' "$([ -d "$ENV_FILE.lock" ] && echo held || echo free)" free
 check '… no copy of the file' "$(find "$WORK" -maxdepth 1 -name '.env.*' | wc -l | tr -d ' ')" 0
 check '… and the file as it was' "$(env_value APP_URL)" https://new.example
+
+# An update adds what a newer release's templates set and the file does not mention — and nothing else.
+for which in $AWKS; do
+    printf '\nAdding what a release added, with %s\n' "$which"
+    add_with() { PATH="$WORK/bin-$which:$PATH" add_missing_env "$@"; }
+    cat > "$ENV_FILE" <<'ENV'
+APP_KEY=base64:kept$as\it=is
+# A placeholder: unset is this one's value.
+# KERN_EDGE_TLS=
+KERN_WORKSPACES=taxos,companies
+ENV
+    cat > "$WORK/app.env.example" <<'ENV'
+# --- the application
+# Its key.
+APP_KEY=
+
+KERN_WORKSPACES=taxos
+# KERN_EDGE_TLS=
+
+# How long a page may take.
+#   PAGE_SECONDS=30 is an example in the prose, not a line.
+PAGE_SECONDS=30
+PAGE_RETRIES=2
+ENV
+    cat > "$WORK/package.env.example" <<'ENV'
+# Each search's limit.
+SEARCH_LIMIT=25
+# Set twice across the templates: added once, the first.
+PAGE_SECONDS=99
+ENV
+    inode_before="$(stat -c %i "$ENV_FILE")"
+    mode_before="$(stat -c %a "$ENV_FILE")"
+    added="$(add_with 2.9.1 "$WORK/app.env.example" "$WORK/package.env.example")"
+    check 'the names added are listed, nothing else' "$added" 'PAGE_SECONDS
+PAGE_RETRIES
+SEARCH_LIMIT'
+    # shellcheck disable=SC2016 # the $ is the point: a value that must come through as text.
+    check 'a value already set is untouched, backslash and all' "$(env_value APP_KEY)" 'base64:kept$as\it=is'
+    check 'a setting already chosen is not reset to the default' "$(env_value KERN_WORKSPACES)" taxos,companies
+    check 'a placeholder counts as mentioned' "$(grep -c '^KERN_EDGE_TLS=' "$ENV_FILE")" 0
+    check 'a new setting comes at its default' "$(env_value PAGE_SECONDS)" 30
+    check '… once, though two templates set it' "$(grep -c '^PAGE_SECONDS=' "$ENV_FILE")" 1
+    check '… with the comment that explains it, once for the two it explains' "$(sed -n '/^# Added by/,$p' "$ENV_FILE")" '# Added by the update to 2.9.1: new in that release, at its defaults.
+# How long a page may take.
+#   PAGE_SECONDS=30 is an example in the prose, not a line.
+PAGE_SECONDS=30
+PAGE_RETRIES=2
+# Each search'"'"'s limit.
+SEARCH_LIMIT=25'
+    check 'the file keeps its inode' "$(stat -c %i "$ENV_FILE")" "$inode_before"
+    check '… and its mode' "$(stat -c %a "$ENV_FILE")" "$mode_before"
+    before="$(cat "$ENV_FILE")"
+    check 'a second update adds nothing' "$(add_with 2.9.2 "$WORK/app.env.example" "$WORK/package.env.example")" ''
+    check '… and leaves the file as it was' "$(cat "$ENV_FILE")" "$before"
+    check 'no lock and no copy is left beside it' "$(find "$WORK" -maxdepth 1 -name '.env.*' | wc -l | tr -d ' ')" 0
+done
 
 if [ "$FAILED" -ne 0 ]; then
     printf '\nThe environment file helpers are wrong.\n' >&2

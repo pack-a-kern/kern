@@ -44,8 +44,9 @@ build. The exact commands are in the README, "Install on a server, A".
 - **Later releases:** `make update VERSION=1.5.0` (scripts/update.sh). It fetches that release's
   `kern-install`, checks its signature with the checker the *current* release brought, copies its
   files in (never `apps/api/.env`, `docker/caddy/certs/` or `docker/tls/trusted/`), and hands over to
-  the new release's own updater, which pulls and checks the images, migrates and recreates. Nothing
-  changes if either check fails.
+  the new release's own updater, which pulls and checks the images, adds to `apps/api/.env` the
+  settings the release brought that the file lacks (at their defaults, comments included, nothing
+  already there changed), migrates and recreates. Nothing changes if either check fails.
 - The registry must let the server pull: public packages, or `docker login` on the server first.
 
 ### What it asks

@@ -45,6 +45,17 @@ unset_env() {
     kern_env_rewrite unset "$1" ''
 }
 
+# add_missing_env RELEASE TEMPLATE... — add every variable a template sets that the file does not mention, with the
+# comment above it, at the end, under one line naming RELEASE. What an update needs: a release reads its settings
+# with no defaults in code, and the file was written from the templates of the release it was installed with.
+# Nothing already in the file changes; a variable the file mentions only as a `# KEY=` placeholder counts as
+# mentioned, since unset is that value. The names added are listed on standard output, never the values.
+add_missing_env() {
+    release="$1"
+    shift
+    kern_env_rewrite add '' "$release" "$@"
+}
+
 # The one writer of the environment file, which holds every credential the installation has.
 #
 # - One at a time: a lock beside the file (KERN_ENV_LOCK_WAIT seconds to get it), so update.sh, workspace.sh and
@@ -70,25 +81,56 @@ kern_env_rewrite() (
     done
     new=''
     old=''
-    trap 'rm -f "$new" "$old"; rmdir "$lock" 2>/dev/null || true' EXIT
+    names=''
+    trap 'rm -f "$new" "$old" "$names"; rmdir "$lock" 2>/dev/null || true' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     umask 077
 
     new="$(mktemp "$ENV_FILE.XXXXXX")" && old="$(mktemp "$ENV_FILE.XXXXXX")" || exit 1
-    KERN_ENV_VALUE="$3" awk -v mode="$1" -v key="$2" '
-        index($0, key "=") == 1 {
-            if (mode == "set" && !written) { print key "=" ENVIRON["KERN_ENV_VALUE"]; written = 1 }
-            next
-        }
-        mode == "set" && !written && index($0, "# " key "=") == 1 {
-            print key "=" ENVIRON["KERN_ENV_VALUE"]
-            written = 1
-            next
-        }
-        { print }
-        END { if (mode == "set" && !written) print key "=" ENVIRON["KERN_ENV_VALUE"] }
-    ' "$ENV_FILE" > "$new" || exit 1
+    if [ "$1" = add ]; then
+        names="$(mktemp "$ENV_FILE.XXXXXX")" || exit 1
+        release="$3"
+        shift 3
+        # The file first: every name it sets, or holds a `# KEY=` placeholder for. Then each template: a comment
+        # block is kept until the lines it explains, and printed once, before the first of them that is added.
+        KERN_ENV_VALUE="$release" KERN_ENV_NAMES="$names" awk '
+            FILENAME == ARGV[1] {
+                print
+                line = $0
+                sub(/^# /, "", line)
+                if (match(line, /^[A-Za-z_][A-Za-z0-9_]*=/)) known[substr(line, 1, RLENGTH - 1)] = 1
+                next
+            }
+            FNR == 1 { block = ""; shown = 0; incomment = 0 }
+            /^#/ { if (!incomment) { block = ""; shown = 0 } block = block $0 "\n"; incomment = 1; next }
+            !/^[A-Za-z_][A-Za-z0-9_]*=/ { block = ""; shown = 0; incomment = 0; next }
+            {
+                incomment = 0
+                name = substr($0, 1, index($0, "=") - 1)
+                if (name in known) next
+                known[name] = 1
+                if (!added++) printf "\n# Added by the update to %s: new in that release, at its defaults.\n", ENVIRON["KERN_ENV_VALUE"]
+                if (!shown) { printf "%s", block; shown = 1 }
+                print
+                print name > ENVIRON["KERN_ENV_NAMES"]
+            }
+        ' "$ENV_FILE" "$@" > "$new" || exit 1
+    else
+        KERN_ENV_VALUE="$3" awk -v mode="$1" -v key="$2" '
+            index($0, key "=") == 1 {
+                if (mode == "set" && !written) { print key "=" ENVIRON["KERN_ENV_VALUE"]; written = 1 }
+                next
+            }
+            mode == "set" && !written && index($0, "# " key "=") == 1 {
+                print key "=" ENVIRON["KERN_ENV_VALUE"]
+                written = 1
+                next
+            }
+            { print }
+            END { if (mode == "set" && !written) print key "=" ENVIRON["KERN_ENV_VALUE"] }
+        ' "$ENV_FILE" > "$new" || exit 1
+    fi
     cat "$ENV_FILE" > "$old" || exit 1
 
     trap '' INT TERM
@@ -101,4 +143,6 @@ kern_env_rewrite() (
         fi
         exit 1
     fi
+    # Only once the file says so.
+    [ -z "$names" ] || cat "$names"
 )

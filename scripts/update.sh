@@ -12,8 +12,8 @@
 #
 # Nothing changes if either signature check fails. The installation's own files are never touched:
 # apps/api/.env, docker/caddy/certs/ and docker/tls/trusted/ hold what the installer wrote there, and
-# the release ships those folders empty. That includes keys a newer release added to
-# apps/api/.env.example: they are not added to apps/api/.env, which must gain them before the update.
+# the release ships those folders empty. The one change made to apps/api/.env: a variable the new release's
+# templates set and the file does not mention is added, at the release's default (add_missing_env).
 #
 # A clone that builds its own images has no RELEASE file and is moved the git way (git pull, make
 # build, make up); this says so rather than guessing.
@@ -104,11 +104,22 @@ KERN_VERSION="$VERSION" scripts/verify-images.sh
 
 set_env KERN_VERSION "$VERSION"
 # The workspaces (ADR 0034) are read at boot, with no default. An installation older than them ran TaxOS, and the
-# company register too where COMPANIES_ENABLED=true: the same, named the new way, and the old switch removed.
+# company register too where COMPANIES_ENABLED=true: the same, named the new way, and the old switch removed — Kern
+# does not read it, and the templates below put it back as a fresh installation has it, false.
 if ! grep -q '^KERN_WORKSPACES=' "$ENV_FILE"; then
     if grep -q '^COMPANIES_ENABLED=true$' "$ENV_FILE"; then set_env KERN_WORKSPACES taxos,companies; else set_env KERN_WORKSPACES taxos; fi
+    unset_env COMPANIES_ENABLED
 fi
-unset_env COMPANIES_ENABLED
+# A release reads its settings with no defaults in code, so a variable it added stops it at boot until the file
+# has it. Added from this release's templates — the ones just put in place — at their defaults; nothing already
+# in the file is changed. After the workspaces above: they read the old switch, and would read the default instead.
+# A credential arrives as the templates ship it, empty: the feature off, or the release refused at boot — never a
+# value anyone else could know.
+added="$(add_missing_env "$VERSION" apps/api/.env.example packages/*/.env.example)"
+if [ -n "$added" ]; then
+    printf '   %s gained the settings new in release %s, at their defaults:\n' "$ENV_FILE" "$VERSION"
+    printf '%s\n' "$added" | sed 's/^/     /'
+fi
 
 # Behind the router (ADR 0035): its pinned image and configuration follow this release too, before the edge is
 # recreated on the network it provides. Every other installation behind it keeps being served while it reloads.
