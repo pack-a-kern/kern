@@ -62,8 +62,11 @@ RUN set -eu; \
     rm -rf /tmp/packages; \
     # compose reads the project folder's .env for COMPOSE_FILE; it is the installation's own file.
     ln -s apps/api/.env .env; \
-    printf 'KERN_VERSION=%s\nKERN_IMAGES=%s\nKERN_IMAGES_SIGNER=%s\n' \
-        "$KERN_VERSION" "$KERN_IMAGES" "$KERN_IMAGES_SIGNER" > RELEASE
+    # The settings templates of this release, in the order the installer reads them: the updater adds what they
+    # set from these alone, not from what an older release left in packages/.
+    templates="apps/api/.env.example$(printf ' %s' packages/*/.env.example)"; \
+    printf 'KERN_VERSION=%s\nKERN_IMAGES=%s\nKERN_IMAGES_SIGNER=%s\nKERN_ENV_TEMPLATES=%s\n' \
+        "$KERN_VERSION" "$KERN_IMAGES" "$KERN_IMAGES_SIGNER" "$templates" > RELEASE
 
 FROM scratch
 COPY --from=files /kern /kern

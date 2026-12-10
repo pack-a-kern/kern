@@ -60,9 +60,13 @@ for script in $MISSING; do
     fail "$script is called but not shipped, or not executable"
 done
 
-for key in KERN_VERSION KERN_IMAGES KERN_IMAGES_SIGNER; do
+for key in KERN_VERSION KERN_IMAGES KERN_IMAGES_SIGNER KERN_ENV_TEMPLATES; do
     grep -Eq "^$key=.+" "$BUNDLE/RELEASE" 2>/dev/null || fail "RELEASE has no $key"
 done
+# The templates the updater adds settings from: every one it names is shipped, and every one shipped is named.
+named="$(sed -n 's/^KERN_ENV_TEMPLATES=//p' "$BUNDLE/RELEASE" | tr ' ' '\n' | sort)"
+shipped="$(cd "$BUNDLE" && { echo apps/api/.env.example; ls packages/*/.env.example; } 2>/dev/null | sort)"
+[ "$named" = "$shipped" ] || fail "RELEASE's KERN_ENV_TEMPLATES is not the list of templates shipped"
 [ -f "$BUNDLE/apps/api/.env.example" ] || fail 'apps/api/.env.example is missing — the installer builds .env from it'
 ls "$BUNDLE"/packages/*/.env.example >/dev/null 2>&1 || fail "no package's .env.example is shipped"
 

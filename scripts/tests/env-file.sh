@@ -152,7 +152,7 @@ PAGE_SECONDS=99
 ENV
     inode_before="$(stat -c %i "$ENV_FILE")"
     mode_before="$(stat -c %a "$ENV_FILE")"
-    added="$(add_with 2.9.1 "$WORK/app.env.example" "$WORK/package.env.example")"
+    added="$(add_with 2.9.1 '' "$WORK/app.env.example" "$WORK/package.env.example")"
     check 'the names added are listed, nothing else' "$added" 'PAGE_SECONDS
 PAGE_RETRIES
 SEARCH_LIMIT'
@@ -172,10 +172,109 @@ SEARCH_LIMIT=25'
     check 'the file keeps its inode' "$(stat -c %i "$ENV_FILE")" "$inode_before"
     check '… and its mode' "$(stat -c %a "$ENV_FILE")" "$mode_before"
     before="$(cat "$ENV_FILE")"
-    check 'a second update adds nothing' "$(add_with 2.9.2 "$WORK/app.env.example" "$WORK/package.env.example")" ''
+    check 'a second update adds nothing' "$(add_with 2.9.2 '' "$WORK/app.env.example" "$WORK/package.env.example")" ''
     check '… and leaves the file as it was' "$(cat "$ENV_FILE")" "$before"
     check 'no lock and no copy is left beside it' "$(find "$WORK" -maxdepth 1 -name '.env.*' | wc -l | tr -d ' ')" 0
+
+    # What counts as mentioned: every form Compose reads, and a setting turned into a comment — not an example
+    # in the prose of one.
+    cat > "$ENV_FILE" <<'ENV'
+export EXPORTED=mine
+  INDENTED=mine
+SPACED =mine
+#OFF=1
+## TWICE_OFF=1
+# PLACEHOLDER=
+# How to set it:
+#   PROSE=an example, not a setting
+ENV
+    cat > "$WORK/forms.env.example" <<'ENV'
+EXPORTED=default
+INDENTED=default
+SPACED=default
+OFF=default
+TWICE_OFF=default
+PLACEHOLDER=default
+PROSE=default
+ENV
+    check 'every form, and commented out, counts as mentioned; prose does not' \
+        "$(add_with 2.9.1 '' "$WORK/forms.env.example")" PROSE
+    check '… and the line set the old way is still the one that sets it' "$(grep -c 'EXPORTED=' "$ENV_FILE")" 1
+
+    # Never added: the names the caller keeps out, and the templates that are not there.
+    printf 'KEPT=1\n' > "$ENV_FILE"
+    printf 'COMPOSE_FILE=compose.dev.yaml\nKERN_IMAGES=\nNEW=1\n' > "$WORK/owned.env.example"
+    check 'a name kept out is not added, a template not there is passed over' \
+        "$(add_with 2.9.1 'COMPOSE_FILE KERN_IMAGES' "$WORK/missing.env.example" "$WORK/owned.env.example")" NEW
+    check '… and no template at all adds nothing' "$(add_with 2.9.1 '' "$WORK/missing.env.example")" ''
+
+    # A comment goes with the line it was written for: not with the next one when that line was not added.
+    printf 'GUARDED=1\n' > "$ENV_FILE"
+    printf '# GUARDED must never be 0.\nGUARDED=1\nAFTER=2\n' > "$WORK/comment.env.example"
+    add_with 2.9.1 '' "$WORK/comment.env.example" >/dev/null
+    check 'a comment is not moved onto another setting' "$(sed -n '/^# Added by/,$p' "$ENV_FILE")" '# Added by the update to 2.9.1: new in that release, at its defaults.
+AFTER=2'
 done
+
+# The updater's own step, on an installation from before the workspaces: the order it does things in, and what it
+# reads. Docker and the signature check are stood in for; nothing is pulled or started.
+printf '\nAn update, end to end\n'
+SERVER="$WORK/server"
+mkdir -p "$SERVER/scripts" "$SERVER/apps/api" "$SERVER/packages/companies" "$SERVER/packages/retired" "$WORK/fake-bin"
+cp "$ROOT/scripts/update.sh" "$ROOT/scripts/env-file.sh" "$SERVER/scripts/"
+printf '#!/bin/sh\nexit 0\n' > "$SERVER/scripts/verify-images.sh"
+printf '#!/bin/sh\nexit 0\n' > "$WORK/fake-bin/docker"
+chmod +x "$SERVER/scripts/verify-images.sh" "$WORK/fake-bin/docker"
+cat > "$SERVER/RELEASE" <<'ENV'
+KERN_VERSION=2.9.1
+KERN_IMAGES=registry.example/owner
+KERN_IMAGES_SIGNER=owner/repo
+KERN_ENV_TEMPLATES=apps/api/.env.example packages/companies/.env.example
+ENV
+cat > "$SERVER/apps/api/.env" <<'ENV'
+APP_KEY=base64:secret
+COMPOSE_FILE=compose.yaml:compose.services/postgres.yaml
+KERN_IMAGES=registry.example/owner
+KERN_IMAGES_SIGNER=owner/repo
+KERN_VERSION=2.8.0
+COMPANIES_ENABLED=true
+ENV
+cat > "$SERVER/apps/api/.env.example" <<'ENV'
+APP_KEY=
+KERN_WORKSPACES=taxos
+COMPOSE_FILE=compose.yaml:compose.dev.yaml
+KERN_IMAGES=
+KERN_VERSION=
+NEW_APP_SETTING=1
+ENV
+printf 'COMPANIES_ENABLED=false\nCOMPANIES_NEW=2\n' > "$SERVER/packages/companies/.env.example"
+# Left by an older release: the updater deletes nothing, and must not read it either.
+printf 'RETIRED_SETTING=3\n' > "$SERVER/packages/retired/.env.example"
+output="$(cd "$SERVER" && PATH="$WORK/fake-bin:$PATH" sh scripts/update.sh 2.9.1 images 2>&1)" || {
+    printf '  FAIL  the update stopped:\n%s\n' "$output"
+    FAILED=1
+}
+read_server() { ENV_FILE="$SERVER/apps/api/.env" env_value "$1"; }
+check 'the workspaces come from the old switch, not the template' "$(read_server KERN_WORKSPACES)" taxos,companies
+check 'the old switch comes back as a fresh installation has it' "$(read_server COMPANIES_ENABLED)" false
+check 'a new setting of the application is added' "$(read_server NEW_APP_SETTING)" 1
+check '… and of a package' "$(read_server COMPANIES_NEW)" 2
+check 'a template this release does not name is not read' "$(grep -c RETIRED_SETTING "$SERVER/apps/api/.env")" 0
+check 'the compose files the installer chose are kept' "$(read_server COMPOSE_FILE)" compose.yaml:compose.services/postgres.yaml
+check 'a credential is kept' "$(read_server APP_KEY)" base64:secret
+check 'the version is the new one' "$(read_server KERN_VERSION)" 2.9.1
+check 'the names added are listed' "$(printf '%s\n' "$output" | sed -n 's/^     //p' | tr '\n' ' ')" 'NEW_APP_SETTING COMPANIES_ENABLED COMPANIES_NEW '
+
+# Without its compose files the update stops before it changes anything.
+sed -i '/^COMPOSE_FILE=/d' "$SERVER/apps/api/.env"
+before="$(cat "$SERVER/apps/api/.env")"
+if (cd "$SERVER" && PATH="$WORK/fake-bin:$PATH" sh scripts/update.sh 2.9.2 images >/dev/null 2>&1); then
+    printf '  FAIL  an installation with no COMPOSE_FILE was updated\n'
+    FAILED=1
+else
+    printf '  ok    an installation with no COMPOSE_FILE is refused\n'
+fi
+check '… and its file is as it was' "$(cat "$SERVER/apps/api/.env")" "$before"
 
 if [ "$FAILED" -ne 0 ]; then
     printf '\nThe environment file helpers are wrong.\n' >&2

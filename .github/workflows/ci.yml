@@ -199,12 +199,14 @@ jobs:
       # the package suites against today's dependency releases, every image's scan. A release needs one that
       # passed, at most 36 hours ago, on this commit or one before it on main; what came after it, the push
       # runs checked. Full: the daily run, one started by hand, or a push whose `changes` said everything —
-      # told apart by what the run did, not by what started it: no job of it skipped or failed (but this one,
-      # which runs on tags only), and every image built.
+      # told apart by what the run did, not by what started it: its verdict there (`CI result`), no job of it
+      # skipped or failed (but this one, which runs on tags only), and every image built. An API error finds
+      # nothing, and the release is refused.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: scripts/ci
+          persist-credentials: false
 
       - name: Find a full run that passed lately
         env:
@@ -222,7 +224,7 @@ jobs:
             # shellcheck disable=SC2016 # jq's own variables, not the shell's.
             full_run="$(gh api "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100" | jq --argjson images "$images" '
               [.jobs[] | select(.name | startswith("Release gate") | not)] as $jobs
-              | ($jobs | length) > 0
+              | any($jobs[]; .name == "CI result")
                 and ($jobs | all(.conclusion == "success"))
                 and ([$jobs[] | select(.name | startswith("Containers ("))] | length) == $images')"
             [ "$full_run" = true ] || continue

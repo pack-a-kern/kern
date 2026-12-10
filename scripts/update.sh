@@ -45,6 +45,8 @@ printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
 [ -f RELEASE ] \
     || die 'There is no RELEASE file here, so this installation was not made from a release: it builds its own images. Move it with git pull, make build, make up.'
 [ -f "$ENV_FILE" ] || die "$ENV_FILE is missing — this folder was never installed (make install)."
+[ -n "$(env_value COMPOSE_FILE)" ] \
+    || die "$ENV_FILE has no COMPOSE_FILE line, so compose would start a stack with no database. Copy the line from a backup of it."
 
 IMAGES="$(release_value KERN_IMAGES)"
 SIGNER="$(release_value KERN_IMAGES_SIGNER)"
@@ -102,7 +104,6 @@ printf '── Checking each image was signed by the CI that built it\n'
 # Before the environment file names the new version: a release that fails leaves the old one running.
 KERN_VERSION="$VERSION" scripts/verify-images.sh
 
-set_env KERN_VERSION "$VERSION"
 # The workspaces (ADR 0034) are read at boot, with no default. An installation older than them ran TaxOS, and the
 # company register too where COMPANIES_ENABLED=true: the same, named the new way, and the old switch removed — Kern
 # does not read it, and the templates below put it back as a fresh installation has it, false.
@@ -110,16 +111,26 @@ if ! grep -q '^KERN_WORKSPACES=' "$ENV_FILE"; then
     if grep -q '^COMPANIES_ENABLED=true$' "$ENV_FILE"; then set_env KERN_WORKSPACES taxos,companies; else set_env KERN_WORKSPACES taxos; fi
     unset_env COMPANIES_ENABLED
 fi
+
 # A release reads its settings with no defaults in code, so a variable it added stops it at boot until the file
-# has it. Added from this release's templates — the ones just put in place — at their defaults; nothing already
-# in the file is changed. After the workspaces above: they read the old switch, and would read the default instead.
-# A credential arrives as the templates ship it, empty: the feature off, or the release refused at boot — never a
-# value anyone else could know.
-added="$(add_missing_env "$VERSION" apps/api/.env.example packages/*/.env.example)"
+# has it. Added from this release's own templates — the list its RELEASE file names, not whatever older releases
+# left in packages/ — at their defaults; nothing already in the file is changed. After the workspaces above: they
+# read the old switch, and would read the default instead. A credential arrives as the templates ship it, empty:
+# the feature off, or the release refused at boot — never a value anyone else could know. Never added: what the
+# installer chose for this installation (the compose files, where its images come from), where a template's
+# development default would be wrong; the installer always writes those, and the check above stops without them.
+TEMPLATES="$(release_value KERN_ENV_TEMPLATES)"
+[ -n "$TEMPLATES" ] || die 'RELEASE names no settings templates. Copy it again from the release this installation came from.'
+# shellcheck disable=SC2086 # a list of paths with no spaces, written by docker/install/Dockerfile.
+added="$(add_missing_env "$VERSION" 'COMPOSE_FILE KERN_IMAGES KERN_IMAGES_SIGNER KERN_VERSION' $TEMPLATES)" \
+    || die "$ENV_FILE could not be given the settings new in release $VERSION; nothing else was changed."
 if [ -n "$added" ]; then
     printf '   %s gained the settings new in release %s, at their defaults:\n' "$ENV_FILE" "$VERSION"
     printf '%s\n' "$added" | sed 's/^/     /'
 fi
+
+# Last: the file names the new release only once everything it needs is in it.
+set_env KERN_VERSION "$VERSION"
 
 # Behind the router (ADR 0035): its pinned image and configuration follow this release too, before the edge is
 # recreated on the network it provides. Every other installation behind it keeps being served while it reloads.

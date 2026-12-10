@@ -45,15 +45,28 @@ unset_env() {
     kern_env_rewrite unset "$1" ''
 }
 
-# add_missing_env RELEASE TEMPLATE... — add every variable a template sets that the file does not mention, with the
-# comment above it, at the end, under one line naming RELEASE. What an update needs: a release reads its settings
-# with no defaults in code, and the file was written from the templates of the release it was installed with.
-# Nothing already in the file changes; a variable the file mentions only as a `# KEY=` placeholder counts as
-# mentioned, since unset is that value. The names added are listed on standard output, never the values.
+# add_missing_env RELEASE EXCEPT TEMPLATE... — add every variable a template sets that the file does not mention,
+# with the comment above it, at the end, under one line naming RELEASE. What an update needs: a release reads its
+# settings with no defaults in code, and the file was written from the templates of the release it was installed
+# with. EXCEPT is a space-separated list of names never added (the installation's own, which a template's default
+# would get wrong). A template that is not a file is passed over.
+#
+# Nothing already in the file changes, and "mentions" is wide on purpose, so a setting someone removed by turning
+# it into a comment stays removed: `KEY=`, `export KEY=`, ` KEY =`, and any of those behind `#`, `##` or `# `. A
+# setting deleted outright is not mentioned, and comes back. The names added are listed on standard output,
+# never the values.
 add_missing_env() {
     release="$1"
-    shift
-    kern_env_rewrite add '' "$release" "$@"
+    except="$2"
+    shift 2
+    # Keep the templates that are files: each argument is looked at once, the ones kept go back on the end.
+    given=$#
+    while [ "$given" -gt 0 ]; do
+        [ ! -f "$1" ] || set -- "$@" "$1"
+        shift
+        given=$((given - 1))
+    done
+    kern_env_rewrite add "$except" "$release" "$@"
 }
 
 # The one writer of the environment file, which holds every credential the installation has.
@@ -91,27 +104,39 @@ kern_env_rewrite() (
     if [ "$1" = add ]; then
         names="$(mktemp "$ENV_FILE.XXXXXX")" || exit 1
         release="$3"
+        except="$2"
         shift 3
         # The file first: every name it sets, or holds a `# KEY=` placeholder for. Then each template: a comment
         # block is kept until the lines it explains, and printed once, before the first of them that is added.
-        KERN_ENV_VALUE="$release" KERN_ENV_NAMES="$names" awk '
+        KERN_ENV_VALUE="$release" KERN_ENV_NAMES="$names" KERN_ENV_EXCEPT="$except" awk '
+            BEGIN { n = split(ENVIRON["KERN_ENV_EXCEPT"], except, " "); for (i = 1; i <= n; i++) known[except[i]] = 1 }
             FILENAME == ARGV[1] {
                 print
+                # Whatever form the line takes, and commented out: see add_missing_env.
                 line = $0
-                sub(/^# /, "", line)
-                if (match(line, /^[A-Za-z_][A-Za-z0-9_]*=/)) known[substr(line, 1, RLENGTH - 1)] = 1
+                # Behind `#`, `##` or `# `; not the indented examples in the prose of a comment (`#   KEY=`).
+                sub(/^[ \t]*(#+ ?)*/, "", line)
+                sub(/^export[ \t]+/, "", line)
+                if (match(line, /^[A-Za-z_][A-Za-z0-9_]*[ \t]*=/)) {
+                    name = substr(line, 1, RLENGTH - 1)
+                    sub(/[ \t]+$/, "", name)
+                    known[name] = 1
+                }
                 next
             }
-            FNR == 1 { block = ""; shown = 0; incomment = 0 }
-            /^#/ { if (!incomment) { block = ""; shown = 0 } block = block $0 "\n"; incomment = 1; next }
-            !/^[A-Za-z_][A-Za-z0-9_]*=/ { block = ""; shown = 0; incomment = 0; next }
+            FNR == 1 { block = "" }
+            /^#/ { if (!incomment) block = ""; block = block $0 "\n"; incomment = 1; next }
+            { incomment = 0 }
+            !/^[A-Za-z_][A-Za-z0-9_]*=/ { block = ""; next }
             {
-                incomment = 0
                 name = substr($0, 1, index($0, "=") - 1)
-                if (name in known) next
+                # A comment explains the lines right below it: shown with the first of them that is added, and
+                # never with a later one when the line it was written for was not added.
+                if (name in known) { block = ""; next }
                 known[name] = 1
                 if (!added++) printf "\n# Added by the update to %s: new in that release, at its defaults.\n", ENVIRON["KERN_ENV_VALUE"]
-                if (!shown) { printf "%s", block; shown = 1 }
+                printf "%s", block
+                block = ""
                 print
                 print name > ENVIRON["KERN_ENV_NAMES"]
             }
