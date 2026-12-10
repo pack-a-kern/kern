@@ -639,3 +639,70 @@ it('suggests at most ten names holding what is typed, leaving out the one typed'
         ->getJson("/api/v1/subjects/{$subjectId}/wallet/counterparties/suggestions?q=e")
         ->assertUnprocessable();
 });
+
+/**
+ * "Every party I have had dividends from": a category, whichever direction holds it, narrowing the list
+ * before it is paged — so the total and the pages are of what matches, as with any other filter.
+ */
+it('lists the parties whose answer in either direction is one category', function (): void {
+    withPageSizes('1,2,25', 25);
+
+    [$user, $subjectId, $accountId] = directorySubject();
+
+    record($this, $user, $subjectId, $accountId, 40_000, 'Broker Unu');
+    record($this, $user, $subjectId, $accountId, 25_000, 'Broker Doi');
+    record($this, $user, $subjectId, $accountId, -9_000, 'Mega Image');
+    // Paid and paid by: the answer that matches is the one money in carries.
+    record($this, $user, $subjectId, $accountId, -3_000, 'Broker Trei');
+    record($this, $user, $subjectId, $accountId, 12_000, 'Broker Trei');
+
+    $answer = static function (string $name, string $direction, string $category): void {
+        $rule = Counterparty::query()
+            ->get()
+            ->first(static fn (Counterparty $row): bool => (string) $row->counterparty_ciphertext === $name
+                && $row->direction->value === $direction);
+        assert($rule instanceof Counterparty);
+        $rule->category_code = $category;
+        $rule->save();
+    };
+
+    $answer('Broker Unu', 'IN', 'DIVIDENDS');
+    $answer('Broker Doi', 'IN', 'DIVIDENDS');
+    $answer('Broker Trei', 'IN', 'DIVIDENDS');
+    $answer('Broker Trei', 'OUT', 'EXPENSE');
+    $answer('Mega Image', 'OUT', 'EXPENSE');
+
+    $names = function (string $query) use ($user, $subjectId): array {
+        $parties = $this->actingAs($user)
+            ->getJson("/api/v1/subjects/{$subjectId}/wallet/counterparties?{$query}")
+            ->assertOk()
+            ->json('counterparties');
+
+        return array_column(is_array($parties) ? $parties : [], 'name');
+    };
+
+    $dividends = $names('category_code=DIVIDENDS');
+    sort($dividends);
+    expect($dividends)->toBe(['Broker Doi', 'Broker Trei', 'Broker Unu']);
+
+    // A category of money out finds the same party by its other side.
+    $expenses = $names('category_code=EXPENSE');
+    sort($expenses);
+    expect($expenses)->toBe(['Broker Trei', 'Mega Image']);
+
+    // Paged after narrowing: the total is of the matches.
+    $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/counterparties?category_code=DIVIDENDS&per_page=1")
+        ->assertOk()
+        ->assertJsonCount(1, 'counterparties')
+        ->assertJsonPath('total', 3);
+
+    // With a search, both hold.
+    expect($names('category_code=EXPENSE&q=broker'))->toBe(['Broker Trei']);
+
+    // A category nobody has: nothing, and an unknown code is refused rather than answered with nothing.
+    expect($names('category_code=RENT'))->toBe([]);
+    $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/counterparties?category_code=NOT_A_CODE")
+        ->assertUnprocessable();
+});

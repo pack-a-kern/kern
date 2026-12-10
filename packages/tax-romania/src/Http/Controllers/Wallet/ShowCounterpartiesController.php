@@ -6,6 +6,7 @@ namespace Kern\TaxRomania\Http\Controllers\Wallet;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Kern\Platform\Routing\PageSizes;
 use Kern\TaxRomania\Wallet\Queries\CounterpartyList;
 use Kern\TaxRomania\Wallet\Services\TagDirectory;
@@ -34,11 +35,17 @@ final class ShowCounterpartiesController
     ): JsonResponse {
         $validated = $request->validate([
             'q' => ['sometimes', 'nullable', 'string', 'max:120'],
+            // Parties whose answer, money in or money out, is this category. Checked against the
+            // catalogue: an unknown code would return nothing, which reads as "no such parties".
+            'category_code' => ['sometimes', 'nullable', 'string', Rule::in($categories->codes())],
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => $sizes->rule(),
         ]);
 
         $search = is_string($validated['q'] ?? null) && $validated['q'] !== '' ? $validated['q'] : null;
+        $categoryCode = is_string($validated['category_code'] ?? null) && $validated['category_code'] !== ''
+            ? $validated['category_code']
+            : null;
 
         /*
          * A search is not paged.
@@ -57,7 +64,7 @@ final class ShowCounterpartiesController
             : $sizes->of($validated['per_page'] ?? null);
 
         return response()->json([
-            ...$counterparties->page($search, $page, $perPage),
+            ...$counterparties->page($search, $page, $perPage, $categoryCode),
             'page' => $page,
             'per_page' => $perPage,
             'categories' => $categories->toArray(),

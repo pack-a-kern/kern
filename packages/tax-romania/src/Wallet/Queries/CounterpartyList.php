@@ -50,10 +50,15 @@ final readonly class CounterpartyList
      *     total: int
      * }
      */
-    public function page(?string $search, int $page, int $perPage): array
+    public function page(?string $search, int $page, int $perPage, ?string $categoryCode = null): array
     {
         $counts = $this->rowCounts();
         $indexes = $this->orderedIndexes($search, $counts);
+
+        if ($categoryCode !== null) {
+            $indexes = $this->holding($categoryCode, $indexes);
+        }
+
         $total = count($indexes);
 
         $window = array_slice($indexes, ($page - 1) * $perPage, $perPage);
@@ -121,6 +126,30 @@ final readonly class CounterpartyList
         );
 
         return $indexes;
+    }
+
+    /**
+     * Of these parties, those whose answer in either direction is this category — "every party I have
+     * had dividends from". A plain column on the rule, so it narrows before anything is decrypted, and
+     * the paging and the total that follow are of what matches.
+     *
+     * @param  list<string>  $indexes
+     * @return list<string>
+     */
+    private function holding(string $categoryCode, array $indexes): array
+    {
+        /** @var list<string> $held */
+        $held = Counterparty::query()
+            ->where('category_code', $categoryCode)
+            ->distinct()
+            ->pluck('counterparty_blind_index')
+            ->all();
+        $holding = array_flip($held);
+
+        return array_values(array_filter(
+            $indexes,
+            static fn (string $index): bool => isset($holding[$index]),
+        ));
     }
 
     /**

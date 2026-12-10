@@ -150,6 +150,8 @@ export default function WalletCounterparties(): JSX.Element {
     const [failed, setFailed] = useState(false);
     const [query, setQuery] = useState('');
     const [typed, setTyped] = useState('');
+    /** Parties whose answer, money in or money out, is this category code; empty for every party. */
+    const [category, setCategory] = useState('');
     const [reloads, setReloads] = useState(0);
     const { page, pageSize, setPage, setPageSize } = useRememberedPaging('wallet.counterparties');
 
@@ -195,6 +197,10 @@ export default function WalletCounterparties(): JSX.Element {
             params.set('q', query);
         }
 
+        if (category !== '') {
+            params.set('category_code', category);
+        }
+
         apiRequest(`/v1/subjects/${encodeURIComponent(subjectId)}/wallet/counterparties?${params.toString()}`).then(
             (text: string) => {
                 if (active) {
@@ -212,7 +218,7 @@ export default function WalletCounterparties(): JSX.Element {
         return () => {
             active = false;
         };
-    }, [subjectId, query, page, pageSize, reloads]);
+    }, [subjectId, query, category, page, pageSize, reloads]);
 
     if (subjectId === null) {
         return (
@@ -420,6 +426,31 @@ export default function WalletCounterparties(): JSX.Element {
                                 value={typed}
                                 onChange={setTyped}
                                 placeholder={t((d) => d.pages.walletCounterparties.search)}
+                            />
+                            {/* "Every payee I have had dividends from": one category, whichever side
+                                of the party holds it. Grouped by the side a category belongs to, so
+                                rent and salaries are not looked for among the expenses. */}
+                            <PanelSelect
+                                className="filter-select"
+                                icon={<Shapes className="size-3.5" aria-hidden="true" />}
+                                searchable
+                                value={category}
+                                onValueChange={(next) => {
+                                    setCategory(next);
+                                    setPage(1);
+                                }}
+                                placeholder={t((d) => d.pages.walletCounterparties.allCategories)}
+                                emptyLabel={t((d) => d.pages.walletCounterparties.allCategories)}
+                                options={(listing?.categories ?? []).map((candidate) => ({
+                                    value: candidate.code,
+                                    label: categoryLabel(candidate.code),
+                                    group:
+                                        candidate.direction === 'in'
+                                            ? t((d) => d.pages.walletCounterparties.moneyIn)
+                                            : candidate.direction === 'out'
+                                              ? t((d) => d.pages.walletCounterparties.moneyOut)
+                                              : t((d) => d.pages.walletCounterparties.eitherWay),
+                                }))}
                             />
                         </ToolbarRow>
                     </ToolbarRows>

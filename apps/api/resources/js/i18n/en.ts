@@ -982,6 +982,8 @@ export const en = {
             noDeposits: 'No active deposits.',
         },
         walletCounterparties: {
+            allCategories: 'All categories',
+            eitherWay: 'Either way',
             manageTags: 'Manage tags',
             editHint: 'What money to and from this payee is.',
             forget: 'Forget',
@@ -1674,6 +1676,12 @@ export const en = {
             bulk: {
                 changePayee: 'Change payee',
                 changeCategory: 'Change category',
+                changeTags: 'Change tags',
+                tagsTitle: 'Change the tags',
+                tagsHint:
+                    'Tags put on and taken off each of the {count} selected transactions. The other tags each one has stay.',
+                tagsAdd: 'Add',
+                tagsRemove: 'Remove',
                 payeeTitle: 'Change the payee',
                 categoryTitle: 'Change the category',
                 payeeHint:

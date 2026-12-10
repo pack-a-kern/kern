@@ -778,6 +778,10 @@ export interface Dictionary {
             noDeposits: string;
         };
         walletCounterparties: {
+            /** The category filter beside the search: every payee, whatever it was answered. */
+            allCategories: string;
+            /** Its group for the categories either direction can have, after money in and money out. */
+            eitherWay: string;
             manageTags: string;
             editHint: string;
             forget: string;
@@ -1498,6 +1502,12 @@ export interface Dictionary {
             bulk: {
                 changePayee: string;
                 changeCategory: string;
+                changeTags: string;
+                tagsTitle: string;
+                tagsHint: string;
+                /** The two boxes of the tags dialog. */
+                tagsAdd: string;
+                tagsRemove: string;
                 payeeTitle: string;
                 categoryTitle: string;
                 payeeHint: string;

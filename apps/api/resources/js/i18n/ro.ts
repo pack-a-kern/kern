@@ -970,6 +970,8 @@ export const ro = {
             noDeposits: 'Niciun depozit activ.',
         },
         walletCounterparties: {
+            allCategories: 'Toate categoriile',
+            eitherWay: 'În ambele sensuri',
             manageTags: 'Gestionează etichetele',
             editHint: 'Ce înseamnă banii primiți de la acest partener sau trimiși lui.',
             forget: 'Uită',
@@ -1670,6 +1672,12 @@ export const ro = {
             bulk: {
                 changePayee: 'Schimbă beneficiarul',
                 changeCategory: 'Schimbă categoria',
+                changeTags: 'Schimbă etichetele',
+                tagsTitle: 'Schimbă etichetele',
+                tagsHint:
+                    'Etichete puse și scoase pe fiecare dintre cele {count} tranzacții selectate. Celelalte etichete ale fiecăreia rămân.',
+                tagsAdd: 'Adaugă',
+                tagsRemove: 'Elimină',
                 payeeTitle: 'Schimbă beneficiarul',
                 categoryTitle: 'Schimbă categoria',
                 payeeHint:

@@ -878,6 +878,14 @@ export default function WalletTransactions(): JSX.Element {
                                                 {t((d) => d.pages.walletTransactions.bulk.changeCategory)}
                                             </DropdownMenuItem>
                                             <DropdownMenuItem
+                                                onSelect={() => {
+                                                    setBulkChange({ change: 'tags', rows: selectedRows() });
+                                                }}
+                                            >
+                                                <TagIcon className="size-4" />
+                                                {t((d) => d.pages.walletTransactions.bulk.changeTags)}
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem
                                                 variant="destructive"
                                                 onSelect={() => {
                                                     setConfirmingBulkDelete(true);
@@ -1423,6 +1431,7 @@ export default function WalletTransactions(): JSX.Element {
                     transactions={bulkChange.rows}
                     categories={page?.categories ?? []}
                     countries={countries}
+                    tags={tags}
                     onClose={() => {
                         setBulkChange(null);
                     }}
