@@ -200,6 +200,9 @@ services:
   # extension up to the version its image ships; then creates or updates the application's own role and
   # grants it rows and nothing more. In the `tools` profile so
   # `up` never starts it: a schema change applied by a restart is one nobody decided to apply.
+  # First, the list of installed packages in bootstrap/cache rebuilt from this image: that folder is a volume,
+  # filled from the image once, when the installation was made, so without this the packages a later release
+  # added are never loaded — nor their settings, nor their migrations, here or in the processes that share it.
   migrate:
     <<: *php-image
     profiles: ["tools"]
@@ -208,7 +211,7 @@ services:
     command:
       - sh
       - -c
-      - php artisan migrate --force && php artisan kern:db:update-extensions && printf '%s\n' "$$KERN_APP_DB_PASSWORD" | php artisan kern:db:grant-app-role --stdin "$$KERN_APP_DB_USERNAME"
+      - php artisan package:discover && php artisan migrate --force && php artisan kern:db:update-extensions && printf '%s\n' "$$KERN_APP_DB_PASSWORD" | php artisan kern:db:grant-app-role --stdin "$$KERN_APP_DB_USERNAME"
     networks:
       - data_net
     environment:

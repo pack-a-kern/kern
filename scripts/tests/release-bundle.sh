@@ -67,6 +67,10 @@ done
 named="$(sed -n 's/^KERN_ENV_TEMPLATES=//p' "$BUNDLE/RELEASE" | tr ' ' '\n' | sort)"
 shipped="$(cd "$BUNDLE" && { echo apps/api/.env.example; ls packages/*/.env.example; } 2>/dev/null | sort)"
 [ "$named" = "$shipped" ] || fail "RELEASE's KERN_ENV_TEMPLATES is not the list of templates shipped"
+# bootstrap/cache is a volume filled from the image once, at install: migrate rebuilds the package list in it from
+# the release's own image, or a package a later release added never loads (compose.yaml, `migrate`).
+grep -Eq '^      - php artisan package:discover && php artisan migrate ' "$BUNDLE/compose.yaml" \
+    || fail "compose.yaml's migrate does not rebuild the package list before migrating"
 [ -f "$BUNDLE/apps/api/.env.example" ] || fail 'apps/api/.env.example is missing — the installer builds .env from it'
 ls "$BUNDLE"/packages/*/.env.example >/dev/null 2>&1 || fail "no package's .env.example is shipped"
 
