@@ -10,14 +10,22 @@ use Kern\Operations\Tasks\TaskRegistry;
 
 /**
  * The tasks that read a source's history run where they may take minutes; the rest stay on the
- * sixty-second queue. The bank backfill and a year of exchange rates were both stopped there.
+ * sixty-second queue. The bank backfill, a year of exchange rates and the legislation sync were all
+ * stopped there.
  */
-it('sends a task that reads history to the long-task queue, with its time', function (): void {
-    $job = new RunOperationTask(declaredTask('banks.backfill'), TaskRunTrigger::MANUAL, null);
+it('sends a task that reads history to the long-task queue, with its time', function (string $key): void {
+    $job = new RunOperationTask(declaredTask($key), TaskRunTrigger::MANUAL, null);
 
     expect($job->queue)->toBe(config('operations.long_tasks.queue'))
         ->and($job->timeout)->toBe(config('operations.long_tasks.timeout_seconds'));
-});
+})->with([
+    'banks.backfill',
+    'fx.backfill_year',
+    // Each asks the legislation portal once per law, with pauses when it stalls, or rebuilds every law.
+    'legislation.sync',
+    'legislation.ingest',
+    'legislation.reindex',
+]);
 
 it('leaves every other task on the default queue', function (): void {
     foreach (app(TaskRegistry::class)->all() as $task) {

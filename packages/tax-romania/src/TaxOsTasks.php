@@ -31,8 +31,9 @@ final class TaxOsTasks
                 ],
                 long: true,
             ),
-            // Rebuild `ext_source_sections` and the retrieval chunk index from already-stored bytes.
-            new OperationTask(key: 'legislation.reindex', command: 'kern:legislation:reindex'),
+            // Rebuild `ext_source_sections` and the retrieval chunk index from already-stored bytes. Every law at once:
+            // long, past the default queue's sixty seconds.
+            new OperationTask(key: 'legislation.reindex', command: 'kern:legislation:reindex', long: true),
             // BLUEPRINT.md §9 — read one law and every consolidation it has had, dated and parsed. Named by its
             // type, number and year, never by an address: only `legislatie.just.ro` is ever asked. Started from
             // the legislation page, where the act is found first, so the Tasks tab does not list it.
@@ -48,9 +49,13 @@ final class TaxOsTasks
                     TaskArgument::integer('portal_id', '--portal-id', 1, 99_999_999, required: false),
                 ],
                 listed: false,
+                // The portal is asked for the act and the list of its consolidations, with pauses when it stalls.
+                long: true,
             ),
-            // New consolidations of every law already read. Weekly: the portal adds them as amendments pass.
-            new OperationTask(key: 'legislation.sync', command: 'kern:legislation:sync', schedule: 'legislation.schedule.sync'),
+            // New consolidations of every law already read. Weekly: the portal adds them as amendments pass. Long:
+            // the portal is asked for each law's list in turn, which took past the default queue's sixty seconds —
+            // the reading itself is queued, one job per consolidation, on the legislation queue.
+            new OperationTask(key: 'legislation.sync', command: 'kern:legislation:sync', schedule: 'legislation.schedule.sync', long: true),
             // Settle deposits: post the interest that has accrued and return a matured deposit's money to the
             // account that funded it. Daily, because maturity is a date passing rather than an action.
             new OperationTask(key: 'deposit.post_interest', command: 'kern:wallet:post-deposit-interest', schedule: 'tax_romania.schedule.deposit_post_interest'),
