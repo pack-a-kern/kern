@@ -7,8 +7,13 @@
 # ordering guarantee.
 #
 # Job map:
+#   changes          — which checks and images this change needs (scripts/ci/changes.sh). On a push to
+#                       main, compared with the last commit whose run passed there in full; a pull request,
+#                       a tag, a manual run and the daily run need everything. A path no rule names, or a
+#                       change to CI itself, needs everything too. A check it skips is one whose files did
+#                       not change since a run that passed it.
 #   secret-scan      — gitleaks over the git-tracked tree. No `needs`: cheap,
-#                       runs immediately.
+#                       runs immediately, on every run.
 #   fiscal-gates      — BLUEPRINT.md §22's fiscal-change gates, NOT IMPLEMENTED:
 #                       it checks nothing and blocks nothing, and says so as
 #                       a warning on every run while tax code exists. See
@@ -47,6 +52,12 @@
 #                       not run a second time on the same commit; the image
 #                       build, its vulnerability scan and its signature still
 #                       are, on the tag, every time.
+#                       It also needs a full run (daily, or started by hand) that passed within 36
+#                       hours on this commit or one before it: the push runs check only what changed.
+#   verdict          — "CI result": every job above either passed, or was skipped because `changes` said it
+#                       was not needed (or, on a tag, because release-gate stands for it). Anything else —
+#                       a failure, a cancellation, a check skipped that was needed — fails the run, so a run
+#                       that passed means what release-gate takes it to mean.
 #
 # Every third-party action below is pinned to a commit SHA (docs/
 # DEPENDENCY-POLICY.md §1); the trailing comment names the tag that SHA
@@ -67,16 +78,81 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+  # Every check and every image, once a day, whatever changed: the dependency audits and the image scan learn
+  # of advisories published since, and a check `changes` skipped on main runs again on what main holds now.
+  schedule:
+    - cron: "23 3 * * *"
 
 # Read-only unless a job says otherwise; only `containers` writes, and only packages.
 permissions:
   contents: read
 
+# By event too: the daily run must not cancel a push's run on main, whose passing a release waits for.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # ---------------------------------------------------------------------
+  # What this change needs. Every other check below reads its answer.
+  # ---------------------------------------------------------------------
+  changes:
+    name: What this change needs
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      php: ${{ steps.decide.outputs.php }}
+      js_api: ${{ steps.decide.outputs.js_api }}
+      js_browser_worker: ${{ steps.decide.outputs.js_browser_worker }}
+      python: ${{ steps.decide.outputs.python }}
+      scripts: ${{ steps.decide.outputs.scripts }}
+      images: ${{ steps.decide.outputs.images }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, to compare with the commit that last passed.
+          fetch-depth: 0
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          # Compared with the last commit whose run on main passed — not the commit before this one, whose run
+          # may have failed or been cancelled: what changed since a run that passed is what was not checked.
+          base=""
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            # An error asking is no reason to skip anything: everything is checked then.
+            base="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""')" || base=""
+          fi
+          if [ -z "$base" ]; then
+            echo "Everything: a $EVENT on $REF is checked in full."
+            scripts/ci/changes.sh all | tee -a "$GITHUB_OUTPUT"
+          elif ! git merge-base --is-ancestor "$base" "$SHA"; then
+            echo "Everything: $base, the last commit that passed on main, is not behind this one."
+            scripts/ci/changes.sh all | tee -a "$GITHUB_OUTPUT"
+          else
+            # Both sides of a rename, so a file moved out of a folder still counts as a change to that folder.
+            git diff --no-renames --name-only "$base" "$SHA" > "$RUNNER_TEMP/changed"
+            echo "Compared with $base, the last commit that passed on main; $(wc -l < "$RUNNER_TEMP/changed") files changed."
+            # Belt and braces: a change to how CI decides is checked in full here, not only by the script it changed.
+            if grep -qE '^(\.github/|scripts/ci/)' "$RUNNER_TEMP/changed"; then
+              echo "Everything: CI itself changed."
+              scripts/ci/changes.sh all | tee -a "$GITHUB_OUTPUT"
+            else
+              scripts/ci/changes.sh < "$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"
+            fi
+          fi
+
   # ---------------------------------------------------------------------
   # Secret scanning — BLUEPRINT.md §4.10 / docs/DEPENDENCY-POLICY.md §5.
   # ---------------------------------------------------------------------
@@ -109,13 +185,37 @@ jobs:
             run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&event=push&per_page=1" \
               --jq '.workflow_runs[0] | if . == null then "" else "\(.status) \(.conclusion)" end')"
             case "$run" in
-              "completed success") echo "CI on main passed for $SHA."; exit 0 ;;
+              "completed success") echo "CI on main passed for $SHA."; break ;;
               completed*) echo "::error::CI on main did not pass for $SHA ($run) — fix it on main, then tag the fixed commit."; exit 1 ;;
               "") echo "::error::CI never ran on main for $SHA."; exit 1 ;;
               *) echo "CI on main is $run for $SHA; waiting."; sleep 30 ;;
             esac
           done
-          echo "::error::CI on main did not finish within 40 minutes for $SHA."
+          [ "$run" = "completed success" ] || { echo "::error::CI on main did not finish within 40 minutes for $SHA."; exit 1; }
+
+      # The run above checked only what changed since the run before it that passed (job `changes`). A full
+      # run — the daily one, or one started by hand — checks everything: every lane on the whole tree, the
+      # dependency audits against today's advisories, the package suites against today's dependency
+      # releases, every image's scan. A release needs one that passed, at most 36 hours ago, on this commit
+      # or one before it on main; what came after it, the push runs checked.
+      - name: Find a full run that passed lately
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          for event in schedule workflow_dispatch; do
+            gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=$event&status=success&per_page=20" \
+              --jq '.workflow_runs[] | select((now - (.created_at | fromdateiso8601)) < 36 * 3600) | .head_sha'
+          done > "$RUNNER_TEMP/full"
+          while IFS= read -r full; do
+            # This commit, or one it was built on.
+            case "$(gh api "repos/$REPO/compare/$full...$SHA" --jq .status)" in
+              identical | ahead) echo "A full run passed on $full, within 36 hours."; exit 0 ;;
+            esac
+          done < "$RUNNER_TEMP/full"
+          echo "::error::No full run passed on main, on $SHA or before it, in the last 36 hours. Start one on main (Actions → CI → Run workflow); once it passes, re-run this job."
           exit 1
 
   secret-scan:
@@ -159,7 +259,8 @@ jobs:
   php-quality:
     name: PHP quality (validate, audit, Pint, PHPStan, Deptrac)
     # Not on a tag: release-gate stands for it there (the same commit passed on main).
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    needs: changes
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.php == 'true' }}
     runs-on: ubuntu-latest
     env:
       # The application refuses to boot without its workspaces (config/workspaces.php), and composer's
@@ -228,9 +329,9 @@ jobs:
   php-tests:
     name: PHP tests (Pest, real Postgres + Redis)
     # Not on a tag: release-gate stands for it there (the same commit passed on main).
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.php == 'true' }}
     runs-on: ubuntu-latest
-    needs: php-quality
+    needs: [changes, php-quality]
     defaults:
       run:
         working-directory: apps/api
@@ -343,9 +444,9 @@ jobs:
   package-suites:
     name: Package suites (kern/*, each installed alone)
     # Not on a tag: release-gate stands for it there (the same commit passed on main).
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.php == 'true' }}
     runs-on: ubuntu-latest
-    needs: php-quality
+    needs: [changes, php-quality]
     services:
       postgres:
         # Same image as php-tests: `kern/audit` needs `SELECT … FOR UPDATE`
@@ -411,6 +512,9 @@ jobs:
   # ---------------------------------------------------------------------
   js-api:
     name: JS/TS — apps/api
+    # On a tag too: the images are built from this job's frontend build (`changes` says everything there).
+    needs: changes
+    if: ${{ needs.changes.outputs.js_api == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -475,7 +579,8 @@ jobs:
   js-browser-worker:
     name: JS/TS — apps/browser-worker
     # Not on a tag: release-gate stands for it there (the same commit passed on main).
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    needs: changes
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.js_browser_worker == 'true' }}
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
@@ -516,14 +621,19 @@ jobs:
   # ---------------------------------------------------------------------
   router:
     name: Server scripts — installer answers, router with two installations
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    needs: changes
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.scripts == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: ShellCheck every server script
-        run: shellcheck -x scripts/*.sh scripts/tests/*.sh
+        run: shellcheck -x scripts/*.sh scripts/tests/*.sh scripts/ci/*.sh
+
+      # Which checks a change needs: above all, that an unknown path or a change to CI runs everything.
+      - name: What a change needs
+        run: sh scripts/tests/ci-changes.sh
 
       # The awk Debian and Ubuntu ship by default; the router's tests render with it too when it is there.
       - name: Install mawk
@@ -544,7 +654,8 @@ jobs:
   python:
     name: Python — apps/processing
     # Not on a tag: release-gate stands for it there (the same commit passed on main).
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    needs: changes
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.python == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -595,20 +706,23 @@ jobs:
   containers:
     name: Containers (${{ matrix.name }})
     runs-on: ubuntu-latest
-    needs: [release-gate, secret-scan, php-quality, php-tests, package-suites, js-api, js-browser-worker, python, router]
+    needs: [changes, release-gate, secret-scan, php-quality, php-tests, package-suites, js-api, js-browser-worker, python, router]
     # Spelled out, because a skipped job would otherwise skip this one too: on a tag the checks are
-    # skipped and release-gate must have passed; anywhere else every check must have.
+    # skipped and release-gate must have passed; anywhere else every check must have passed, or been
+    # skipped because `changes` said this change does not need it. A check skipped for any other reason —
+    # a job it needs failed — stops the images. Only the images the change touched are built (`changes`).
     if: >-
-      ${{ !cancelled() && needs.js-api.result == 'success' && (
-        (startsWith(github.ref, 'refs/tags/v') && needs.release-gate.result == 'success')
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.images != '[]' && (
+        (startsWith(github.ref, 'refs/tags/v') && needs.release-gate.result == 'success' && needs.js-api.result == 'success')
         || (!startsWith(github.ref, 'refs/tags/v')
           && needs.secret-scan.result == 'success'
-          && needs.php-quality.result == 'success'
-          && needs.php-tests.result == 'success'
-          && needs.package-suites.result == 'success'
-          && needs.js-browser-worker.result == 'success'
-          && needs.python.result == 'success'
-          && needs.router.result == 'success')
+          && (needs.php-quality.result == 'success' || (needs.php-quality.result == 'skipped' && needs.changes.outputs.php != 'true'))
+          && (needs.php-tests.result == 'success' || (needs.php-tests.result == 'skipped' && needs.changes.outputs.php != 'true'))
+          && (needs.package-suites.result == 'success' || (needs.package-suites.result == 'skipped' && needs.changes.outputs.php != 'true'))
+          && (needs.js-api.result == 'success' || (needs.js-api.result == 'skipped' && needs.changes.outputs.js_api != 'true'))
+          && (needs.js-browser-worker.result == 'success' || (needs.js-browser-worker.result == 'skipped' && needs.changes.outputs.js_browser_worker != 'true'))
+          && (needs.python.result == 'success' || (needs.python.result == 'skipped' && needs.changes.outputs.python != 'true'))
+          && (needs.router.result == 'success' || (needs.router.result == 'skipped' && needs.changes.outputs.scripts != 'true')))
       ) }}
     permissions:
       contents: read
@@ -619,42 +733,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # `name` is the image: ghcr.io/<owner>/kern-<name>. The PHP image needs the Vite build
-          # too — Laravel reads public/build/manifest.json to render every page.
-          - name: app
-            context: .
-            file: docker/php/Dockerfile
-            target: runtime
-            needs_frontend: true
-          - name: processing
-            context: .
-            file: docker/python/Dockerfile
-            target: runtime
-            needs_frontend: false
-          - name: edge
-            context: .
-            file: docker/caddy/Dockerfile
-            target: ""
-            needs_frontend: true
-          # `runtime` named: the Dockerfile's last stage is `test`.
-          - name: browser-worker
-            context: .
-            file: docker/playwright/Dockerfile
-            target: runtime
-            needs_frontend: false
-          - name: certs
-            context: docker/certs
-            file: docker/certs/Dockerfile
-            target: ""
-            needs_frontend: false
-          # Not a service: the release's files for a server — compose files, installer, updater,
-          # verifier, .env templates — so a server needs no clone (docker/install/Dockerfile).
-          - name: install
-            context: .
-            file: docker/install/Dockerfile
-            target: ""
-            needs_frontend: false
+        # The images this change touched, each as {name, context, file, target, needs_frontend}: the table is in
+        # scripts/ci/changes.sh, beside the paths each image's build reads. `name` is the image:
+        # ghcr.io/<owner>/kern-<name>. The PHP and edge images need the Vite build too — Laravel reads
+        # public/build/manifest.json to render every page. On a tag, every image.
+        include: ${{ fromJSON(needs.changes.outputs.images) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -797,3 +880,52 @@ jobs:
         env:
           REF: ${{ steps.push.outputs.ref }}
         run: cosign sign --yes "$REF"
+
+  # ---------------------------------------------------------------------
+  # The run's verdict: what release-gate reads as "this commit passed on main".
+  # ---------------------------------------------------------------------
+  verdict:
+    name: CI result
+    if: ${{ always() }}
+    needs: [changes, release-gate, secret-scan, php-quality, php-tests, package-suites, js-api, js-browser-worker, python, router, containers]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed, or was not needed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -eu
+          result() { printf '%s' "$NEEDS" | jq -r --arg job "$1" '.[$job].result'; }
+          output() { printf '%s' "$NEEDS" | jq -r --arg key "$1" '.changes.outputs[$key] // ""'; }
+          failed=0
+          # must JOB NEEDED — NEEDED true: it passed; false: it was skipped.
+          must() {
+            got="$(result "$1")"
+            if [ "$2" = true ]; then want=success; else want=skipped; fi
+            if [ "$got" = "$want" ]; then
+              echo "ok    $1: $got"
+            else
+              echo "::error::$1 was $got where $want was expected."
+              failed=1
+            fi
+          }
+          must changes true
+          if [ "$(output images)" = "[]" ]; then images=false; else images=true; fi
+          if [ "$IS_TAG" = true ]; then
+            # The checks are release-gate's: the same commit passed them on main.
+            must release-gate true
+            must js-api true
+            must containers "$images"
+          else
+            must secret-scan true
+            must php-quality "$(output php)"
+            must php-tests "$(output php)"
+            must package-suites "$(output php)"
+            must js-api "$(output js_api)"
+            must js-browser-worker "$(output js_browser_worker)"
+            must python "$(output python)"
+            must router "$(output scripts)"
+            must containers "$images"
+          fi
+          exit "$failed"
