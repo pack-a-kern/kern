@@ -12,7 +12,8 @@
 #
 # Nothing changes if either signature check fails. The installation's own files are never touched:
 # apps/api/.env, docker/caddy/certs/ and docker/tls/trusted/ hold what the installer wrote there, and
-# the release ships those folders empty.
+# the release ships those folders empty. That includes keys a newer release added to
+# apps/api/.env.example: they are not added to apps/api/.env, which must gain them before the update.
 #
 # A clone that builds its own images has no RELEASE file and is moved the git way (git pull, make
 # build, make up); this says so rather than guessing.
