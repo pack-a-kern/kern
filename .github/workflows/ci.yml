@@ -52,8 +52,9 @@
 #                       not run a second time on the same commit; the image
 #                       build, its vulnerability scan and its signature still
 #                       are, on the tag, every time.
-#                       It also needs a full run (daily, or started by hand) that passed within 36
-#                       hours on this commit or one before it: the push runs check only what changed.
+#                       It also needs a full run (daily, by hand, or a push that needed everything,
+#                       judged by its jobs) that passed within 36 hours on this commit or one before it:
+#                       the push runs check only what changed.
 #   verdict          — "CI result": every job above either passed, or was skipped because `changes` said it
 #                       was not needed (or, on a tag, because release-gate stands for it). Anything else —
 #                       a failure, a cancellation, a check skipped that was needed — fails the run, so a run
@@ -194,10 +195,17 @@ jobs:
           [ "$run" = "completed success" ] || { echo "::error::CI on main did not finish within 40 minutes for $SHA."; exit 1; }
 
       # The run above checked only what changed since the run before it that passed (job `changes`). A full
-      # run — the daily one, or one started by hand — checks everything: every lane on the whole tree, the
-      # dependency audits against today's advisories, the package suites against today's dependency
-      # releases, every image's scan. A release needs one that passed, at most 36 hours ago, on this commit
-      # or one before it on main; what came after it, the push runs checked.
+      # run checks everything: every lane on the whole tree, the dependency audits against today's advisories,
+      # the package suites against today's dependency releases, every image's scan. A release needs one that
+      # passed, at most 36 hours ago, on this commit or one before it on main; what came after it, the push
+      # runs checked. Full: the daily run, one started by hand, or a push whose `changes` said everything —
+      # told apart by what the run did, not by what started it: no job of it skipped or failed (but this one,
+      # which runs on tags only), and every image built.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci
+
       - name: Find a full run that passed lately
         env:
           GH_TOKEN: ${{ github.token }}
@@ -205,16 +213,24 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -eu
-          for event in schedule workflow_dispatch; do
-            gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=$event&status=success&per_page=20" \
-              --jq '.workflow_runs[] | select((now - (.created_at | fromdateiso8601)) < 36 * 3600) | .head_sha'
-          done > "$RUNNER_TEMP/full"
-          while IFS= read -r full; do
+          images="$(scripts/ci/changes.sh all | sed -n 's/^images=//p' | jq length)"
+          for event in schedule workflow_dispatch push; do
+            gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=$event&status=success&per_page=30" \
+              --jq '.workflow_runs[] | select((now - (.created_at | fromdateiso8601)) < 36 * 3600) | "\(.id) \(.head_sha)"'
+          done > "$RUNNER_TEMP/runs"
+          while read -r id full; do
+            # shellcheck disable=SC2016 # jq's own variables, not the shell's.
+            full_run="$(gh api "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100" | jq --argjson images "$images" '
+              [.jobs[] | select(.name | startswith("Release gate") | not)] as $jobs
+              | ($jobs | length) > 0
+                and ($jobs | all(.conclusion == "success"))
+                and ([$jobs[] | select(.name | startswith("Containers ("))] | length) == $images')"
+            [ "$full_run" = true ] || continue
             # This commit, or one it was built on.
             case "$(gh api "repos/$REPO/compare/$full...$SHA" --jq .status)" in
-              identical | ahead) echo "A full run passed on $full, within 36 hours."; exit 0 ;;
+              identical | ahead) echo "A full run ($id) passed on $full, within 36 hours."; exit 0 ;;
             esac
-          done < "$RUNNER_TEMP/full"
+          done < "$RUNNER_TEMP/runs"
           echo "::error::No full run passed on main, on $SHA or before it, in the last 36 hours. Start one on main (Actions → CI → Run workflow); once it passes, re-run this job."
           exit 1
 
