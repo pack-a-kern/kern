@@ -178,9 +178,14 @@ answer() {
     curl -sk --max-time 5 --resolve "$1:18443:127.0.0.1" "https://$1:18443/" || true
 }
 
-# The edges take a moment to issue their internal certificates.
+# The edges take a moment to issue their internal certificates, each on its own: both are waited for, not the
+# first, or a slow runner finds the second still starting (the router answers 503 for it until then).
 i=0
-until [ "$(answer a.example.test | cut -d' ' -f1)" = a ] || [ "$i" -ge 30 ]; do i=$((i + 1)); sleep 1; done
+until { [ "$(answer a.example.test | cut -d' ' -f1)" = a ] && [ "$(answer b.example.test | cut -d' ' -f1)" = b ]; } \
+    || [ "$i" -ge 60 ]; do
+    i=$((i + 1))
+    sleep 1
+done
 
 check 'a.example.test reaches installation a' "$(answer a.example.test | cut -d' ' -f1)" a
 check 'b.example.test reaches installation b' "$(answer b.example.test | cut -d' ' -f1)" b
