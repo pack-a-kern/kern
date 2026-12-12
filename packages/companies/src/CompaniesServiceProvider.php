@@ -28,6 +28,7 @@ use Kern\Companies\Config\StatusConfig;
 use Kern\Companies\Console\FetchCompanyCasesCommand;
 use Kern\Companies\Console\FetchProcurementDetailsCommand;
 use Kern\Companies\Console\ImportFinancialsCommand;
+use Kern\Companies\Console\ImportOnrcActivitiesCommand;
 use Kern\Companies\Console\ImportOnrcCommand;
 use Kern\Companies\Console\ImportProcurementReportsCommand;
 use Kern\Companies\Console\ImportReferencesCommand;
@@ -277,6 +278,7 @@ final class CompaniesServiceProvider extends ServiceProvider
                 SearchCommand::class,
                 RunCommand::class,
                 ImportOnrcCommand::class,
+                ImportOnrcActivitiesCommand::class,
                 ImportReferencesCommand::class,
                 ImportFinancialsCommand::class,
                 ImportProcurementReportsCommand::class,

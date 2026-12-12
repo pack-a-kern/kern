@@ -3161,6 +3161,7 @@ export const en = {
                     'sources.user_agents': 'Browser names list',
                     'companies.import_references': 'Reference data import',
                     'companies.import_onrc': 'ONRC company import',
+                    'companies.import_onrc_activities': 'ONRC authorised activities import',
                     'companies.import_financials': 'Financial statements import',
                     'companies.backfill_financials': 'Financial statements backfill from a year',
                     'companies.import_procurement_reports': 'Procurement reports import',
@@ -3207,7 +3208,9 @@ export const en = {
                     'companies.import_references':
                         'SIRUTA localities with their coordinates, the CAEN nomenclature and the Ministry of Finance taxpayer register. Every other companies import waits until it has loaded once.',
                     'companies.import_onrc':
-                        'Reads the ONRC company register via data.gov.ro — the firms, their state and their authorised activities. Each file (the ~650 MB register, the ~440 MB of activities) is re-read only when ONRC reissues it.',
+                        'Reads the ONRC company register via data.gov.ro — the firms and their state. The ~650 MB register is re-read only when ONRC reissues it. The authorised activities are their own task.',
+                    'companies.import_onrc_activities':
+                        'The authorised activities (CAEN) of every firm, from ONRC via data.gov.ro — about 440 MB, re-read only when ONRC reissues it. Runs after the company import.',
                     'companies.import_financials':
                         'Companies’ yearly accounts (bilanț) from the Ministry of Finance. Takes the latest published year.',
                     'companies.backfill_financials':

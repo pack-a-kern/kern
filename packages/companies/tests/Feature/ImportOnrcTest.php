@@ -5,12 +5,14 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Storage;
 use Kern\Companies\Contracts\HttpFetcher;
 use Kern\Companies\Enums\CompanyStatus;
+use Kern\Companies\Enums\SourceName;
 use Kern\Companies\Http\FetchResponse;
 use Kern\Companies\Ingestion\SnapshotRefused;
 use Kern\Companies\Models\Company;
 use Kern\Companies\Models\CompanyFormerRegistration;
 use Kern\Companies\Models\CompanyState;
 use Kern\Companies\Models\CompanyStateCode;
+use Kern\Companies\Models\SourceRun;
 use Kern\Companies\Sources\Onrc\ImportCompanies;
 use Kern\Companies\Sources\Onrc\ImportCompanyStatus;
 
@@ -318,4 +320,58 @@ it('reads the same file again when forced', function (): void {
     expect(app(ImportCompanies::class)->import()->status->value)->toBe('skipped_unchanged')
         ->and(app(ImportCompanies::class)->import(force: true)->status->value)->toBe('success')
         ->and(Company::query()->count())->toBe(2);
+});
+
+it('runs the states then the firms, end to end, and leaves the activities to their own task', function (): void {
+    onrcFiles();
+
+    $this->artisan('companies:import-onrc')
+        ->expectsOutputToContain('ONRC states: success')
+        ->expectsOutputToContain('ONRC firms: success')
+        ->doesntExpectOutputToContain('authorised activities')
+        ->assertSuccessful();
+
+    expect(Company::query()->count())->toBe(2)
+        ->and(onrcCompany('12345678')->status)->toBe(CompanyStatus::Dissolving)
+        ->and(SourceRun::query()->where('source', SourceName::CaenAuthorized->value)->exists())->toBeFalse()
+        // Every step closed: none left reading "running".
+        ->and(SourceRun::query()->where('status', 'running')->exists())->toBeFalse();
+});
+
+it('works out the standing again only for the companies the register changed', function (): void {
+    $files = onrcFiles();
+    importOnrc();
+
+    // A standing nothing in this edition touches. Were every company gone over, it would be put back.
+    Company::query()->where('cui', '12345678')->update(['status' => CompanyStatus::Active->value]);
+
+    $firms = onrcFirms();
+    $renamed = $firms['impex'];
+    $renamed[0] = 'EXEMPLU IMPEX HOLDING S.R.L.';
+    $files->firms = [$renamed, $firms['soleTrader'], $firms['exemplu'],
+        ['FIRMA NOUA SRL', '30000007', 'J40/9/2026', '01/12/2026', 'ROONRC.J40/9/2026', 'SRL', 'România', 'Bucureşti Sectorul 2', 'Bucureşti', 'Str. Noua', '1', '', '', '', '', '021000', '', '']];
+    $files->nextEdition();
+    $this->travel(1)->days();
+    // The firms alone: a new edition of the states is gone over whole, as it should be ({@see ImportCompanyStatus}).
+    app(ImportCompanies::class)->import();
+
+    expect(onrcCompany('30000007')->status)->toBe(CompanyStatus::Unknown)     // added, with no state yet: given one
+        ->and(onrcCompany('12345674')->status)->toBe(CompanyStatus::Active)   // rewritten: worked out again
+        ->and(onrcCompany('12345678')->status)->toBe(CompanyStatus::Active);  // untouched: left as it was
+});
+
+it('gives a standing to the companies a stopped run left without one, though the next merge changes nothing', function (): void {
+    // The merge committed, then the worker was killed before the standings: the next run finds every company held,
+    // stamps none, and must still give these theirs.
+    $files = onrcFiles();
+    importOnrc();
+    Company::query()->update(['status' => null]);
+
+    $files->nextEdition();
+    $this->travel(1)->days();
+    $run = app(ImportCompanies::class)->import();
+
+    expect($run->rows_written)->toBe(0)
+        ->and(onrcCompany('12345674')->status)->toBe(CompanyStatus::Active)
+        ->and(onrcCompany('12345678')->status)->toBe(CompanyStatus::Dissolving);
 });

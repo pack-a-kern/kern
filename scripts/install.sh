@@ -69,6 +69,7 @@ EDGE_UID=10001
 # for the summary, so the figure an operator is shown is the figure the stack is actually limited
 # to, not a guess.
 RAM_ALWAYS_MB=3072
+# Postgres: POSTGRES_MEMORY_LIMIT's default; raised to KERN_POSTGRES_COMPANIES_MEMORY with Companies (ask_workspaces).
 RAM_POSTGRES_MB=1024
 RAM_REDIS_MB=256
 RAM_OPENBAO_MB=256
@@ -551,6 +552,12 @@ ask_workspaces() {
         2) WORKSPACES=companies ;;
         3) WORKSPACES=taxos,companies ;;
     esac
+
+    # The companies register needs its database's memory raised (env-file.sh, size_postgres_for_workspaces):
+    # the summary counts what the stack will really be limited to.
+    case ",$WORKSPACES," in
+        *,companies,*) RAM_POSTGRES_MB=$((${KERN_POSTGRES_COMPANIES_MEMORY%M})) ;;
+    esac
 }
 
 # The scanner, the processing plane and the browser are TaxOS's: without it, none is asked for or installed.
@@ -985,6 +992,7 @@ write_environment_file() {
     fi
 
     set_env KERN_WORKSPACES "$WORKSPACES"
+    [ "$DB_LOCAL" = no ] || size_postgres_for_workspaces >/dev/null
 
     set_env AWS_ENDPOINT "$STORAGE_ENDPOINT"
     set_env AWS_CA_CERT "$STORAGE_CA"

@@ -85,11 +85,14 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    # POSTGRES_MEMORY_LIMIT and POSTGRES_CPUS (apps/api/.env.example). 1 GB serves TaxOS; the companies register
+    # (about 3 GB of table and index) needs room to stay in memory, so switching Companies on raises the default
+    # (scripts/env-file.sh, size_postgres_for_workspaces). The page cache counts against this limit.
     deploy:
       resources:
         limits:
-          cpus: "2.00"
-          memory: 1024M
+          cpus: "${POSTGRES_CPUS:-2.00}"
+          memory: ${POSTGRES_MEMORY_LIMIT:-1024M}
     restart: unless-stopped
 
   # Its certificate, from the stack's CA: the uid and gid are the image's `postgres` user, which is the

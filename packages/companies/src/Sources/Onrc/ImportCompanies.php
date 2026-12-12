@@ -60,7 +60,7 @@ final readonly class ImportCompanies
     {
         $this->references->require(SourceName::Onrc);
 
-        return $this->ledger->capture(SourceName::Onrc, function () use ($maxMissingPercent, $force): RunResult {
+        return $this->ledger->capture(SourceName::Onrc, function (SourceRun $run) use ($maxMissingPercent, $force): RunResult {
             $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_firme', $this->onrc->formatPreference, $this->onrc->publishers)
                 ?? throw new RuntimeException("No ONRC dataset with an OD_FIRME file found for '{$this->onrc->datasetQuery}'.");
 
@@ -73,11 +73,14 @@ final readonly class ImportCompanies
 
             $fetched = $this->fetch->fetch($firme, 'datagov/onrc');
 
+            // Every company the merge adds or rewrites is stamped with it, which is how the standings below find them.
+            $now = Carbon::now()->toDateTimeString();
+
             try {
                 $changes = $this->merge->merge(
-                    $this->companies($fetched),
+                    $this->ledger->counting($run, $this->companies($fetched)),
                     $fetched->evidenceKey,
-                    Carbon::now()->toDateTimeString(),
+                    $now,
                     $maxMissingPercent ?? $this->dataGov->snapshotMaxRemovedPercent,
                 );
             } finally {
@@ -86,8 +89,10 @@ final readonly class ImportCompanies
 
             // A company's place may have moved, and a SEAP party takes its place from its company's.
             $this->places->placeParties();
-            // A new company has no standing yet, and one that moved register takes its new number's.
-            $this->standings->refreshAll();
+            // A new company has no standing yet, and one that moved register takes its new number's. Only those the
+            // merge touched: the others' standing did not move, and going over all four million read the register
+            // from disk on a server with a small database — longer than the import's time limit.
+            $this->standings->refreshTouchedAt($now);
 
             return RunResult::merged($changes, $firme, $fetched->evidenceKey);
         });

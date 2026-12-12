@@ -65,7 +65,7 @@ final readonly class ImportCompanyStatus
     {
         $this->references->require(SourceName::Onrc);
 
-        return $this->ledger->capture(SourceName::Onrc, function () use ($maxRemovedPercent): RunResult {
+        return $this->ledger->capture(SourceName::Onrc, function (SourceRun $run) use ($maxRemovedPercent): RunResult {
             $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_stare_firma', $this->onrc->formatPreference, $this->onrc->publishers)
                 ?? throw new RuntimeException("No ONRC dataset with an OD_STARE_FIRMA file found for '{$this->onrc->datasetQuery}'.");
 
@@ -83,7 +83,7 @@ final readonly class ImportCompanyStatus
                 $changes = $this->sync->sync(
                     (new CompanyStateCode())->getTable(),
                     ['reg_com', 'code'],
-                    $this->pairs($fetched),
+                    $this->ledger->counting($run, $this->pairs($fetched)),
                     [],
                     $maxRemovedPercent ?? $this->dataGov->snapshotMaxRemovedPercent,
                 );

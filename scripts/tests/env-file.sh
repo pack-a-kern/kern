@@ -216,6 +216,36 @@ ENV
 AFTER=2'
 done
 
+# The database's memory follows Companies: the default is raised, a value anyone chose is not, and TaxOS alone
+# changes nothing.
+printf '\nThe database memory, by workspace\n'
+sized() { printf '%s' "$1" > "$ENV_FILE"; size_postgres_for_workspaces >/dev/null; env_value POSTGRES_MEMORY_LIMIT; }
+check 'Companies on: the default is raised' "$(sized 'KERN_WORKSPACES=companies
+POSTGRES_MEMORY_LIMIT=1024M
+')" 3072M
+check '… and with TaxOS beside it' "$(sized 'KERN_WORKSPACES=taxos,companies
+POSTGRES_MEMORY_LIMIT=1024M
+')" 3072M
+check '… and no value at all, which compose reads as the default' "$(sized 'KERN_WORKSPACES=companies
+')" 3072M
+check 'a value someone chose is left alone' "$(sized 'KERN_WORKSPACES=companies
+POSTGRES_MEMORY_LIMIT=6G
+')" 6G
+check 'TaxOS alone keeps the default' "$(sized 'KERN_WORKSPACES=taxos
+POSTGRES_MEMORY_LIMIT=1024M
+')" 1024M
+check '… and a name that only ends in companies is not Companies' "$(sized 'KERN_WORKSPACES=notcompanies
+POSTGRES_MEMORY_LIMIT=1024M
+')" 1024M
+check 'a database run elsewhere is not sized here' "$(sized 'KERN_WORKSPACES=companies
+COMPOSE_FILE=compose.yaml:compose.services/redis.yaml
+POSTGRES_MEMORY_LIMIT=1024M
+')" 1024M
+check '… and one run here is' "$(sized 'KERN_WORKSPACES=companies
+COMPOSE_FILE=compose.yaml:compose.services/postgres.yaml
+POSTGRES_MEMORY_LIMIT=1024M
+')" 3072M
+
 # The updater's own step, on an installation from before the workspaces: the order it does things in, and what it
 # reads. Docker and the signature check are stood in for; nothing is pulled or started.
 printf '\nAn update, end to end\n'
@@ -246,6 +276,7 @@ COMPOSE_FILE=compose.yaml:compose.dev.yaml
 KERN_IMAGES=
 KERN_VERSION=
 NEW_APP_SETTING=1
+POSTGRES_MEMORY_LIMIT=1024M
 ENV
 printf 'COMPANIES_ENABLED=false\nCOMPANIES_NEW=2\n' > "$SERVER/packages/companies/.env.example"
 # Left by an older release: the updater deletes nothing, and must not read it either.
@@ -263,7 +294,9 @@ check 'a template this release does not name is not read' "$(grep -c RETIRED_SET
 check 'the compose files the installer chose are kept' "$(read_server COMPOSE_FILE)" compose.yaml:compose.services/postgres.yaml
 check 'a credential is kept' "$(read_server APP_KEY)" base64:secret
 check 'the version is the new one' "$(read_server KERN_VERSION)" 2.9.1
-check 'the names added are listed' "$(printf '%s\n' "$output" | sed -n 's/^     //p' | tr '\n' ' ')" 'NEW_APP_SETTING COMPANIES_ENABLED COMPANIES_NEW '
+check 'the names added are listed' "$(printf '%s\n' "$output" | sed -n 's/^     //p' | tr '\n' ' ')" 'NEW_APP_SETTING POSTGRES_MEMORY_LIMIT COMPANIES_ENABLED COMPANIES_NEW '
+check 'with Companies on, the database limit it just gained is raised' "$(read_server POSTGRES_MEMORY_LIMIT)" 3072M
+check '… and the update says so' "$(printf '%s\n' "$output" | grep -c '^   POSTGRES_MEMORY_LIMIT=3072M')" 1
 
 # Without its compose files the update stops before it changes anything.
 sed -i '/^COMPOSE_FILE=/d' "$SERVER/apps/api/.env"

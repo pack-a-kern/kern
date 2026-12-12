@@ -10,21 +10,22 @@ use Kern\Companies\Sources\Onrc\ImportCompanies;
 use Kern\Companies\Sources\Onrc\ImportCompanyStatus;
 
 /**
- * Import the company base record from the ONRC open dataset: the states, the firms (identity, registration,
- * address), then every firm's authorised activities (OD_CAEN_AUTORIZAT, ~440 MB, ~15M rows). `--only` runs one
- * step; by default all three run, in that order — the activities attach to the firms. Each step skips itself
- * when its published file has not changed, so a day ONRC published nothing reads nothing.
+ * Import the company base record from the ONRC open dataset: the states, then the firms (identity, registration,
+ * address). `--only` runs one step, or the authorised activities (`caen`, OD_CAEN_AUTORIZAT, ~440 MB, ~15M rows),
+ * which are otherwise their own command, {@see ImportOnrcActivitiesCommand}: the three together outran one task's
+ * time limit, and a failure could not say which had stopped. Each step skips itself when its published file has not
+ * changed, so a day ONRC published nothing reads nothing.
  */
 final class ImportOnrcCommand extends Command
 {
     use PrintsRefusals;
 
     protected $signature = 'companies:import-onrc
-        {--only= : "status", "firme" or "caen"; all three when omitted}
+        {--only= : "status", "firme" or "caen"; the states then the firms when omitted (the activities: companies:import-onrc-activities)}
         {--max-removed-percent= : This run only: the largest share (0-100) of the states, or of the companies, the files may remove — for an edition known to change many}
         {--force : Read the firm register even if it is the file already read (after clearing the companies, or a change to how it is read)}';
 
-    protected $description = 'Import the company base record (identity, address, standing, authorised activities) from the ONRC open dataset.';
+    protected $description = 'Import the company base record (identity, address, standing) from the ONRC open dataset.';
 
     public function handle(ImportCompanies $firme, ImportCompanyStatus $status, ImportAuthorizedCaen $caen): int
     {
@@ -58,7 +59,7 @@ final class ImportOnrcCommand extends Command
                 $this->info("ONRC firms: {$run->status->value} — " . ($run->message ?? "{$run->rows_written} rows"));
             }
 
-            if ($only === null || $only === 'caen') {
+            if ($only === 'caen') {
                 $run = $caen->import();
                 $this->info("ONRC authorised activities: {$run->status->value} — " . ($run->message ?? "{$run->rows_written} rows"));
             }

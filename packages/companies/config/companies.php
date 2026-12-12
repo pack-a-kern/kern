@@ -152,6 +152,8 @@ return [
         // Weekly, an hour before the rest: everything else needs it loaded.
         'import_references' => env('OPERATIONS_CRON_COMPANIES_IMPORT_REFERENCES', '0 1 * * 1'),
         'import_onrc' => env('OPERATIONS_CRON_COMPANIES_IMPORT_ONRC', '0 2 * * *'),
+        // After the firms: the activities attach to them. One long-task worker, so it waits until they are done.
+        'import_onrc_activities' => env('OPERATIONS_CRON_COMPANIES_IMPORT_ONRC_ACTIVITIES', '30 2 * * *'),
         // Weekly: the Ministry publishes the year's accounts once, then corrects them a few times.
         'import_financials' => env('OPERATIONS_CRON_COMPANIES_IMPORT_FINANCIALS', '0 4 * * 1'),
         // Daily: ADR republishes a quarter or adds the next one. It also works out the totals and rankings again, so

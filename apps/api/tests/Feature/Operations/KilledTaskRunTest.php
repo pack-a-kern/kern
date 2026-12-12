@@ -8,6 +8,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Queue\TimeoutExceededException;
 use Kern\Operations\Enums\TaskRunStatus;
 use Kern\Operations\Enums\TaskRunTrigger;
+use Kern\Operations\Events\TaskRunAbandoned;
 use Kern\Operations\Jobs\RunOperationTask;
 use Kern\Operations\Models\TaskRun;
 use Kern\Operations\Services\OperationRunLock;
@@ -123,4 +124,26 @@ it('does nothing at shutdown when no task is executing', function (): void {
     RunOperationTask::recordDeath();
 
     expect($run->refresh()->status)->toBe(TaskRunStatus::RUNNING);
+});
+
+it('tells the task\'s module that its run was ended from outside, and when that run began', function (): void {
+    \Illuminate\Support\Facades\Event::fake([TaskRunAbandoned::class]);
+    $job = new RunOperationTask(declaredTask('companies.import_onrc'), TaskRunTrigger::SCHEDULED, null);
+    $run = app(TaskRunRecorder::class)->start(declaredTask('companies.import_onrc'), TaskRunTrigger::SCHEDULED, null, [], $job->runId);
+
+    $job->failed(new TimeoutExceededException());
+
+    \Illuminate\Support\Facades\Event::assertDispatched(TaskRunAbandoned::class, static fn (TaskRunAbandoned $event): bool => $event->taskKey === 'companies.import_onrc'
+        && $event->module === 'companies'
+        && $event->startedAt->equalTo($run->started_at)
+        && $event->reason === 'TimeoutExceededException');
+});
+
+it('says nothing when there was no run left to end', function (): void {
+    \Illuminate\Support\Facades\Event::fake([TaskRunAbandoned::class]);
+    $job = new RunOperationTask(declaredTask('companies.import_onrc'), TaskRunTrigger::SCHEDULED, null);
+
+    $job->failed(new TimeoutExceededException());
+
+    \Illuminate\Support\Facades\Event::assertNotDispatched(TaskRunAbandoned::class);
 });

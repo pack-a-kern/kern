@@ -49,21 +49,25 @@ final readonly class SourceStatus
 
         $recent = SourceRun::query()
             ->fromSub(
-                SourceRun::query()->select('*')->selectRaw('row_number() over (partition by source order by started_at desc) as recent_rank'),
+                // Then by id, time-ordered: a step skipped in a moment and the next one start in the same second (times are
+                // kept to the second), and the newest must win — not whichever the database returns first.
+                SourceRun::query()->select('*')->selectRaw('row_number() over (partition by source order by started_at desc, id desc) as recent_rank'),
                 $runs,
             )
             ->where('recent_rank', '<=', $this->config->recentRuns)
             ->orderBy('source')
-            ->orderByDesc('started_at')
+            ->orderBy('recent_rank')
             ->get();
 
         /** @var literal-string $latestSuccess the runs table's own name, no input */
         $latestSuccess = "r.started_at = (select max(s.started_at) from {$runs} s where s.source = r.source and s.status = ?)";
 
+        // Two successes in one second both match; in id order, keyBy keeps the last — the newest.
         $successes = SourceRun::query()
             ->from($runs, 'r')
             ->where('r.status', RunStatus::Success->value)
             ->whereRaw($latestSuccess, [RunStatus::Success->value])
+            ->orderBy('r.id')
             ->get(['r.*'])
             ->keyBy('source');
 
@@ -108,6 +112,8 @@ final readonly class SourceStatus
         return [
             'files' => array_values((clone $kept)
                 ->orderByDesc('started_at')
+                // A stable order across pages: two runs in one second would otherwise swap between them.
+                ->orderByDesc('id')
                 ->forPage($page, $perPage)
                 ->get()
                 ->map(self::run(...))

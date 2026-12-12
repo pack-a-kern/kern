@@ -26,8 +26,8 @@ final class CompaniesTasks
         $module = CompaniesModule::NAME;
 
         return [
-            // The ONRC base record: the states, the firms, then their authorised activities (~440 MB more). Each
-            // step compares its published file's metadata first and re-reads the export only when it has changed.
+            // The ONRC base record: the states, then the firms (~650 MB). Each step compares its published file's
+            // metadata first and re-reads the export only when it has changed.
             new OperationTask(
                 key: 'companies.import_onrc',
                 command: 'companies:import-onrc',
@@ -38,6 +38,16 @@ final class CompaniesTasks
                     // really changes that much — a re-coding of the states — since a broken file looks the same.
                     TaskArgument::integer('max_removed_percent', '--max-removed-percent', 0, 100, required: false),
                 ],
+                long: true,
+            ),
+            // The firms' authorised activities (~440 MB, ~15M rows): a task of its own, scheduled after the firms, so
+            // each has a whole time limit and a failure names which. The long queue has one worker, so it runs once
+            // the firms are done.
+            new OperationTask(
+                key: 'companies.import_onrc_activities',
+                command: 'companies:import-onrc-activities',
+                schedule: 'companies.tasks.import_onrc_activities',
+                module: $module,
                 long: true,
             ),
             // The reference data every other import needs: SIRUTA with its GeoNames coordinates, the CAEN

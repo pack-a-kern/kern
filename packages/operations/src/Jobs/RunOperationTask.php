@@ -13,6 +13,7 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Str;
 use Kern\Operations\Enums\TaskRunStatus;
 use Kern\Operations\Enums\TaskRunTrigger;
+use Kern\Operations\Events\TaskRunAbandoned;
 use Kern\Operations\Models\TaskRun;
 use Kern\Operations\Services\OperationRunLock;
 use Kern\Operations\Services\TaskModules;
@@ -150,17 +151,29 @@ final class RunOperationTask implements ShouldQueue
             ->where('status', TaskRunStatus::RUNNING)
             ->first();
 
+        $task = app(TaskRegistry::class)->find($this->taskKey);
+        $reason = $exception === null ? 'Killed' : class_basename($exception);
+
         if ($run !== null) {
-            $recorder->fail($run, $exception === null ? 'Killed' : class_basename($exception));
+            $recorder->fail($run, $reason);
         }
 
         // And the lock, which `finally` never reached. It has a time to live, so this only saves the
         // next half hour of scheduled runs from returning without doing anything — which is exactly
         // the half hour in which somebody is looking at why the last one failed.
-        $task = app(TaskRegistry::class)->find($this->taskKey);
 
         if ($this->lockOwner === null && $task !== null) {
             app(OperationRunLock::class)->forceRelease($task);
+        }
+
+        // Last, after the lock: what the command had open of its own stays open, and a module closes it
+        // ({@see TaskRunAbandoned}). Its failing — the database may be what stopped the run — must not cost the above.
+        if ($run !== null) {
+            try {
+                TaskRunAbandoned::dispatch($this->taskKey, $task?->module, $run->started_at, $reason);
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
     }
 

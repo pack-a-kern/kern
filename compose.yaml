@@ -311,6 +311,10 @@ services:
   # -------------------------------------------------------------------------
   app:
     <<: *php-image
+    # A name that survives a recreate: a companies download names the machine and process that own it, and a
+    # recreated container must still know its own leftovers (BulkFetch::removeOrphans) — with a container id for a
+    # name, a download a killed import left stayed a day, 700 MB of it.
+    hostname: app
     volumes:
       - app_storage:/var/www/html/storage
       - app_bootstrap_cache:/var/www/html/bootstrap/cache
@@ -363,6 +367,8 @@ services:
 
   queue:
     <<: *php-image
+    # A stable name, as the app's (see there).
+    hostname: queue
     command: ["php", "artisan", "horizon"]
     networks:
       - app_net
@@ -398,6 +404,8 @@ services:
 
   scheduler:
     <<: *php-image
+    # A stable name, as the app's (see there).
+    hostname: scheduler
     command: ["php", "artisan", "schedule:work"]
     networks:
       - app_net

@@ -69,6 +69,32 @@ add_missing_env() {
     kern_env_rewrite add "$except" "$release" "$@"
 }
 
+# The database's memory for the workspaces switched on. The companies register is about 3 GB of table and index;
+# at the 1 GB a fresh installation gives Postgres, every pass over it reads from disk, and the nightly ONRC import
+# outran its time limit. With Companies on and the database run here, the default — or no value, which compose reads as the default — becomes
+# KERN_POSTGRES_COMPANIES_MEMORY. A value anyone chose is left alone, and nothing is lowered when Companies goes off.
+# Prints what it changed, if anything.
+KERN_POSTGRES_DEFAULT_MEMORY=1024M
+KERN_POSTGRES_COMPANIES_MEMORY=3072M
+size_postgres_for_workspaces() {
+    # Only for a database this installation runs (its compose file listed); none at all is one being installed.
+    case ":$(env_value COMPOSE_FILE):" in
+        :: | *:compose.services/postgres.yaml:*) ;;
+        *) return 0 ;;
+    esac
+    case ",$(env_value KERN_WORKSPACES)," in
+        *,companies,*) ;;
+        *) return 0 ;;
+    esac
+    case "$(env_value POSTGRES_MEMORY_LIMIT)" in
+        '' | "$KERN_POSTGRES_DEFAULT_MEMORY") ;;
+        *) return 0 ;;
+    esac
+    # `|| return`: called as `x="$(…)" || die`, a shell like bash runs this without errexit.
+    set_env POSTGRES_MEMORY_LIMIT "$KERN_POSTGRES_COMPANIES_MEMORY" || return 1
+    printf 'POSTGRES_MEMORY_LIMIT=%s (Companies needs its register in memory)\n' "$KERN_POSTGRES_COMPANIES_MEMORY"
+}
+
 # The one writer of the environment file, which holds every credential the installation has.
 #
 # - One at a time: a lock beside the file (KERN_ENV_LOCK_WAIT seconds to get it), so update.sh, workspace.sh and

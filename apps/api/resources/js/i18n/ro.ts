@@ -3173,6 +3173,7 @@ export const ro = {
                     'sources.user_agents': 'Lista de nume de browser',
                     'companies.import_references': 'Import date de referință',
                     'companies.import_onrc': 'Import firme ONRC',
+                    'companies.import_onrc_activities': 'Import activități autorizate ONRC',
                     'companies.import_financials': 'Import situații financiare',
                     'companies.backfill_financials': 'Recuperare situații financiare dintr-un an',
                     'companies.import_procurement_reports': 'Import achiziții publice (rapoarte)',
@@ -3220,7 +3221,9 @@ export const ro = {
                     'companies.import_references':
                         'Localitățile SIRUTA cu coordonatele lor, nomenclatorul CAEN și registrul plătitorilor de la Ministerul Finanțelor. Celelalte importuri de firme așteaptă până s-a încărcat o dată.',
                     'companies.import_onrc':
-                        'Citește registrul firmelor de la ONRC prin data.gov.ro — firmele, starea lor și activitățile autorizate. Fiecare fișier (registrul de ~650 MB, activitățile de ~440 MB) e recitit doar când ONRC îl republică.',
+                        'Citește registrul firmelor de la ONRC prin data.gov.ro — firmele și starea lor. Registrul de ~650 MB e recitit doar când ONRC îl republică. Activitățile autorizate au sarcina lor.',
+                    'companies.import_onrc_activities':
+                        'Activitățile autorizate (CAEN) ale fiecărei firme, de la ONRC prin data.gov.ro — circa 440 MB, recitite doar când ONRC le republică. Rulează după importul firmelor.',
                     'companies.import_financials':
                         'Situațiile financiare anuale ale firmelor (bilanț), de la Ministerul Finanțelor. Ia ultimul an publicat.',
                     'companies.backfill_financials':

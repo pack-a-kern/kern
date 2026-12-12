@@ -4,7 +4,8 @@
 #
 #   on     The workspace added to KERN_WORKSPACES; for TaxOS, the containers it needs (virus scanner, document
 #          processing, browser) added to COMPOSE_FILE unless .env points at ones elsewhere; the migrations, as the
-#          database owner, so its tables are created; the processes recreated to read it; its permissions synced.
+#          database owner, so its tables are created; for Companies, the database's memory raised from the default
+#          (POSTGRES_MEMORY_LIMIT); the processes recreated to read it; its permissions synced.
 #   off    The workspace removed from KERN_WORKSPACES, and TaxOS's containers from COMPOSE_FILE. Every table, row
 #          and file is kept: `on` brings it back as it was. The last workspace cannot be switched off.
 #   purge  A switched-off workspace and everything it holds, deleted after its name is typed: its tables, its
@@ -108,6 +109,9 @@ case "$ACTION" in
             restore
             die "The migrations failed, so $NAME was switched back off. Their output is above."
         }
+
+        # Before the containers are recreated, so the database comes back with the room the register needs.
+        [ "$NAME" != companies ] || size_postgres_for_workspaces
 
         step 'Restarting the application'
         recreate_workers

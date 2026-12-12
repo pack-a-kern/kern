@@ -51,7 +51,7 @@ final readonly class ImportAuthorizedCaen
     {
         $this->references->require(SourceName::CaenAuthorized);
 
-        return $this->ledger->capture(SourceName::CaenAuthorized, function (): RunResult {
+        return $this->ledger->capture(SourceName::CaenAuthorized, function (SourceRun $run): RunResult {
             $found = $this->ckan->locate($this->onrc->datasetQuery, 'od_caen_autorizat', $this->onrc->formatPreference, $this->onrc->publishers)
                 ?? throw new RuntimeException("No ONRC dataset with an OD_CAEN_AUTORIZAT file found for '{$this->onrc->datasetQuery}'.");
 
@@ -65,7 +65,7 @@ final readonly class ImportAuthorizedCaen
             $fetched = $this->fetch->fetch($file, 'datagov/onrc');
 
             try {
-                $changes = $this->load($fetched);
+                $changes = $this->load($run, $fetched);
             } finally {
                 $this->fetch->cleanup($fetched);
             }
@@ -78,14 +78,14 @@ final readonly class ImportAuthorizedCaen
      * The file is the whole of the table: an activity it no longer lists is one the company gave up, so the
      * table is made equal to it ({@see SnapshotSync}) rather than added to.
      */
-    private function load(FetchedResource $fetched): SnapshotChanges
+    private function load(SourceRun $run, FetchedResource $fetched): SnapshotChanges
     {
         $now = Carbon::now()->toDateTimeString();
 
         return $this->sync->sync(
             (new CompanyCaen())->getTable(),
             ['reg_com', 'caen_code', 'caen_version'],
-            $this->batches($fetched),
+            $this->ledger->counting($run, $this->batches($fetched)),
             ['source' => SourceName::CaenAuthorized->value, 'created_at' => $now, 'updated_at' => $now],
             $this->dataGov->snapshotMaxRemovedPercent,
         );

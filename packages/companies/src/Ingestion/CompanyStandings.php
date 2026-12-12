@@ -75,6 +75,23 @@ final readonly class CompanyStandings
     }
 
     /**
+     * Bring up to date the standing of every company last written at `$now` — what a merge stamped as it added,
+     * rewrote, lost or found again a company ({@see \Kern\Companies\Sources\Onrc\CompanyMerge}) — and of every
+     * company with none yet; returns how many changed. One pass, over those rows only: between two editions a few
+     * thousand, not the whole register. The second half is what makes it safe to stop: a run killed after its merge
+     * committed leaves the new companies with no standing, and the next run's merge stamps nothing (it finds them
+     * held) — they are found by having none.
+     */
+    public function refreshTouchedAt(string $now): int
+    {
+        $companies = (new Company())->getTable();
+
+        return $this->write(static fn ($query) => $query->where(
+            static fn ($touched) => $touched->where("{$companies}.updated_at", $now)->orWhereNull("{$companies}.status"),
+        ));
+    }
+
+    /**
      * Bring these companies' standings up to date; returns how many changed.
      *
      * @param  list<string>  $cuis  normalised CUIs

@@ -123,3 +123,59 @@ it('names a process that ended for another reason, and leaves a finished run alo
 
     expect($done->fresh()?->status)->toBe(RunStatus::Success);
 });
+
+it('keeps a running import\'s row count to what it has read, so a screen sees it move', function (): void {
+    $ledger = app(IngestionLedger::class);
+    $seen = [];
+
+    $run = $ledger->capture(SourceName::Onrc, function (SourceRun $run) use ($ledger, &$seen): RunResult {
+        foreach ($ledger->counting($run, [[1, 2], [3, 4, 5], [6]]) as $batch) {
+            // As the consumer takes each batch: the count is of the batches before it.
+            $seen[] = SourceRun::query()->whereKey($run->id)->value('rows_written');
+        }
+        $seen[] = SourceRun::query()->whereKey($run->id)->value('rows_written');
+
+        return RunResult::wrote(2, publishedFile('res-1', '2026-12-11T00:00:00'), 'datagov/onrc/res-1/od_firme.csv');
+    });
+
+    expect($seen)->toBe([0, 2, 5, 6])
+        // It ends with what the work says it wrote, not what it read.
+        ->and($run->refresh()->rows_written)->toBe(2);
+});
+
+it('closes the steps a task ended from outside left open, and only those', function (): void {
+    $taskStarted = Carbon\CarbonImmutable::parse('2026-12-11 10:43:57');
+    $row = static fn (string $status, string $at): SourceRun => SourceRun::query()->create([
+        'source' => SourceName::Onrc->value, 'status' => $status, 'started_at' => $at,
+        'finished_at' => $status === 'running' ? null : $at,
+    ]);
+
+    $before = $row('running', '2026-12-11 07:36:32');      // an older run's, not this task's
+    $skipped = $row('skipped_unchanged', '2026-12-11 10:43:57');
+    $firms = $row('running', '2026-12-11 10:43:57');
+
+    expect(IngestionLedger::closeAbandoned($taskStarted))->toBe(1);
+
+    expect($firms->refresh()->status)->toBe(RunStatus::Failed)
+        ->and($firms->message)->toBe(IngestionLedger::STOPPED)
+        ->and($firms->finished_at)->not->toBeNull()
+        ->and($skipped->refresh()->status)->toBe(RunStatus::SkippedUnchanged)
+        ->and($before->refresh()->status)->toBe(RunStatus::Running);
+});
+
+it('in the stopped worker, closes the runs that process opened and no other', function (): void {
+    $other = SourceRun::query()->create(['source' => SourceName::Siruta->value, 'status' => 'running', 'started_at' => now()]);
+    $seen = null;
+
+    app(IngestionLedger::class)->capture(SourceName::Onrc, function (SourceRun $run) use (&$seen): RunResult {
+        // The time limit fails the job here, in this process, before the worker is killed.
+        IngestionLedger::closeAbandoned(Carbon\CarbonImmutable::parse('2000-01-01'));
+        $seen = SourceRun::query()->whereKey($run->id)->value('status');
+
+        return RunResult::wrote(1, publishedFile('res-1', '2026-12-11T00:00:00'), 'datagov/onrc/res-1/od_firme.csv');
+    });
+
+    expect($seen)->toBe(RunStatus::Failed)
+        // Another's, though open since long before: not this process's to close.
+        ->and($other->refresh()->status)->toBe(RunStatus::Running);
+});

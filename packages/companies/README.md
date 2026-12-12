@@ -165,7 +165,7 @@ each has its own discovery query, and a decoder is never read from a stale bundl
 | `OD_FIRME` (~650 MB) | Firme | `^` | `ext_companies` (identity, address), `ext_company_former_registrations` | `companies:import-onrc` |
 | `OD_STARE_FIRMA` (~90 MB) | Firme | `^` | `ext_company_state_codes`, and `ext_companies.status` from them | `companies:import-onrc` |
 | `N_STARE_FIRMA` | Nomenclatoare | `^` | `ext_company_states` (code → phrase, standing, state or mention) | `companies:import-onrc` |
-| `OD_CAEN_AUTORIZAT` (~440 MB) | Firme | `^` | `ext_company_caen` (authorised activities) | `companies:import-onrc` |
+| `OD_CAEN_AUTORIZAT` (~440 MB) | Firme | `^` | `ext_company_caen` (authorised activities) | `companies:import-onrc-activities` |
 | `N_CAEN` | Nomenclatoare | `^` | `ext_caen_codes` (nomenclature, both revisions) | `companies:import-references` |
 | `N_VERSIUNE_CAEN` | Nomenclatoare | `^` | decodes the CAEN edition → revision | `companies:import-references` |
 | `siruta_s…csv` | SIRUTA | `;` | `ext_siruta` (territory) | `companies:import-references` |
@@ -324,7 +324,8 @@ to start, recorded as a failed run that says so (`ReferenceData`).
 
 ```bash
 php artisan companies:import-references      # SIRUTA + GeoNames, CAEN (N_CAEN), the taxpayer register — run first
-php artisan companies:import-onrc            # states, the company base record, then the authorised activities (OD_STARE_FIRMA, OD_FIRME, OD_CAEN_AUTORIZAT)
+php artisan companies:import-onrc            # the states, then the company base record (OD_STARE_FIRMA, OD_FIRME)
+php artisan companies:import-onrc-activities # the authorised activities (OD_CAEN_AUTORIZAT), after the firms: a task of its own
 php artisan companies:import-onrc --only=firme   # or status, or caen
 php artisan companies:import-onrc --max-removed-percent=40   # this run only, after checking a large change is real
 php artisan companies:import-onrc --only=firme --force       # read the firm register again though unchanged (after clearing the companies)
@@ -628,8 +629,9 @@ lane is green and the Postgres-specific behaviour is covered by the embedded sui
   a per-CUI live lookup for a filing newer than that is a planned addition and awaits a verified endpoint.
 - **CAEN filtering** matches both the *principal* activity (one per company, from ANAF, on `ext_companies`)
   and every *authorised* activity (`ext_company_caen`, from ONRC `OD_CAEN_AUTORIZAT`). The authorised set is
-  the heavy one — ~440 MB, ~15 million rows — so it is its own source in the ledger, read as the last step of
-  `companies:import-onrc` (and skipped, like the others, when ONRC has not re-issued it): a real weight on the
+  the heavy one — ~440 MB, ~15 million rows — so it is its own source in the ledger and its own command,
+  `companies:import-onrc-activities`, run after the firms (and skipped, like the others, when ONRC has not
+  re-issued it): a real weight on the
   database, carried because the record is meant to be complete.
   ONRC's `VER_CAEN_AUTORIZAT` is the CAEN *edition* code from `N_VERSIUNE_CAEN` (verified against the data:
   "2" = Versiunea 2008 = Rev.2, "3" = Versiunea 2025 = Rev.3; "0"/"1" are the pre-Rev.2 1998/2003 editions).

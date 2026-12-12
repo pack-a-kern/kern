@@ -118,3 +118,23 @@ it('counts the files each source keeps, and lists them newest first, a page at a
         ->and($first['files'][0])->not->toHaveKey('evidence_key')
         ->and($status->files(SourceName::Portal, 1))->files->toBe([])->total->toBe(0);
 });
+
+it('shows the step that started last, though two of one source started in the same second', function (): void {
+    // The ONRC task skips the unchanged states in a moment and opens the firm register in the same second: both
+    // runs carry one time, and the screen showed the skipped one while the register was loading.
+    $second = Carbon::parse('2026-12-11 10:43:57');
+    SourceRun::query()->create([
+        // Run ids are time-ordered: this one was made first.
+        'id' => '0193b6c0-0000-7000-8000-000000000001', 'source' => SourceName::Onrc->value, 'status' => 'skipped_unchanged',
+        'resource_name' => 'od_stare_firma.csv', 'started_at' => $second, 'finished_at' => $second,
+    ]);
+    SourceRun::query()->create([
+        'id' => '0193b6c0-0000-7000-8000-000000000002', 'source' => SourceName::Onrc->value, 'status' => 'running',
+        'started_at' => $second,
+    ]);
+
+    $onrc = collect(app(SourceStatus::class)->overview()['sources'])->firstWhere('source', 'onrc');
+
+    expect($onrc['latest']['status'])->toBe('running')
+        ->and(array_column($onrc['recent'], 'status'))->toBe(['running', 'skipped_unchanged']);
+});

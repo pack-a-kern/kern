@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Kern\Companies\Ingestion;
 
+use Carbon\CarbonInterface;
 use Closure;
+use Generator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Kern\Companies\Enums\RunStatus;
@@ -26,6 +28,8 @@ final class IngestionLedger
     public const OUT_OF_MEMORY = 'The import ran out of memory and stopped before finishing.';
 
     public const ENDED = 'The import process ended before finishing.';
+
+    public const STOPPED = 'The import was stopped before finishing: its task reached its time limit, or its worker was restarted.';
 
     /** @var array<string, SourceRun> the runs open in this process, by id */
     private static array $open = [];
@@ -77,6 +81,30 @@ final class IngestionLedger
     }
 
     /**
+     * The batches as they come, the run's row count kept to what has been read so far: a register takes minutes to
+     * load, and a run that says "0 rows" for all of them cannot be told from one that hangs. Written past the batch
+     * just handed on, and outside any transaction of the work's ({@see SnapshotSync} and {@see
+     * \Kern\Companies\Sources\Onrc\CompanyMerge} copy before theirs), so a screen sees it at once. The count the
+     * run ends with is the work's own ({@see RunResult}): what it wrote, not what it read.
+     *
+     * @template TBatch of array
+     *
+     * @param  iterable<TBatch>  $batches
+     * @return Generator<int, TBatch>
+     */
+    public function counting(SourceRun $run, iterable $batches): Generator
+    {
+        $read = 0;
+
+        foreach ($batches as $batch) {
+            yield $batch;
+
+            $read += count($batch);
+            SourceRun::query()->whereKey($run->id)->where('status', RunStatus::Running)->update(['rows_written' => $read]);
+        }
+    }
+
+    /**
      * Close, as failed, every run this process opened and did not finish — called as the process ends.
      *
      * A fatal error does not throw: running out of memory, or a fatal anywhere, ends the process where it stands,
@@ -111,6 +139,28 @@ final class IngestionLedger
                 // The database may be what failed. Nothing is left to tell, and a shutdown function must not throw.
             }
         }
+    }
+
+    /**
+     * Close, as failed, the runs a task ended from outside left open ({@see self::STOPPED}). A worker stopped at its
+     * time limit is killed, so neither the `catch` above nor the shutdown function runs, and the steps it had open
+     * read `running` for ever. Returns how many were closed.
+     *
+     * In the worker being stopped — the time limit fails the job in that process, before it is killed — exactly the
+     * runs this process opened. Elsewhere (a run found abandoned after a restart), the process that opened them is
+     * gone and nothing names them: every run still open since the task began. The tasks run one at a time on the
+     * long-task worker, so those were its; an import started by hand from a shell meanwhile would be closed too,
+     * and puts its own answer back when it ends.
+     */
+    public static function closeAbandoned(CarbonInterface $since, string $message = self::STOPPED): int
+    {
+        $own = array_keys(self::$open);
+        self::$open = [];
+
+        $query = SourceRun::query()->where('status', RunStatus::Running);
+        $own === [] ? $query->where('started_at', '>=', $since) : $query->whereKey($own);
+
+        return $query->update(['status' => RunStatus::Failed, 'message' => $message, 'finished_at' => Carbon::now()]);
     }
 
     /** Remember a run as open, and — once per process — ask to be told when the process ends. */
@@ -152,6 +202,7 @@ final class IngestionLedger
             ->where('source', $source->value)
             ->where('status', RunStatus::Success)
             ->orderByDesc('started_at')
+            ->orderByDesc('id')
             ->first();
     }
 
@@ -162,6 +213,7 @@ final class IngestionLedger
             ->where('status', RunStatus::Success)
             ->where('resource_id', $resourceId)
             ->orderByDesc('started_at')
+            ->orderByDesc('id')
             ->first();
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Companies\CloseAbandonedImportSteps;
 use App\Companies\CompaniesTasks;
 use App\Companies\HideCompaniesAuditLines;
 use App\Companies\RecordApiAccessChange;
@@ -21,6 +22,7 @@ use Kern\Companies\Events\ModulePurged;
 use Kern\Operations\Tasks\TaskRegistry;
 use Kern\Platform\Routing\ConfiguredRateLimit;
 use Laravel\Horizon\Horizon;
+use Kern\Operations\Events\TaskRunAbandoned;
 
 final class AppServiceProvider extends ServiceProvider
 {
@@ -62,6 +64,7 @@ final class AppServiceProvider extends ServiceProvider
         if ($workspaces->isLoaded(Workspace::Companies)) {
             Event::listen(ModulePurged::class, RemovePurgedModuleTraces::class);
             Event::listen(ApiAccessChanged::class, RecordApiAccessChange::class);
+            Event::listen(TaskRunAbandoned::class, CloseAbandonedImportSteps::class);
         }
 
         if ($workspaces->installed->has(Workspace::Companies)) {

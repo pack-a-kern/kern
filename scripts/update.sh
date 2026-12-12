@@ -129,6 +129,10 @@ if [ -n "$added" ]; then
     printf '%s\n' "$added" | sed 's/^/     /'
 fi
 
+# After the settings above, which may only now have added the database's limit at its default.
+sized="$(size_postgres_for_workspaces)" || die "$ENV_FILE could not be given the database memory Companies needs."
+[ -z "$sized" ] || printf '   %s\n' "$sized"
+
 # Last: the file names the new release only once everything it needs is in it.
 set_env KERN_VERSION "$VERSION"
 
