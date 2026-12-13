@@ -19,10 +19,10 @@ use Illuminate\Support\ServiceProvider;
 use Kern\Audit\Contracts\RestrictedAuditLines;
 use Kern\Companies\Access\Events\ApiAccessChanged;
 use Kern\Companies\Events\ModulePurged;
+use Kern\Operations\Events\TaskRunAbandoned;
 use Kern\Operations\Tasks\TaskRegistry;
 use Kern\Platform\Routing\ConfiguredRateLimit;
 use Laravel\Horizon\Horizon;
-use Kern\Operations\Events\TaskRunAbandoned;
 
 final class AppServiceProvider extends ServiceProvider
 {
