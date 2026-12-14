@@ -12,6 +12,7 @@ use Kern\Platform\KeyManagement\SubjectDekService;
 use Kern\Platform\Tenancy\TenantContext;
 use Kern\Platform\Testing\InMemoryDekRepository;
 use Kern\Platform\Testing\InMemoryKeyManagementService;
+use Kern\TaxRomania\StatementImport\Enums\RowProposalSource;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
 use Kern\TaxRomania\StatementImport\Models\StatementImport;
 use Kern\TaxRomania\StatementImport\Models\StatementImportRow;
@@ -20,8 +21,14 @@ use Kern\TaxRomania\Subjects\Enums\MembershipRole;
 use Kern\TaxRomania\Subjects\Models\SubjectMembership;
 use Kern\TaxRomania\Subjects\Models\TaxSubject;
 use Kern\TaxRomania\Wallet\Enums\AccountKind;
+use Kern\TaxRomania\Wallet\Enums\MoneyDirection;
+use Kern\TaxRomania\Wallet\Enums\ProposalSource;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
+use Kern\TaxRomania\Wallet\Enums\TransactionClassificationStatus;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
+use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
+use Kern\TaxRomania\Wallet\Models\TransactionSplit;
+use Kern\TaxRomania\Wallet\Services\CounterpartyDirectory;
 
 /**
  * What actually leaves this application when a statement's counterparties are put to a model.
@@ -111,7 +118,7 @@ function boundSubject(?string $displayName): array
 }
 
 /**
- * @param  list<array{name: string, description: string, amount: int}>  $lines
+ * @param  list<array{name: string, description: string, amount: int, category?: string, source?: RowProposalSource}>  $lines
  * @return list<StatementImportRow>
  */
 function classifiedRows(string $subjectId, array $lines): array
@@ -143,6 +150,9 @@ function classifiedRows(string $subjectId, array $lines): array
             'currency_code' => 'RON',
             'description_ciphertext' => $line['description'],
             'counterparty_ciphertext' => $line['name'],
+            'counterparty_blind_index' => app(CounterpartyDirectory::class)->indexFor($line['name']),
+            'category_code' => $line['category'] ?? null,
+            'proposal_source' => $line['source'] ?? null,
             'included' => true,
         ]);
     }
@@ -296,4 +306,165 @@ it('keeps one group per payee the normal way, whatever the lines say', function 
     app(ClassifyCounterparties::class)->classify($subjectId, $rows);
 
     expect(data_get(sentPayload(), 'counterparties'))->toHaveCount(1);
+});
+
+/** A transaction already in the ledger under this payee, given one category. */
+function earlierTransaction(string $subjectId, string $name, string $description, int $amount, string $category): void
+{
+    $account = FinancialAccount::create([
+        'tax_subject_id' => $subjectId,
+        'kind' => AccountKind::GENERAL,
+        'display_name_ciphertext' => null,
+        'currency_code' => 'RON',
+        'source' => RecordSource::MANUAL,
+    ]);
+
+    $transaction = FinancialTransaction::create([
+        'tax_subject_id' => $subjectId,
+        'account_id' => $account->id,
+        'booked_at' => '2025-11-05',
+        'amount_minor' => $amount,
+        'currency_code' => 'RON',
+        'description_ciphertext' => $description,
+        'counterparty_ciphertext' => $name,
+        'counterparty_blind_index' => app(CounterpartyDirectory::class)->indexFor($name),
+        'classification_status' => TransactionClassificationStatus::CLASSIFIED,
+        'source' => RecordSource::IMPORT,
+    ]);
+
+    TransactionSplit::create([
+        'tax_subject_id' => $subjectId,
+        'transaction_id' => $transaction->id,
+        'amount_minor' => $amount,
+        'category_code' => $category,
+    ]);
+}
+
+function modelSays(string $category): void
+{
+    Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => json_encode(
+        ['results' => [['id' => 'c1', 'category' => $category, 'tags' => []]]],
+    )]]]])]);
+}
+
+it('answers per transaction a line the payee\'s earlier transactions carried, with no call', function (): void {
+    modelSays('OTHER_INCOME');
+
+    [$subjectId] = boundSubject('ion popescu');
+    earlierTransaction($subjectId, 'ACME SA', 'SALARIU', 500_000, 'SALARY_PENSION');
+
+    $rows = classifiedRows($subjectId, [
+        ['name' => 'ACME SA', 'description' => 'SALARIU', 'amount' => 510_000],
+    ]);
+
+    app(ClassifyCounterparties::class)->classify($subjectId, $rows, byLine: true);
+
+    $row = $rows[0]->fresh();
+
+    Http::assertNothingSent();
+    expect($row?->category_code)->toBe('SALARY_PENSION')
+        ->and($row?->proposal_source)->toBe(RowProposalSource::RULE);
+});
+
+it('asks per transaction about a known payee\'s new line with what is known of it, and lets a different answer replace the remembered one', function (): void {
+    modelSays('DIVIDENDS');
+
+    [$subjectId] = boundSubject('ion popescu');
+    $directory = app(CounterpartyDirectory::class);
+    $directory->remember($directory->indexFor('ACME SA'), 'ACME SA', MoneyDirection::IN, 'SALARY_PENSION', null, [], ProposalSource::PERSON);
+    earlierTransaction($subjectId, 'ACME SA', 'SALARIU', 500_000, 'SALARY_PENSION');
+
+    // As the import stages them: pre-filled with the payee's remembered answer — and one a person already changed.
+    $rows = classifiedRows($subjectId, [
+        ['name' => 'ACME SA', 'description' => 'DIVIDENDE 2025', 'amount' => 200_000, 'category' => 'SALARY_PENSION', 'source' => RowProposalSource::RULE],
+        ['name' => 'ACME SA', 'description' => 'SALARIU', 'amount' => 500_000, 'category' => 'SALARY_PENSION', 'source' => RowProposalSource::RULE],
+        ['name' => 'ACME SA', 'description' => 'DIVIDENDE 2025', 'amount' => 300_000, 'category' => 'OTHER_INCOME', 'source' => RowProposalSource::PERSON],
+    ]);
+
+    app(ClassifyCounterparties::class)->classify($subjectId, $rows, byLine: true);
+
+    /** @var list<array<string, mixed>> $asked */
+    $asked = data_get(sentPayload(), 'counterparties', []);
+
+    // The salary line was settled by its earlier answer; only the dividend was asked about, with the payee's past.
+    expect($asked)->toHaveCount(1)
+        ->and($asked[0]['descriptions'])->toBe(['DIVIDENDE 2025'])
+        ->and($asked[0]['known'])->toBe(['category' => 'SALARY_PENSION', 'tags' => []])
+        ->and($asked[0]['history'])->toBe([['line' => 'SALARIU', 'category' => 'SALARY_PENSION', 'tags' => []]])
+        ->and($rows[0]->fresh()?->category_code)->toBe('DIVIDENDS')
+        ->and($rows[0]->fresh()?->proposal_source)->toBe(RowProposalSource::AI)
+        ->and($rows[1]->fresh()?->proposal_source)->toBe(RowProposalSource::RULE)
+        // A person's own answer is never the model's to change.
+        ->and($rows[2]->fresh()?->category_code)->toBe('OTHER_INCOME')
+        ->and($rows[2]->fresh()?->proposal_source)->toBe(RowProposalSource::PERSON);
+});
+
+it('keeps a remembered answer the model agrees with, marked as remembered', function (): void {
+    modelSays('SALARY_PENSION');
+
+    [$subjectId] = boundSubject('ion popescu');
+    $directory = app(CounterpartyDirectory::class);
+    $directory->remember($directory->indexFor('ACME SA'), 'ACME SA', MoneyDirection::IN, 'SALARY_PENSION', null, [], ProposalSource::PERSON);
+
+    $rows = classifiedRows($subjectId, [
+        ['name' => 'ACME SA', 'description' => 'PRIMA ANUALA', 'amount' => 100_000, 'category' => 'SALARY_PENSION', 'source' => RowProposalSource::RULE],
+    ]);
+
+    app(ClassifyCounterparties::class)->classify($subjectId, $rows, byLine: true);
+
+    expect($rows[0]->fresh()?->category_code)->toBe('SALARY_PENSION')
+        ->and($rows[0]->fresh()?->proposal_source)->toBe(RowProposalSource::RULE);
+});
+
+it('leaves a pre-filled row alone the payee way, as before', function (): void {
+    modelSays('DIVIDENDS');
+
+    [$subjectId] = boundSubject('ion popescu');
+
+    $rows = classifiedRows($subjectId, [
+        ['name' => 'ACME SA', 'description' => 'DIVIDENDE 2025', 'amount' => 200_000, 'category' => 'SALARY_PENSION', 'source' => RowProposalSource::RULE],
+    ]);
+
+    app(ClassifyCounterparties::class)->classify($subjectId, $rows);
+
+    expect($rows[0]->fresh()?->category_code)->toBe('SALARY_PENSION')
+        ->and($rows[0]->fresh()?->proposal_source)->toBe(RowProposalSource::RULE);
+});
+
+it('asks about a line its earlier transactions answered two ways, rather than picking one', function (): void {
+    modelSays('DIVIDENDS');
+
+    [$subjectId] = boundSubject('ion popescu');
+    earlierTransaction($subjectId, 'ACME SA', 'PLATA', 500_000, 'SALARY_PENSION');
+    earlierTransaction($subjectId, 'ACME SA', 'PLATA', 200_000, 'DIVIDENDS');
+
+    $rows = classifiedRows($subjectId, [
+        ['name' => 'ACME SA', 'description' => 'PLATA', 'amount' => 300_000],
+    ]);
+
+    app(ClassifyCounterparties::class)->classify($subjectId, $rows, byLine: true);
+
+    expect(data_get(sentPayload(), 'counterparties'))->toHaveCount(1)
+        ->and(data_get(sentPayload(), 'counterparties.0'))->not->toHaveKey('history')
+        ->and($rows[0]->fresh()?->category_code)->toBe('DIVIDENDS')
+        ->and($rows[0]->fresh()?->proposal_source)->toBe(RowProposalSource::AI);
+});
+
+it('leaves a person\'s row alone when an earlier answer settles its line', function (): void {
+    modelSays('OTHER_INCOME');
+
+    [$subjectId] = boundSubject('ion popescu');
+    earlierTransaction($subjectId, 'ACME SA', 'SALARIU', 500_000, 'SALARY_PENSION');
+
+    $rows = classifiedRows($subjectId, [
+        ['name' => 'ACME SA', 'description' => 'SALARIU', 'amount' => 510_000, 'category' => 'OTHER_INCOME', 'source' => RowProposalSource::PERSON],
+        ['name' => 'ACME SA', 'description' => 'SALARIU', 'amount' => 520_000],
+    ]);
+
+    app(ClassifyCounterparties::class)->classify($subjectId, $rows, byLine: true);
+
+    Http::assertNothingSent();
+    expect($rows[0]->fresh()?->category_code)->toBe('OTHER_INCOME')
+        ->and($rows[0]->fresh()?->proposal_source)->toBe(RowProposalSource::PERSON)
+        ->and($rows[1]->fresh()?->category_code)->toBe('SALARY_PENSION');
 });

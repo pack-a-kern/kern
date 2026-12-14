@@ -133,9 +133,9 @@ final class ProposeRowCategories implements ShouldQueue
         if (! $this->mode->groupsByLine()) {
             // The payee way reuses a remembered answer: a row a rule already pre-filled is left for it,
             // a person's own earlier decision outranking anything a model would say now, and costs no
-            // call. Asking per transaction looks afresh, so it re-examines even a pre-filled row —
-            // that is the whole point of the mode, and the one remembered payee default would otherwise
-            // flatten a line it does not fit.
+            // call. Asking per transaction looks again at a pre-filled row too — that is the whole point
+            // of the mode, as the one remembered payee default would otherwise flatten a line it does not
+            // fit — with what is already known of the payee sent along.
             $query->whereNull('category_code');
         }
 

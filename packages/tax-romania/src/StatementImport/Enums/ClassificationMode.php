@@ -14,9 +14,11 @@ namespace Kern\TaxRomania\StatementImport\Enums;
  *
  * `Transaction` groups by counterparty, direction *and* the statement line, so a payee's distinct
  * lines are distinct questions and each takes its own answer. Identical lines still collapse to one
- * call, so this is "look at each kind of transaction", not "ask about every row". It costs more calls
- * and, by design, does not reuse the one remembered payee default — it looks afresh each time — which
- * is why it is a deliberate, opt-in choice rather than the default.
+ * call, so this is "look at each kind of transaction", not "ask about every row". A payee's remembered
+ * answer does not settle its rows here: a line an earlier transaction carried takes that one's answer
+ * with no call, and the rest are asked about with what is known of the payee sent along
+ * ({@see \Kern\TaxRomania\StatementImport\Services\ClassifyCounterparties}). It costs more calls,
+ * which is why it is a deliberate, opt-in choice rather than the default.
  */
 enum ClassificationMode: string
 {

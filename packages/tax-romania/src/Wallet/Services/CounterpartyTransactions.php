@@ -45,6 +45,9 @@ use Kern\TaxRomania\Wallet\Models\TransactionSplit;
  */
 final readonly class CounterpartyTransactions
 {
+    /** How many of the most recent answered transactions {@see answeredLines()} reads, for all its payees together. */
+    private const ANSWERED_LINES_READ = 5000;
+
     /**
      * @param  list<string>  $tagIds
      * @param  bool  $replace  also over answers already given — see the note above
@@ -139,6 +142,82 @@ final readonly class CounterpartyTransactions
         }
 
         return $counts;
+    }
+
+    /**
+     * What this taxpayer's earlier transactions under these counterparties said, and the answer each was given:
+     * its statement line, its one category and its tags, newest first, at most `$perCounterparty` distinct lines
+     * for each counterparty and direction.
+     *
+     * Asked when a statement is put to a model a transaction at a time, so a payee already known is not looked
+     * at as if for the first time: "SALARIU" went to one category last year and "DIVIDENDE" to another. A
+     * transaction split between categories is left out — it is no one answer for its line — and so is one with
+     * no answer yet, and a line answered two ways. Only the most recent transactions are read. A split records no
+     * author, so these are earlier answers, not necessarily the taxpayer's.
+     *
+     * The lines are decrypted and returned as they are: masking them before they reach a model is the caller's
+     * rule, as for {@see descriptionsFor()}.
+     *
+     * @param  list<string>  $blindIndexes
+     * @return array<string, list<array{line: string, category: string, tags: list<string>}>> keyed as {@see CounterpartyDirectory::key()}
+     */
+    public function answeredLines(string $subjectId, array $blindIndexes, int $perCounterparty): array
+    {
+        if ($blindIndexes === [] || $perCounterparty < 1) {
+            return [];
+        }
+
+        /** @var array<string, array<string, array{line: string, category: string, tags: list<string>, mixed: bool}>> $answered */
+        $answered = [];
+
+        $transactions = FinancialTransaction::query()
+            ->withoutGlobalScope(TenantScope::class)
+            ->where('tax_subject_id', $subjectId)
+            ->whereIn('counterparty_blind_index', $blindIndexes)
+            ->where('classification_status', TransactionClassificationStatus::CLASSIFIED)
+            ->with(['splits', 'tags'])
+            ->orderByDesc('booked_at')
+            ->orderByDesc('id')
+            // The recent past is what is asked about: a card processor paid daily for years is not read whole.
+            ->limit(self::ANSWERED_LINES_READ)
+            ->get();
+
+        foreach ($transactions as $transaction) {
+            $key = CounterpartyDirectory::key((string) $transaction->counterparty_blind_index, MoneyDirection::ofAmount($transaction->amount_minor));
+            $line = trim($transaction->description_ciphertext);
+            $categories = array_values(array_unique(array_map(
+                static fn (TransactionSplit $split): string => $split->category_code,
+                $transaction->splits->all(),
+            )));
+
+            if ($line === '' || count($categories) !== 1) {
+                continue;
+            }
+
+            if (isset($answered[$key][$line])) {
+                // The same line answered two ways is no one answer for it.
+                $answered[$key][$line]['mixed'] = $answered[$key][$line]['mixed'] || $answered[$key][$line]['category'] !== $categories[0];
+
+                continue;
+            }
+
+            if (count($answered[$key] ?? []) < $perCounterparty) {
+                $answered[$key][$line] = [
+                    'line' => $line,
+                    'category' => $categories[0],
+                    'tags' => array_values($transaction->tags->map(static fn ($tag): string => (string) $tag->name_ciphertext)->all()),
+                    'mixed' => false,
+                ];
+            }
+        }
+
+        return array_map(
+            static fn (array $lines): array => array_values(array_map(
+                static fn (array $line): array => ['line' => $line['line'], 'category' => $line['category'], 'tags' => $line['tags']],
+                array_filter($lines, static fn (array $line): bool => ! $line['mixed']),
+            )),
+            $answered,
+        );
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kern\TaxRomania\StatementImport\Services;
 
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use Illuminate\Support\Facades\DB;
 use Kern\Platform\Settings\Enums\SettingKey;
 use Kern\Platform\Settings\Services\ResolveTaskModel;
 use Kern\Platform\Tenancy\TenantScope;
@@ -12,6 +13,8 @@ use Kern\TaxRomania\StatementImport\DataTransferObjects\AiAnswer;
 use Kern\TaxRomania\StatementImport\Enums\RowProposalSource;
 use Kern\TaxRomania\StatementImport\Models\StatementImportRow;
 use Kern\TaxRomania\Wallet\Enums\MoneyDirection;
+use Kern\TaxRomania\Wallet\Services\CounterpartyDirectory;
+use Kern\TaxRomania\Wallet\Services\CounterpartyTransactions;
 use Kern\TaxRomania\Wallet\Services\TagDirectory;
 use Kern\TaxRomania\Wallet\Services\TaxCategoryCatalogue;
 
@@ -37,6 +40,24 @@ use Kern\TaxRomania\Wallet\Services\TaxCategoryCatalogue;
  * Every answer lands on a staged row marked `AI`, which a person then goes through. An answer that
  * does not fit the direction of the money, or is not a code this application knows, is dropped
  * rather than shown.
+ *
+ * ## Asking per transaction, about a payee already known
+ *
+ * The payee way leaves a row a remembered answer pre-filled alone. Asking per transaction looks again —
+ * one payee can pay a salary and a dividend — but not blind: what is already known goes with the question.
+ *
+ * - A line this taxpayer's recent transactions carried, always with the same answer, takes that answer with
+ *   no call at all, marked `RULE` like any remembered answer. A line answered two ways is asked about.
+ * - Otherwise the entry carries the payee's remembered answer (`known`) and its earlier lines with theirs
+ *   (`history`), masked like the rest, so the model keeps what fits and departs only where the line differs.
+ * - A model's answer replaces a remembered pre-fill only where it is a different category that fits; a row a
+ *   person changed on the review screen is never touched.
+ *
+ * What this adds to the payload is the same kind of thing it already carries: masked statement lines, category
+ * codes and tag names. No amounts, no dates.
+ *
+ * @phpstan-type Group array{id: string, direction: string, name: string, descriptions: list<string>, count: int, row_ids: list<string>, payee: string|null, line: string}
+ * @phpstan-type Known array{answer: array{category: string, tags: list<string>}|null, history: list<array{line: string, category: string, tags: list<string>}>}
  */
 final readonly class ClassifyCounterparties
 {
@@ -47,8 +68,13 @@ final readonly class ClassifyCounterparties
         private ConfigRepository $config,
         private CounterpartyPrompt $prompt,
         private ResolveTaskModel $resolveTaskModel,
+        private CounterpartyDirectory $directory,
+        private CounterpartyTransactions $earlier,
     ) {
     }
+
+    /** How many distinct earlier lines are read for one payee and direction, to match a line against. */
+    private const EARLIER_LINES = 50;
 
     /**
      * The rows split into the batches that will each be one call.
@@ -103,19 +129,19 @@ final readonly class ClassifyCounterparties
     {
         $groups = $this->groups($rows, $byLine);
         $allowed = $this->categoriesByDirection();
+        $known = [];
+
+        if ($byLine) {
+            $known = $this->known($subjectId, $groups);
+            $groups = $this->answerFromEarlier($groups, $known);
+        }
 
         $sent = [
             'categories_in' => $allowed['in'],
             'categories_out' => $allowed['out'],
             'existing_tags' => array_values($this->tags->all()),
             'counterparties' => array_map(
-                static fn (array $group): array => [
-                    'id' => $group['id'],
-                    'direction' => $group['direction'],
-                    'name' => $group['name'],
-                    'descriptions' => $group['descriptions'],
-                    'rows' => $group['count'],
-                ],
+                fn (array $group): array => $this->entry($group, $known[$group['id']] ?? null),
                 $groups,
             ),
         ];
@@ -140,7 +166,7 @@ final readonly class ClassifyCounterparties
             return ['sent' => $sent, 'reply' => null, 'failure' => $answer->failure ?? AiAnswer::UNREADABLE];
         }
 
-        $this->apply($answer->data, $groups);
+        $this->apply($answer->data, $groups, $byLine);
 
         return ['sent' => $sent, 'reply' => $answer->data, 'failure' => null];
     }
@@ -202,7 +228,7 @@ final readonly class ClassifyCounterparties
      * in the payload, so what is grouped is exactly what the model is shown.
      *
      * @param  list<StatementImportRow>  $rows
-     * @return list<array{id: string, direction: string, name: string, descriptions: list<string>, count: int, row_ids: list<string>}>
+     * @return list<Group>
      */
     private function groups(array $rows, bool $byLine = false): array
     {
@@ -235,6 +261,10 @@ final readonly class ClassifyCounterparties
                     'descriptions' => [],
                     'count' => 0,
                     'row_ids' => [],
+                    // Where its remembered answer and earlier lines are found; null for a row with no payee name.
+                    'payee' => $row->counterparty_blind_index === null ? null : CounterpartyDirectory::key($row->counterparty_blind_index, $direction),
+                    // The one line it stands for, asking per transaction; '' the payee way, where it stands for several.
+                    'line' => $byLine ? $line : '',
                 ];
             }
 
@@ -289,9 +319,9 @@ final readonly class ClassifyCounterparties
 
     /**
      * @param  array<string, mixed>  $answer
-     * @param  list<array{id: string, direction: string, name: string, descriptions: list<string>, count: int, row_ids: list<string>}>  $groups
+     * @param  list<Group>  $groups
      */
-    private function apply(array $answer, array $groups): void
+    private function apply(array $answer, array $groups, bool $byLine): void
     {
         $byId = [];
 
@@ -331,27 +361,211 @@ final readonly class ClassifyCounterparties
                 continue;
             }
 
-            /** @var list<StatementImportRow> $rows */
-            $rows = StatementImportRow::withoutGlobalScope(TenantScope::class)
-                ->whereKey($group['row_ids'])
-                ->whereNull('category_code')
-                ->get()
-                ->all();
+            foreach (self::answerable($group['row_ids'], $byLine) as $row) {
+                self::writeUnlessPerson($row->id, function (StatementImportRow $row) use ($category, $tagNames, $byLine): bool {
+                    // Checked per row rather than per group: the direction is the row's own, and a
+                    // category that cannot have it is dropped exactly as the save would drop it.
+                    $fits = $category !== null && $this->categories->fitsDirection($category, (int) $row->amount_minor);
 
-            foreach ($rows as $row) {
-                // Checked per row rather than per group: the direction is the row's own, and a
-                // category that cannot have it is dropped exactly as the save would drop it.
-                if ($category !== null && $this->categories->fitsDirection($category, (int) $row->amount_minor)) {
-                    $row->category_code = $category;
-                }
+                    if ($row->category_code !== null) {
+                        // A remembered answer, asked about again per transaction: it stands unless the model
+                        // names a different category that fits, and then its tags go with it. The payee way,
+                        // an answer that arrived meanwhile stands.
+                        if (! $byLine || ! $fits || $category === $row->category_code) {
+                            return false;
+                        }
 
-                if ($tagNames !== []) {
-                    $row->tags_ciphertext = json_encode($tagNames, JSON_THROW_ON_ERROR);
-                }
+                        $row->category_code = $category;
+                        $row->tags_ciphertext = $tagNames === [] ? null : json_encode($tagNames, JSON_THROW_ON_ERROR);
+                        $row->proposal_source = RowProposalSource::AI;
 
-                $row->proposal_source = RowProposalSource::AI;
-                $row->save();
+                        return true;
+                    }
+
+                    if ($fits) {
+                        $row->category_code = $category;
+                    }
+
+                    if ($tagNames !== []) {
+                        $row->tags_ciphertext = json_encode($tagNames, JSON_THROW_ON_ERROR);
+                    }
+
+                    $row->proposal_source = RowProposalSource::AI;
+
+                    return true;
+                });
             }
         }
+    }
+    /**
+     * The rows of a group an answer may still be written on. The payee way: those nobody has answered. Per
+     * transaction: a remembered answer too, never a row a person changed on the review screen.
+     *
+     * @param  list<string>  $rowIds
+     * @return list<StatementImportRow>
+     */
+    public static function answerable(array $rowIds, bool $byLine): array
+    {
+        $query = StatementImportRow::withoutGlobalScope(TenantScope::class)->whereKey($rowIds);
+
+        if ($byLine) {
+            $query->where(static function ($query): void {
+                $query->whereNull('proposal_source')->orWhere('proposal_source', '!=', RowProposalSource::PERSON->value);
+            });
+        } else {
+            $query->whereNull('category_code');
+        }
+
+        /** @var list<StatementImportRow> */
+        return $query->get()->all();
+    }
+
+    /**
+     * Change a row as `$change` says, read again under a lock: a person who changed it on the review screen since
+     * it was picked — while the model was answering — keeps their answer. `$change` returns whether to save.
+     *
+     * @param  callable(StatementImportRow): bool  $change
+     */
+    private static function writeUnlessPerson(string $rowId, callable $change): void
+    {
+        DB::transaction(static function () use ($rowId, $change): void {
+            $row = StatementImportRow::withoutGlobalScope(TenantScope::class)->whereKey($rowId)->lockForUpdate()->first();
+
+            if ($row instanceof StatementImportRow && $row->proposal_source !== RowProposalSource::PERSON && $change($row)) {
+                $row->save();
+            }
+        });
+    }
+
+    /**
+     * What is known of each group's payee: its remembered answer, and its earlier lines with the one answer each
+     * was always given, masked as everything leaving here is. Groups with neither are absent.
+     *
+     * @param  list<Group>  $groups
+     * @return array<string, Known> by group id
+     */
+    private function known(string $subjectId, array $groups): array
+    {
+        $payees = array_values(array_unique(array_filter(array_column($groups, 'payee'), is_string(...))));
+
+        if ($payees === []) {
+            return [];
+        }
+
+        $indexes = array_values(array_unique(array_map(static fn (string $payee): string => explode('|', $payee)[0], $payees)));
+        $remembered = $this->directory->forIndexes($indexes);
+        $earlier = $this->earlier->answeredLines($subjectId, $indexes, self::EARLIER_LINES);
+        $known = [];
+
+        foreach ($groups as $group) {
+            if ($group['payee'] === null) {
+                continue;
+            }
+
+            $rule = $remembered[$group['payee']] ?? null;
+            $answer = $rule?->category_code === null ? null : [
+                'category' => $rule->category_code,
+                'tags' => array_values($rule->tags->map(static fn ($tag): string => (string) $tag->name_ciphertext)->all()),
+            ];
+
+            // Masked lines can coincide; a line that was given two different answers says nothing about either.
+            $lines = [];
+            $mixed = [];
+
+            foreach ($earlier[$group['payee']] ?? [] as $before) {
+                $line = MaskedStatementText::mask($before['line']);
+
+                if (isset($lines[$line]) && $lines[$line]['category'] !== $before['category']) {
+                    $mixed[$line] = true;
+                }
+
+                $lines[$line] ??= ['line' => $line, 'category' => $before['category'], 'tags' => $before['tags']];
+            }
+
+            $history = array_values(array_diff_key($lines, $mixed));
+
+            if ($answer !== null || $history !== []) {
+                $known[$group['id']] = ['answer' => $answer, 'history' => $history];
+            }
+        }
+
+        return $known;
+    }
+
+    /**
+     * The groups whose very line an earlier transaction of the same payee carried, answered as it was then —
+     * with no call, and marked `RULE` like any remembered answer. Returns the groups still to ask about.
+     *
+     * @param  list<Group>  $groups
+     * @param  array<string, Known>  $known
+     * @return list<Group>
+     */
+    private function answerFromEarlier(array $groups, array $known): array
+    {
+        $ask = [];
+
+        foreach ($groups as $group) {
+            $match = null;
+
+            foreach ($known[$group['id']]['history'] ?? [] as $before) {
+                if ($group['line'] !== '' && $before['line'] === $group['line']) {
+                    $match = $before;
+
+                    break;
+                }
+            }
+
+            if ($match === null) {
+                $ask[] = $group;
+
+                continue;
+            }
+
+            foreach (self::answerable($group['row_ids'], true) as $row) {
+                self::writeUnlessPerson($row->id, function (StatementImportRow $row) use ($match): bool {
+                    // An earlier answer that cannot have this row's direction is no answer for it.
+                    if (! $this->categories->fitsDirection($match['category'], (int) $row->amount_minor)) {
+                        return false;
+                    }
+
+                    $row->category_code = $match['category'];
+                    $row->tags_ciphertext = $match['tags'] === [] ? null : json_encode($match['tags'], JSON_THROW_ON_ERROR);
+                    $row->proposal_source = RowProposalSource::RULE;
+
+                    return true;
+                });
+            }
+        }
+
+        return $ask;
+    }
+
+    /**
+     * One group as it leaves: what it is, then what is already known of it. `rows` stays last.
+     *
+     * @param  Group  $group
+     * @param  Known|null  $known
+     * @return array<string, mixed>
+     */
+    private function entry(array $group, ?array $known): array
+    {
+        $entry = [
+            'id' => $group['id'],
+            'direction' => $group['direction'],
+            'name' => $group['name'],
+            'descriptions' => $group['descriptions'],
+        ];
+
+        if ($known !== null && $known['answer'] !== null) {
+            $entry['known'] = $known['answer'];
+        }
+
+        if ($known !== null && $known['history'] !== []) {
+            $entry['history'] = array_slice($known['history'], 0, $this->maxDescriptions());
+        }
+
+        $entry['rows'] = $group['count'];
+
+        return $entry;
     }
 }

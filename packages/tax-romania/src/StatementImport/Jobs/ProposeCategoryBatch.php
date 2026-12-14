@@ -79,12 +79,17 @@ final class ProposeCategoryBatch implements ShouldQueue
 
         $tenant->authorizeAndActivate($this->actorId, $import->tax_subject_id);
 
+        // What may still be answered: nobody's yet, the payee way; per transaction a remembered answer too. A row a
+        // person changed while this waited in the queue is theirs either way.
+        $answerable = array_map(
+            static fn (StatementImportRow $row): string => $row->id,
+            ClassifyCounterparties::answerable($this->rowIds, $this->mode->groupsByLine()),
+        );
+
         /** @var list<StatementImportRow> $rows */
         $rows = StatementImportRow::withoutGlobalScope(TenantScope::class)
             ->where('import_id', $import->id)
-            ->whereKey($this->rowIds)
-            // Answered by a person while this waited in the queue: theirs stands.
-            ->whereNull('category_code')
+            ->whereKey($answerable)
             ->whereNotNull('amount_minor')
             ->orderBy('row_number')
             ->get()
