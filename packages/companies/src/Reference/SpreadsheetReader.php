@@ -18,7 +18,7 @@ use OpenSpout\Reader\XLSX\Reader as XlsxReader;
  * first sheet is read; its first non-empty row is the header, lower-cased and trimmed to become each row's
  * keys, matching {@see CsvReader}. A short trailing row is padded to the header width rather than failing,
  * since spreadsheets routinely omit empty trailing cells. An XLSX file's shared strings are held where
- * {@see SharedStringsCache} says they fit.
+ * {@see SharedStringsCache} says they fit, and a memory limit it raised for them is put back once the file is closed.
  */
 final class SpreadsheetReader
 {
@@ -27,15 +27,18 @@ final class SpreadsheetReader
      */
     public static function rows(string $path, string $format): Generator
     {
+        $strings = new SharedStringsCache();
         $reader = match (strtolower($format)) {
-            'xlsx' => new XlsxReader(cachingStrategyFactory: new SharedStringsCache()),
+            'xlsx' => new XlsxReader(cachingStrategyFactory: $strings),
             'ods' => new OdsReader(),
             default => throw new InvalidArgumentException("SpreadsheetReader cannot read a '{$format}' file."),
         };
 
-        $reader->open($path);
-
         try {
+            // Inside: opening reads the shared strings, where the limit may be raised, and a file that breaks
+            // there must still give it back.
+            $reader->open($path);
+
             foreach ($reader->getSheetIterator() as $sheet) {
                 $header = null;
 
@@ -63,6 +66,7 @@ final class SpreadsheetReader
             }
         } finally {
             $reader->close();
+            $strings->restore();
         }
     }
 

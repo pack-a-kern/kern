@@ -34,37 +34,37 @@ final readonly class CkanClient
     ) {
     }
 
+    /** The most datasets one search reads, however many pages: a guard against a catalogue that never ends. */
+    private const MAX_RESULTS = 1000;
+
     /**
      * Every dataset matching the query that one of `$publishers` published, newest-first, each with its files.
+     *
+     * The catalogue is asked for those publishers' datasets alone, and read to its last page. A free-text search
+     * matches every publisher's — "Achiziții publice" is a hundred and sixty datasets, most of them a hospital's
+     * or a county's yearly plan — and only its first page was read, so a publisher's older datasets fell past it:
+     * ADR's procurement for 2023 and every year before 2022 was never found.
      *
      * @param  list<string>  $publishers  catalogue organization names, lower-case
      * @return list<DatasetRef>
      */
     public function datasets(string $query, array $publishers): array
     {
-        $url = rtrim($this->config->ckanBaseUrl, '/') . '/api/3/action/package_search?' . http_build_query([
-            'q' => $query,
-            'rows' => $this->config->searchRows,
-            'sort' => 'metadata_modified desc',
-        ]);
+        // Names as the catalogue spells them, and nothing else: they go into its query syntax.
+        $organizations = array_values(array_filter($publishers, static fn (string $name): bool => preg_match('/^[a-z0-9][a-z0-9_-]*$/', $name) === 1));
 
-        $response = $this->fetcher->get($url, ['Accept' => 'application/json']);
-
-        if (! $response->successful()) {
-            throw new RuntimeException("data.gov.ro CKAN answered {$response->status} searching for '{$query}'.");
-        }
-
-        try {
-            $data = $response->json();
-        } catch (JsonException) {
-            throw new RuntimeException("data.gov.ro CKAN gave an unreadable answer searching for '{$query}'.");
-        }
-
-        $datasets = Arr::get($data, 'result.results');
-
-        if (! is_array($datasets)) {
+        if ($organizations === []) {
             return [];
         }
+
+        $datasets = [];
+        $start = 0;
+
+        do {
+            [$page, $count] = $this->search($query, $organizations, $start);
+            array_push($datasets, ...$page);
+            $start += $this->config->searchRows;
+        } while ($page !== [] && $start < $count && $start < self::MAX_RESULTS);
 
         // Order newest-first ourselves rather than trust the catalogue's sort.
         usort($datasets, static function ($a, $b): int {
@@ -104,6 +104,41 @@ final readonly class CkanClient
         }
 
         return $out;
+    }
+
+    /**
+     * One page of the publishers' datasets matching the query, and how many there are in all.
+     *
+     * @param  non-empty-list<string>  $organizations
+     * @return array{0: list<mixed>, 1: int}
+     */
+    private function search(string $query, array $organizations, int $start): array
+    {
+        $url = rtrim($this->config->ckanBaseUrl, '/') . '/api/3/action/package_search?' . http_build_query([
+            'q' => $query,
+            'fq' => 'organization:(' . implode(' OR ', $organizations) . ')',
+            'rows' => $this->config->searchRows,
+            'start' => $start,
+            'sort' => 'metadata_modified desc',
+        ]);
+
+        $response = $this->fetcher->get($url, ['Accept' => 'application/json']);
+
+        if (! $response->successful()) {
+            throw new RuntimeException("data.gov.ro CKAN answered {$response->status} searching for '{$query}'.");
+        }
+
+        try {
+            $data = $response->json();
+        } catch (JsonException) {
+            throw new RuntimeException("data.gov.ro CKAN gave an unreadable answer searching for '{$query}'.");
+        }
+
+        $page = Arr::get($data, 'result.results');
+        $page = is_array($page) ? array_values($page) : [];
+        $count = Arr::get($data, 'result.count');
+
+        return [$page, is_int($count) ? $count : count($page)];
     }
 
     /**

@@ -113,7 +113,10 @@ final readonly class SnapshotSync
         // by the end. Asked here, before anything is written, the same plan costs nothing.
         $connection->statement("delete from {$stage} where exists (select 1 from {$target} where {$match})");
 
-        // The new keys, each once, completed with the constants as quoted literals the column type takes in.
+        // The new keys, each once, completed with the constants as quoted literals the column type takes in, and
+        // in key order: deduplicated by hashing, they would reach the table shuffled, every row a write to a
+        // random page of an index larger than memory. Sorted, the key index grows at its end — the first load of
+        // the twenty million authorised activities went in about three times faster.
         $pdo = $connection->getPdo();
         $keyList = $staging->columnList();
         $columns = implode(', ', [
@@ -126,7 +129,7 @@ final readonly class SnapshotSync
         ]);
 
         $added = $connection->affectingStatement(
-            "insert into {$target} ({$columns}) select {$values} from (select distinct {$keyList} from {$stage}) as {$grammar->wrap('fresh')}",
+            "insert into {$target} ({$columns}) select {$values} from (select distinct {$keyList} from {$stage}) as {$grammar->wrap('fresh')} order by {$keyList}",
         );
 
         return new SnapshotChanges($inFile, $added, $removed);

@@ -6,6 +6,7 @@ use Kern\Companies\Reference\SharedStringsCache;
 use Kern\Companies\Reference\TabularReader;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
+use OpenSpout\Common\Exception\IOException;
 use OpenSpout\Reader\XLSX\Manager\SharedStringsCaching\FileBasedStrategy;
 use OpenSpout\Reader\XLSX\Manager\SharedStringsCaching\InMemoryStrategy;
 use OpenSpout\Writer\XLSX\Writer;
@@ -120,6 +121,39 @@ it('reads a time or duration cell as hours, minutes and seconds, as the SEAP con
     @unlink($path);
 });
 
+it('gives back a memory limit it raised when the workbook breaks while its strings are read', function (): void {
+    $path = tempnam(sys_get_temp_dir(), 'cmp') . '.xlsx';
+    $writer = new Writer();
+    $writer->openToFile($path);
+    $writer->addRow(Row::fromValues(['COD']));
+    $writer->close();
+
+    // A shared-strings part that promises more strings than half of 256 MB holds, then breaks off.
+    $zip = new ZipArchive();
+    $zip->open($path);
+    $relations = (string) $zip->getFromName('xl/_rels/workbook.xml.rels');
+    $zip->addFromString('xl/_rels/workbook.xml.rels', str_replace(
+        '</Relationships>',
+        '<Relationship Id="rIdStrings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>',
+        $relations,
+    ));
+    $zip->addFromString('xl/sharedStrings.xml', '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" uniqueCount="1500000"><si><t>a</t></si><si><t');
+    $zip->close();
+
+    $limit = ini_get('memory_limit');
+
+    try {
+        ini_set('memory_limit', '256M');
+
+        // OpenSpout silences libxml's own warning on the way to the exception; Pest still lists it.
+        expect(fn () => iterator_to_array(TabularReader::rows($path, 'xlsx', ',')))->toThrow(IOException::class)
+            ->and(ini_get('memory_limit'))->toBe('256M');
+    } finally {
+        ini_set('memory_limit', (string) $limit);
+        @unlink($path);
+    }
+});
+
 it('refuses the legacy binary .xls rather than loading it whole', function (): void {
     expect(fn () => iterator_to_array(TabularReader::rows('/tmp/whatever.xls', 'xls', ',')))
         ->toThrow(InvalidArgumentException::class);
@@ -133,12 +167,37 @@ it('keeps a workbook\'s shared strings in memory when they fit in half the memor
         ini_set('memory_limit', '256M');
 
         expect($cache->createBestCachingStrategy(798_104, sys_get_temp_dir()))->toBeInstanceOf(InMemoryStrategy::class)
-            ->and($cache->createBestCachingStrategy(2_000_000, sys_get_temp_dir()))->toBeInstanceOf(FileBasedStrategy::class)
+            ->and(ini_get('memory_limit'))->toBe('256M')
+            ->and($cache->createBestCachingStrategy(3_000_000, sys_get_temp_dir()))->toBeInstanceOf(FileBasedStrategy::class)
+            ->and(ini_get('memory_limit'))->toBe('256M')
             ->and($cache->createBestCachingStrategy(null, sys_get_temp_dir()))->toBeInstanceOf(FileBasedStrategy::class);
 
         ini_set('memory_limit', '-1');
 
         expect($cache->createBestCachingStrategy(10, sys_get_temp_dir()))->toBeInstanceOf(FileBasedStrategy::class);
+    } finally {
+        ini_set('memory_limit', (string) $limit);
+    }
+});
+
+it('raises the memory limit for a workbook whose strings need more, up to a ceiling, and puts it back', function (): void {
+    $cache = new SharedStringsCache();
+    $limit = ini_get('memory_limit');
+
+    try {
+        ini_set('memory_limit', '256M');
+
+        // SEAP's direct acquisitions for 2025 Q2: just past the half of 256 MB.
+        expect($cache->createBestCachingStrategy(1_086_266, sys_get_temp_dir()))->toBeInstanceOf(InMemoryStrategy::class)
+            ->and(ini_get('memory_limit'))->toBe((string) (1_086_266 * 128 * 2));
+
+        $cache->restore();
+
+        expect(ini_get('memory_limit'))->toBe('256M');
+
+        $cache->restore();
+
+        expect(ini_get('memory_limit'))->toBe('256M');
     } finally {
         ini_set('memory_limit', (string) $limit);
     }

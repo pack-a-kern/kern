@@ -16,8 +16,11 @@ use Kern\Companies\Support\Value;
  * companies it was asked about. Stored so a page, a filter and a count read one indexed column instead of
  * working the standing out per company.
  *
- * Only a company whose standing differs is written, a slice of the register at a time: a monthly import changes
- * thousands of standings, not four million, and no statement holds the whole table.
+ * Many at once — the register, an import's touched companies — are worked out in one pass ({@see
+ * CompanyStanding::joined()}): the states grouped once and joined, not looked up per company, which on a server
+ * whose database does not hold the register in memory is millions of reads from disk. A handful is looked up per
+ * company ({@see CompanyStanding::of()}). Either way only a company whose standing differs is written: a monthly
+ * import changes thousands of standings, not four million.
  *
  * How many are active is counted once the whole register is brought up to date, and kept: a page that shows it
  * reads the number, never counts millions of rows — not even once, when none is kept yet (after a cache flush, a
@@ -26,9 +29,6 @@ use Kern\Companies\Support\Value;
  */
 final readonly class CompanyStandings
 {
-    /** Companies per statement, read off the primary key in order. */
-    private const SLICE = 50000;
-
     private const ACTIVE_COUNT = 'companies:standings:active';
 
     public function __construct(private Cache $cache)
@@ -54,41 +54,22 @@ final readonly class CompanyStandings
     /** Bring every company's standing up to date; returns how many changed. */
     public function refreshAll(): int
     {
-        $companies = (new Company())->getTable();
-        $changed = 0;
-        $after = '';
+        $changed = $this->writeMany(null, []);
+        $this->recount();
 
-        while (true) {
-            /** @var list<string> $slice */
-            $slice = Company::query()->toBase()->where('cui', '>', $after)->orderBy('cui')->limit(self::SLICE)->pluck('cui')->all();
-
-            if ($slice === []) {
-                $this->recount();
-
-                return $changed;
-            }
-
-            $first = $slice[0];
-            $after = $slice[count($slice) - 1];
-            $changed += $this->write(static fn ($query) => $query->whereBetween("{$companies}.cui", [$first, $after]));
-        }
+        return $changed;
     }
 
     /**
      * Bring up to date the standing of every company last written at `$now` — what a merge stamped as it added,
      * rewrote, lost or found again a company ({@see \Kern\Companies\Sources\Onrc\CompanyMerge}) — and of every
-     * company with none yet; returns how many changed. One pass, over those rows only: between two editions a few
-     * thousand, not the whole register. The second half is what makes it safe to stop: a run killed after its merge
-     * committed leaves the new companies with no standing, and the next run's merge stamps nothing (it finds them
-     * held) — they are found by having none.
+     * company with none yet; returns how many changed. One pass, writing those rows only: between two editions a
+     * few thousand, not the whole register. The second half catches a company another source added with no
+     * standing, and one left without by a run stopped before this — the next run's merge stamps nothing it holds.
      */
     public function refreshTouchedAt(string $now): int
     {
-        $companies = (new Company())->getTable();
-
-        return $this->write(static fn ($query) => $query->where(
-            static fn ($touched) => $touched->where("{$companies}.updated_at", $now)->orWhereNull("{$companies}.status"),
-        ));
+        return $this->writeMany('standing_company.updated_at = ? or standing_company.status is null', [$now]);
     }
 
     /**
@@ -106,6 +87,31 @@ final readonly class CompanyStandings
     private static function countActive(): int
     {
         return Company::query()->where('status', CompanyStatus::Active->value)->count();
+    }
+
+    /**
+     * The standings of the companies `$narrow` keeps (all, when null), in one statement: each worked out by the
+     * join ({@see CompanyStanding::joined()}), only those that differ written.
+     *
+     * @param  literal-string|null  $narrow  a condition over `standing_company`, the company
+     * @param  list<string>  $bindings  its values
+     */
+    private function writeMany(?string $narrow, array $bindings): int
+    {
+        $connection = (new Company())->getConnection();
+        $table = $connection->getQueryGrammar()->wrapTable((new Company())->getTable());
+        [$joins, $standing] = CompanyStanding::joined($connection, 'standing_company.reg_com', 'standing_company.cui');
+        $where = $narrow === null ? '' : "where {$narrow}";
+        $differs = $connection->getDriverName() === 'pgsql'
+            ? "{$table}.status is distinct from standing_new.status"
+            : "{$table}.status is not standing_new.status";
+
+        // `update … from` joins once (Postgres; SQLite since 3.33).
+        return $connection->affectingStatement(
+            "update {$table} set status = standing_new.status from (select standing_company.cui, {$standing} as status "
+            . "from {$table} standing_company {$joins} {$where}) standing_new where standing_new.cui = {$table}.cui and {$differs}",
+            $bindings,
+        );
     }
 
     /** @param  callable(\Illuminate\Database\Query\Builder): mixed  $narrow */

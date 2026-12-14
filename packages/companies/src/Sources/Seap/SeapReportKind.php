@@ -14,8 +14,8 @@ use Kern\Companies\Sources\DataGov\ResourceRef;
  * a hundred rows a quarter, with no winner.
  *
  * A file is told apart by the publisher's title for it as well as its name: ADR names some files generically
- * (`achizitii.xlsx`) but titles every one ("Achizitii directe TIII 2026"). Its header then confirms the kind —
- * each kind has a column no other kind's report carries ({@see column()}).
+ * (`achizitii.xlsx`) but titles every one ("Achizitii directe TIII 2026"). Its header then has the last word —
+ * each kind has a column no other kind's report carries ({@see columns()}, {@see confirmedBy()}).
  */
 enum SeapReportKind: string
 {
@@ -54,17 +54,47 @@ enum SeapReportKind: string
         return null;
     }
 
-    /** The column only this kind's report carries — the header check that the title did not mislead. */
-    public function column(): string
+    /**
+     * The column only this kind's report carries — how a header shows which kind a file is — under each name ADR
+     * has given it, today's first. The contract changes of 2024's first two quarters are an older form, whose
+     * column carries its section number, misspelt as published.
+     *
+     * @return non-empty-list<string>
+     */
+    public function columns(): array
     {
         return match ($this) {
-            self::Procedures => 'denumire procedura',
-            self::Contracts => 'numar lot',
-            self::AwardsWithoutCall => 'denumire contract',
-            self::ContractChanges => 'descrierea modificarilor',
-            self::DirectAcquisitions => 'numar achizitie directa',
-            self::DirectAwardNotices => 'numar notificare',
+            self::Procedures => ['denumire procedura'],
+            self::Contracts => ['numar lot'],
+            self::AwardsWithoutCall => ['denumire contract'],
+            self::ContractChanges => ['descrierea modificarilor', 'secunea vii.2.1) descrierea modificarilor'],
+            self::DirectAcquisitions => ['numar achizitie directa'],
+            self::DirectAwardNotices => ['numar notificare'],
         };
+    }
+
+    /**
+     * The kind a file's header shows it is: this one, the kind its title promised, when its own column is there;
+     * otherwise the one kind whose column is; null when none is, or several. ADR now and then titles a file as a
+     * kind it is not — its T2 2025 "awards without a prior notice" holds the direct-award notifications.
+     *
+     * @param  list<string>  $columns  the header, lower-cased and trimmed as the readers give it
+     */
+    public function confirmedBy(array $columns): ?self
+    {
+        if ($this->shownBy($columns)) {
+            return $this;
+        }
+
+        $shown = array_values(array_filter(self::cases(), static fn (self $kind): bool => $kind->shownBy($columns)));
+
+        return count($shown) === 1 ? $shown[0] : null;
+    }
+
+    /** @param  list<string>  $columns */
+    private function shownBy(array $columns): bool
+    {
+        return array_intersect($this->columns(), $columns) !== [];
     }
 
     /** A report of signed contracts — with or without a call — whose lines are put back together as contracts. */

@@ -22,6 +22,7 @@ use Kern\Companies\Sources\DataGov\CkanClient;
 use Kern\Companies\Sources\DataGov\DatasetRef;
 use Kern\Companies\Sources\DataGov\Freshness;
 use Kern\Companies\Sources\DataGov\ResourceRef;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -68,14 +69,20 @@ final readonly class ImportSeapReports
 
         $references = new SeapReferences($this->writer);
         $written = 0;
+        $failed = [];
 
+        // A file that fails is its own failed run, and the year's other files are still read: one report ADR
+        // published wrong never holds back the rest. The import fails at the end, once the others are in.
         foreach ($this->reports($dataset) as [$file, $kind]) {
-            $run = $this->ledger->capture(
-                SourceName::SeapOpenData,
-                fn (SourceRun $run): RunResult => $this->importFile($file, $kind, $run, $references, $force),
-            );
-
-            $written += $run->rows_written;
+            try {
+                $run = $this->ledger->capture(
+                    SourceName::SeapOpenData,
+                    fn (SourceRun $run): RunResult => $this->importFile($file, $kind, $run, $references, $force),
+                );
+                $written += $run->rows_written;
+            } catch (Throwable $exception) {
+                $failed[] = $exception;
+            }
         }
 
         if ($written > 0) {
@@ -99,6 +106,13 @@ final readonly class ImportSeapReports
             }
         }
 
+        if ($failed !== []) {
+            throw count($failed) === 1 ? $failed[0] : new RuntimeException(
+                sprintf('%d of the year\'s files failed; the first: %s', count($failed), $failed[0]->getMessage()),
+                previous: $failed[0],
+            );
+        }
+
         return $written;
     }
 
@@ -111,12 +125,17 @@ final readonly class ImportSeapReports
         $fetched = $this->fetch->fetch($file, 'datagov/seap');
 
         try {
-            $rows = $this->loader->load($fetched, $kind, $run, $references);
+            $read = $this->loader->kindOf($fetched, $kind);
+            $rows = $this->loader->load($fetched, $read, $run, $references);
         } finally {
             $this->fetch->cleanup($fetched);
         }
 
-        return RunResult::wrote($rows, $file, $fetched->evidenceKey);
+        return RunResult::wrote($rows, $file, $fetched->evidenceKey, $read === $kind ? null : sprintf(
+            'Read as %s: its columns are that report\'s, though its title says %s.',
+            str_replace('_', ' ', $read->value),
+            str_replace('_', ' ', $kind->value),
+        ));
     }
 
     /**

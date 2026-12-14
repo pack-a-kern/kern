@@ -113,3 +113,28 @@ it('reads a standing from the states, the most severe winning, then from ANAF, t
 
     expect(standing('2'))->toBe(CompanyStatus::Active);
 });
+
+it('inserts a new company with its standing, so a full load writes each row once', function (): void {
+    states([['J1', 1048], ['J2', 1084]]);
+    CompanyTaxStatus::query()->create([
+        'cui' => '3', 'found' => true, 'vat_payer' => false, 'cash_vat' => false, 'split_vat' => false, 'inactive' => false,
+        'efactura' => false, 'registration_status' => 'radiated', 'checked_at' => now(), 'source' => 'anaf',
+    ]);
+
+    merge([firm('1', 'J1', 'UNU SRL', 1), firm('2', 'J2', 'DOI SRL', 2), firm('3', 'J3', 'TREI SRL', 3), firm('4', 'J4', 'PATRU SRL', 4)], '2026-12-01 00:00:00');
+
+    // Read as inserted: no refresh in between.
+    expect(Company::query()->orderBy('cui')->pluck('status')->all())
+        ->toBe([CompanyStatus::Active, CompanyStatus::Radiated, CompanyStatus::Radiated, CompanyStatus::Unknown])
+        ->and(app(CompanyStandings::class)->refreshTouchedAt('2026-12-01 00:00:00'))->toBe(0);
+});
+
+it('works out the whole register in one pass the same as company by company, writing only what moved', function (): void {
+    merge([firm('1', 'J1', 'UNU SRL', 1), firm('2', 'J2', 'DOI SRL', 2), firm('3', 'J3', 'TREI SRL', 3)], '2026-12-01 00:00:00');
+    states([['J1', 1048], ['J1', 2069], ['J2', 1048], ['J2', 1084]]);
+
+    expect(app(CompanyStandings::class)->refreshAll())->toBe(2)
+        ->and(Company::query()->orderBy('cui')->pluck('status')->all())
+        ->toBe([CompanyStatus::Active, CompanyStatus::Radiated, CompanyStatus::Unknown])
+        ->and(app(CompanyStandings::class)->refreshAll())->toBe(0);
+});

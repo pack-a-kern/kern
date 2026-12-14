@@ -370,7 +370,10 @@ rewritten whole: a contract the file no longer lists goes, the others keep their
 
 **How a file is read.** A file's kind comes from the publisher's title for it as well as its name — ADR names
 some files generically (`achizitii.xlsx`) but titles every one ("Achizitii directe TIII 2026") — and its header
-must carry that kind's own column, or it is refused by name. Only the streamable `.xlsx`/`.ods` quarters are
+has the last word: each kind has a column no other carries, so a file titled as one kind but holding another
+(T2 2025's "fara anunt de initiere" is the direct-award notifications) is read as what it holds, and its run says
+so. A header that is no kind's is refused by name; that file's run fails, the year's other files are still
+read, and the import fails at the end. Only the streamable `.xlsx`/`.ods` quarters are
 read; a file's format is taken from its extension, since the catalogue's hand-typed label is often wrong, and a
 quarter published as legacy binary `.xls` is skipped. A year's files load procedures first. Each file is its own
 run, skipped when unchanged; rows are written a batch at a time — the batch's new parties, terms and CPV codes

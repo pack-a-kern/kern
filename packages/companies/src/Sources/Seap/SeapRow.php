@@ -22,11 +22,6 @@ final readonly class SeapRow
     {
     }
 
-    public function has(string $column): bool
-    {
-        return array_key_exists($column, $this->cells);
-    }
-
     /** The trimmed text, cut to `$max` characters (a column's width), or null where the row has none. */
     public function text(int $max, string ...$columns): ?string
     {

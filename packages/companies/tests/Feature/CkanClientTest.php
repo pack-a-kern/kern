@@ -124,3 +124,52 @@ it('reads a file\'s format from its extension, not the catalogue\'s hand-typed l
 
     expect($formats)->toBe(['xlsx', 'xlsx', 'ods', 'csv']);
 });
+
+it('asks the catalogue for the publishers\' own datasets and reads every page of them', function (): void {
+    $fetcher = new class () implements HttpFetcher {
+        /** @var list<string> */
+        public array $asked = [];
+
+        public function get(string $url, array $headers = []): FetchResponse
+        {
+            $this->asked[] = $url;
+            parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+            $start = (int) $query['start'];
+            // Three of the publisher's datasets, two to a page: the oldest only on the second.
+            $all = array_map(static fn (int $year): array => [
+                'id' => "ds-{$year}", 'title' => "Achiziții publice {$year}", 'metadata_modified' => "{$year}-06-01T00:00:00",
+                'organization' => ['name' => 'agentia-pentru-agenda-digitala-a-romaniei'],
+                'resources' => [['id' => "r{$year}", 'format' => 'XLSX', 'url' => "https://data.gov.ro/d/ds/resource/r{$year}/download/contracte-{$year}.xlsx", 'last_modified' => "{$year}-06-01T00:00:00", 'size' => 10]],
+            ], [2025, 2024, 2023]);
+
+            return new FetchResponse(200, json_encode(['result' => ['count' => 3, 'results' => array_slice($all, $start, 2)]], JSON_THROW_ON_ERROR));
+        }
+
+        public function post(string $url, string $body, array $headers = []): FetchResponse
+        {
+            throw new RuntimeException('not used');
+        }
+
+        public function download(string $url, string $destPath, array $headers = []): FetchResponse
+        {
+            throw new RuntimeException('not used');
+        }
+    };
+
+    $client = new CkanClient($fetcher, new DataGovConfig('https://data.gov.ro', 2, 1000, 10));
+    $titles = array_map(
+        static fn ($dataset): string => $dataset->title,
+        $client->datasets('Achiziții publice', ['agentia-pentru-agenda-digitala-a-romaniei', 'not a name) OR (x']),
+    );
+
+    parse_str((string) parse_url($fetcher->asked[0], PHP_URL_QUERY), $first);
+
+    expect($titles)->toBe(['Achiziții publice 2025', 'Achiziții publice 2024', 'Achiziții publice 2023'])
+        ->and($fetcher->asked)->toHaveCount(2)
+        // Only a name as the catalogue spells one reaches its query syntax.
+        ->and($first['fq'])->toBe('organization:(agentia-pentru-agenda-digitala-a-romaniei)');
+});
+
+it('asks nothing when no publisher is named', function (): void {
+    expect(ckan(ckanCatalogue())->datasets('SIRUTA', []))->toBe([]);
+});

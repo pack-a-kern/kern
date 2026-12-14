@@ -25,9 +25,9 @@ final readonly class RunResult
     ) {
     }
 
-    public static function wrote(int $rows, ResourceRef $file, string $evidenceKey): self
+    public static function wrote(int $rows, ResourceRef $file, string $evidenceKey, ?string $message = null): self
     {
-        return new self(RunStatus::Success, $rows, $file->sizeBytes, $file, $evidenceKey, null);
+        return new self(RunStatus::Success, $rows, $file->sizeBytes, $file, $evidenceKey, $message);
     }
 
     /**

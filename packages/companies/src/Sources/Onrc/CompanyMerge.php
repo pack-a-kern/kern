@@ -19,7 +19,8 @@ use Kern\Companies\Support\Value;
  * Merge ONRC's firm register into the companies, writing only what changed. The whole file is copied into a
  * {@see StagingTable} (no index, a plain append), then, in one transaction, set-based:
  *
- * - **new** companies are inserted, as the file gives them;
+ * - **new** companies are inserted, as the file gives them, each with its standing ({@see CompanyStanding::joined()})
+ *   — a row written once, never inserted and then rewritten, with every index over it, to set it;
  * - **changed** ones — any identity or address field differs, or another source added it — are rewritten;
  * - ones the file **no longer lists** are marked `missing_since`, and ones it lists **again** cleared.
  *
@@ -147,6 +148,7 @@ final readonly class CompanyMerge
 
         $columns = implode(', ', self::COLUMNS);
         $fromStage = implode(', ', array_map(static fn (string $column): string => "s.{$column}", self::COLUMNS));
+        [$standingJoins, $standing] = CompanyStanding::joined($connection, 's.reg_com', 's.cui');
         // A value selected into a timestamp column: Postgres types a bare parameter there as text.
         $at = $connection->getDriverName() === 'pgsql' ? '?::timestamptz' : '?';
 
@@ -155,8 +157,8 @@ final readonly class CompanyMerge
         $connection->statement("delete from {$stage} where exists (select 1 from {$companies} c where c.cui = {$stage}.cui)");
 
         $added = $connection->affectingStatement(
-            "insert into {$companies} ({$columns}, source, raw_object_key, first_seen_at, created_at, updated_at) "
-            . "select {$fromStage}, ?, ?, {$at}, {$at}, {$at} from {$stage} s",
+            "insert into {$companies} ({$columns}, status, source, raw_object_key, first_seen_at, created_at, updated_at) "
+            . "select {$fromStage}, {$standing}, ?, ?, {$at}, {$at}, {$at} from {$stage} s {$standingJoins}",
             [$onrc, $evidenceKey, $now, $now, $now],
         );
 

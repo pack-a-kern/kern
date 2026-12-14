@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Kern\Companies\Contracts\HttpFetcher;
+use Kern\Companies\Enums\RunStatus;
 use Kern\Companies\Enums\SeapTermKind;
 use Kern\Companies\Http\FetchResponse;
 use Kern\Companies\Models\CompanyProcurementStat;
@@ -197,6 +198,15 @@ function seapCatalogue(array $files, string $modified = '2026-10-01T00:00:00', a
             [$header, $rows] = match ($key) {
                 'lots' => [SEAP_CONTRACT_HEADER, seapLotLines()],
                 'lotsrevised' => [SEAP_CONTRACT_HEADER, seapLotLines(withTranscom: false)],
+                // A sheet that is no report: none of the kinds' own columns.
+                'unknown' => [['Coloana A', 'Coloana B'], [['x', 'y']]],
+                // The contract changes of 2024's first two quarters: the older form, its names accented, no values.
+                'changesold' => [
+                    ['Denumire autoritate contractanta', 'CUI autoritate contractanta', 'Numar contract', 'Data contract',
+                        'Număr anunț atribuire', 'Dată anunț de modificare', 'Secunea VII.2.1) Descrierea modificarilor',
+                        "Sectiunea VII.2.2. Motivele modificarii\nCaz 4.    Modificări nesubstanțiale", 'VII.2.3 Creșterea prețului'],
+                    [['Comuna Daesti', '2540651', '4200', '2026-04-03', 'SCNA1134547', '2026-07-01', 'Durata contractului se prelungeste', 'Da', 'Nu']],
+                ],
                 default => SEAP_REPORTS[$key],
             };
 
@@ -333,12 +343,32 @@ it('reads an unchanged file again when forced', function (): void {
         ->and(SourceRun::query()->where('status', 'skipped_unchanged')->count())->toBe(0);
 });
 
-it('refuses a file whose header is not the kind its title promised, writing nothing', function (): void {
-    expect(fn () => importSeap(seapCatalogue(['contracts'], serve: ['contracts' => 'direct'])))
-        ->toThrow(RuntimeException::class, "has no 'numar lot' column");
+it('reads a file as the kind its header shows when its title names another', function (): void {
+    // ADR's T2 2025 "awards without a prior notice" is the direct-award notifications report.
+    importSeap(seapCatalogue(['awards'], serve: ['awards' => 'notices']));
 
+    $run = SourceRun::query()->where('resource_id', 'awards')->sole();
     expect(SeapContract::query()->count())->toBe(0)
-        ->and(SeapDirectAcquisition::query()->count())->toBe(0);
+        ->and(SeapDirectAcquisition::query()->count())->toBe(1)
+        ->and(SeapDirectAcquisition::query()->sole()->title)->toBe('PREST SERVICII ELECTRICE')
+        ->and($run->status)->toBe(RunStatus::Success)
+        ->and($run->message)->toBe('Read as direct award notices: its columns are that report\'s, though its title says awards without call.');
+});
+
+it('refuses a file whose header is no report, writing nothing of it, and still reads the year\'s other files', function (): void {
+    expect(fn () => importSeap(seapCatalogue(['procedures', 'contracts', 'direct'], serve: ['contracts' => 'unknown'])))
+        ->toThrow(RuntimeException::class, "has no 'numar lot' column, nor any other report's own");
+
+    $failed = SourceRun::query()->where('status', RunStatus::Failed)->sole();
+    expect($failed->message)->toContain('raport-contracts.xlsx')
+        ->and(SeapContract::query()->count())->toBe(0)
+        ->and(SeapProcedure::query()->count())->toBe(2)
+        ->and(SeapDirectAcquisition::query()->count())->toBe(1);
+});
+
+it('names how many files failed when more than one did', function (): void {
+    expect(fn () => importSeap(seapCatalogue(['procedures', 'contracts'], serve: ['procedures' => 'unknown', 'contracts' => 'unknown'])))
+        ->toThrow(RuntimeException::class, "2 of the year's files failed; the first: raport-procedures.xlsx has no 'denumire procedura' column");
 });
 
 it('keeps every lot of a procedure, and names a contract by the lot it was signed for', function (): void {
@@ -399,4 +429,17 @@ it('rewrites a notice read again: a contract the file no longer lists goes, the 
     expect(SeapContract::query()->where('award_notice_no', 'CAN1124546')->pluck('id')->all())->toBe([$tunic])
         ->and(SeapContract::query()->count())->toBe(3)
         ->and(SeapContractLot::query()->where('lot_no', '31')->exists())->toBeFalse();
+});
+
+it('reads the contract changes in their older form, the values they do not carry left empty', function (): void {
+    importSeap(seapCatalogue(['changes'], serve: ['changes' => 'changesold']));
+
+    $change = SeapContractChange::query()->sole();
+
+    expect($change->award_notice_no)->toBe('SCNA1134547')
+        ->and($change->description)->toBe('Durata contractului se prelungeste')
+        ->and($change->published_at?->toDateString())->toBe('2026-07-01')
+        ->and($change->value_before_minor)->toBeNull()
+        ->and($change->value_after_minor)->toBeNull()
+        ->and($change->currency_id)->toBeNull();
 });

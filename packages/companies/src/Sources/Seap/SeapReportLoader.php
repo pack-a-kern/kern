@@ -26,9 +26,9 @@ use RuntimeException;
  * fact it states, the batch's parties, terms and CPV codes are written once through {@see SeapReferences},
  * and the facts are written in one statement per table — never a statement per row.
  *
- * The columns are ADR's own Romanian headers, lower-cased by the reader. A report whose header lacks its
- * kind's own column is refused by name before anything is written. A row with nothing to identify it (no
- * notice, no number, no authority) is not a fact and is passed over.
+ * The columns are ADR's own Romanian headers, lower-cased by the reader. A report is read as the kind its header
+ * shows ({@see kindOf()}); one whose header is no kind's is refused by name before anything is written. A row
+ * with nothing to identify it (no notice, no number, no authority) is not a fact and is passed over.
  */
 final readonly class SeapReportLoader
 {
@@ -63,6 +63,22 @@ final readonly class SeapReportLoader
         private BulkSourceConfig $procurement,
         private SeapContractAssembly $contracts,
     ) {
+    }
+
+    /**
+     * The kind of report the file is, by its header ({@see SeapReportKind::confirmedBy()}): the one its title
+     * promised, or the one its columns are. Refused by name when the header is no kind's. A file with no rows keeps
+     * the promised kind — nothing in it is written.
+     */
+    public function kindOf(FetchedResource $fetched, SeapReportKind $promised): SeapReportKind
+    {
+        foreach (TabularReader::rows($fetched->localPath, $fetched->ref->format, $this->procurement->delimiter) as $cells) {
+            return $promised->confirmedBy(array_keys($cells)) ?? throw new RuntimeException(
+                "{$fetched->ref->fileName} has no '{$promised->columns()[0]}' column, nor any other report's own, so it is not a report the record reads.",
+            );
+        }
+
+        return $promised;
     }
 
     /**
@@ -101,18 +117,10 @@ final readonly class SeapReportLoader
         $staging = $kind->isContracts() ? StagingTable::typed($this->db->connection(), SeapContractAssembly::LINE_TYPES) : null;
         $batch = [];
         $written = 0;
-        $checked = false;
 
         try {
             foreach (TabularReader::rows($fetched->localPath, $fetched->ref->format, $this->procurement->delimiter) as $cells) {
-                $row = new SeapRow($cells);
-
-                if (! $checked && ! $row->has($kind->column())) {
-                    throw new RuntimeException("{$fetched->ref->fileName} has no '{$kind->column()}' column, so it is not a {$kind->value} report.");
-                }
-
-                $checked = true;
-                $fact = $this->map($kind, $row, $references, $stamp);
+                $fact = $this->map($kind, new SeapRow($cells), $references, $stamp);
 
                 if ($fact === null) {
                     continue;
@@ -144,7 +152,7 @@ final readonly class SeapReportLoader
      */
     private function map(SeapReportKind $kind, SeapRow $row, SeapReferences $refs, array $stamp): ?array
     {
-        $authority = $refs->party($row->text(self::CODE_WIDTH, 'cui autoritate contractanta'), $row->text(self::LONG_TEXT, 'autoritate contractanta'));
+        $authority = $refs->party($row->text(self::CODE_WIDTH, 'cui autoritate contractanta'), $row->text(self::LONG_TEXT, 'autoritate contractanta', 'denumire autoritate contractanta'));
 
         if ($authority === null) {
             return null;
@@ -229,8 +237,10 @@ final readonly class SeapReportLoader
     /** @return array<string, scalar|SeapRef|null>|null */
     private function change(SeapRow $row, SeapReferences $refs, SeapRef $authority): ?array
     {
-        $notice = $row->text(self::CODE_WIDTH, 'numar anunt atribuire');
-        $description = $row->text(self::LONG_TEXT, 'descrierea modificarilor');
+        // The older form (2024's first two quarters) names its columns otherwise, with their accents, and carries
+        // no values before and after the change, nor their currency: those stay empty for its rows.
+        $notice = $row->text(self::CODE_WIDTH, 'numar anunt atribuire', 'număr anunț atribuire');
+        $description = $row->text(self::LONG_TEXT, 'descrierea modificarilor', 'secunea vii.2.1) descrierea modificarilor');
 
         return $notice === null || $description === null ? null : [
             'award_notice_no' => $notice,
@@ -242,7 +252,7 @@ final readonly class SeapReportLoader
             'value_before_minor' => $row->bani('valoarea totala actualizata a contractului inainte de modificari'),
             'value_after_minor' => $row->bani('valoarea totala a contractului dupa modificari'),
             'currency_id' => $refs->term(Term::Currency, $row->text(self::LONG_TEXT, 'moneda')),
-            'published_at' => $row->date('data publicare'),
+            'published_at' => $row->date('data publicare', 'dată anunț de modificare'),
         ];
     }
 

@@ -89,9 +89,8 @@ final readonly class ImportCompanies
 
             // A company's place may have moved, and a SEAP party takes its place from its company's.
             $this->places->placeParties();
-            // A new company has no standing yet, and one that moved register takes its new number's. Only those the
-            // merge touched: the others' standing did not move, and going over all four million read the register
-            // from disk on a server with a small database — longer than the import's time limit.
+            // A new company came in with its standing; one that moved register takes its new number's. Only those the
+            // merge touched: the others' standing did not move.
             $this->standings->refreshTouchedAt($now);
 
             return RunResult::merged($changes, $firme, $fetched->evidenceKey);
