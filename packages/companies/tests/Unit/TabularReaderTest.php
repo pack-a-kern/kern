@@ -154,6 +154,21 @@ it('gives back a memory limit it raised when the workbook breaks while its strin
     }
 });
 
+it('names a column with no name of its own after the one before it, so none hides another', function (): void {
+    $path = tempnam(sys_get_temp_dir(), 'cmp') . '.xlsx';
+
+    $writer = new Writer();
+    $writer->openToFile($path);
+    $writer->addRow(Row::fromValues(['', 'COD', 'Pret', '', '']));
+    $writer->addRow(Row::fromValues(['x', '1', '10', 'RON', '12']));
+    $writer->close();
+
+    expect(iterator_to_array(TabularReader::rows($path, 'xlsx', ',')))
+        ->toBe([['' => 'x', 'cod' => '1', 'pret' => '10', 'pret (2)' => 'RON', 'pret (3)' => '12']]);
+
+    @unlink($path);
+});
+
 it('refuses the legacy binary .xls rather than loading it whole', function (): void {
     expect(fn () => iterator_to_array(TabularReader::rows('/tmp/whatever.xls', 'xls', ',')))
         ->toThrow(InvalidArgumentException::class);

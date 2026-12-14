@@ -200,12 +200,18 @@ function seapCatalogue(array $files, string $modified = '2026-10-01T00:00:00', a
                 'lotsrevised' => [SEAP_CONTRACT_HEADER, seapLotLines(withTranscom: false)],
                 // A sheet that is no report: none of the kinds' own columns.
                 'unknown' => [['Coloana A', 'Coloana B'], [['x', 'y']]],
-                // The contract changes of 2024's first two quarters: the older form, its names accented, no values.
+                // The older contract changes (2022, 2024's first two quarters): names accented, and the values under one
+                // merged title, told apart only by a second header row, which carries no notice and is passed over.
                 'changesold' => [
                     ['Denumire autoritate contractanta', 'CUI autoritate contractanta', 'Numar contract', 'Data contract',
                         'Număr anunț atribuire', 'Dată anunț de modificare', 'Secunea VII.2.1) Descrierea modificarilor',
-                        "Sectiunea VII.2.2. Motivele modificarii\nCaz 4.    Modificări nesubstanțiale", 'VII.2.3 Creșterea prețului'],
-                    [['Comuna Daesti', '2540651', '4200', '2026-04-03', 'SCNA1134547', '2026-07-01', 'Durata contractului se prelungeste', 'Da', 'Nu']],
+                        "Sectiunea VII.2.2. Motivele modificarii\nCaz 4.    Modificări nesubstanțiale", '', 'VII.2.3 Creșterea prețului', '', '', ''],
+                    [
+                        ['', '', '', '', '', '', '', 'Caz 4', 'Modificări de valoare scăzută', 'Valoarea totala actualizata a contractului', 'Moneda',
+                            'Valoarea totala a contractului dupa modificari', 'Moneda'],
+                        ['Comuna Daesti', '2540651', '4200', '2026-04-03', 'SCNA1134547', '2026-07-01', 'Durata contractului se prelungeste', 'Da', '',
+                            36378.35, 'RON', 58205.36, 'RON'],
+                    ],
                 ],
                 default => SEAP_REPORTS[$key],
             };
@@ -431,7 +437,7 @@ it('rewrites a notice read again: a contract the file no longer lists goes, the 
         ->and(SeapContractLot::query()->where('lot_no', '31')->exists())->toBeFalse();
 });
 
-it('reads the contract changes in their older form, the values they do not carry left empty', function (): void {
+it('reads the contract changes in their older form, values and all', function (): void {
     importSeap(seapCatalogue(['changes'], serve: ['changes' => 'changesold']));
 
     $change = SeapContractChange::query()->sole();
@@ -439,7 +445,7 @@ it('reads the contract changes in their older form, the values they do not carry
     expect($change->award_notice_no)->toBe('SCNA1134547')
         ->and($change->description)->toBe('Durata contractului se prelungeste')
         ->and($change->published_at?->toDateString())->toBe('2026-07-01')
-        ->and($change->value_before_minor)->toBeNull()
-        ->and($change->value_after_minor)->toBeNull()
-        ->and($change->currency_id)->toBeNull();
+        ->and($change->value_before_minor)->toBe(3_637_835)
+        ->and($change->value_after_minor)->toBe(5_820_536)
+        ->and($change->currency?->label)->toBe('RON');
 });

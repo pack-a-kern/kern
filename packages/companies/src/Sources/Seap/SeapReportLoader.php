@@ -39,6 +39,9 @@ final readonly class SeapReportLoader
 
     private const CONTRACT_NO_WIDTH = 64;
 
+    /** The older contract changes' title over their values: before, then currency, after and currency as `… (2)`, `… (3)`, `… (4)`. */
+    private const OLDER_PRICE = 'vii.2.3 creșterea prețului';
+
     private const PROCEDURE_UPDATES = [
         'authority_id', 'title', 'cpv_code', 'notice_type_id', 'procedure_type_id', 'status_id', 'contract_type_id',
         'award_mode_id', 'sent_to_joue', 'has_lots', 'estimated_value_bani', 'currency_id', 'published_at',
@@ -237,8 +240,8 @@ final readonly class SeapReportLoader
     /** @return array<string, scalar|SeapRef|null>|null */
     private function change(SeapRow $row, SeapReferences $refs, SeapRef $authority): ?array
     {
-        // The older form (2024's first two quarters) names its columns otherwise, with their accents, and carries
-        // no values before and after the change, nor their currency: those stay empty for its rows.
+        // The older form (2022, and 2024's first two quarters) names its columns otherwise, with their accents, and
+        // puts the values under one title, "VII.2.3 Creșterea prețului": before, currency, after, currency.
         $notice = $row->text(self::CODE_WIDTH, 'numar anunt atribuire', 'număr anunț atribuire');
         $description = $row->text(self::LONG_TEXT, 'descrierea modificarilor', 'secunea vii.2.1) descrierea modificarilor');
 
@@ -249,9 +252,9 @@ final readonly class SeapReportLoader
             'contract_date' => $row->date('data contract'),
             'description' => $description,
             // In the change's own currency (`Moneda`), not lei: these columns carry no "(RON)".
-            'value_before_minor' => $row->bani('valoarea totala actualizata a contractului inainte de modificari'),
-            'value_after_minor' => $row->bani('valoarea totala a contractului dupa modificari'),
-            'currency_id' => $refs->term(Term::Currency, $row->text(self::LONG_TEXT, 'moneda')),
+            'value_before_minor' => $row->bani('valoarea totala actualizata a contractului inainte de modificari', self::OLDER_PRICE),
+            'value_after_minor' => $row->bani('valoarea totala a contractului dupa modificari', self::OLDER_PRICE . ' (3)'),
+            'currency_id' => $refs->term(Term::Currency, $row->text(self::LONG_TEXT, 'moneda', self::OLDER_PRICE . ' (2)')),
             'published_at' => $row->date('data publicare', 'dată anunț de modificare'),
         ];
     }

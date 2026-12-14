@@ -16,7 +16,7 @@ use OpenSpout\Reader\XLSX\Reader as XlsxReader;
  * Read an XLSX or ODS workbook a row at a time through OpenSpout, which parses the sheet XML as a stream, so
  * a large spreadsheet is never inflated whole into memory the way a load-everything reader would. Only the
  * first sheet is read; its first non-empty row is the header, lower-cased and trimmed to become each row's
- * keys, matching {@see CsvReader}. A short trailing row is padded to the header width rather than failing,
+ * keys, matching {@see CsvReader} — a column with no name of its own named after the one before it ({@see header()}). A short trailing row is padded to the header width rather than failing,
  * since spreadsheets routinely omit empty trailing cells. An XLSX file's shared strings are held where
  * {@see SharedStringsCache} says they fit, and a memory limit it raised for them is put back once the file is closed.
  */
@@ -46,8 +46,7 @@ final class SpreadsheetReader
                     $cells = array_map(self::cell(...), $row->toArray());
 
                     if ($header === null) {
-                        $header = array_map(static fn (string $name): string => strtolower(trim($name)), $cells);
-                        $header[0] = (string) preg_replace('/^\x{FEFF}/u', '', $header[0] ?? '');
+                        $header = self::header(array_values($cells));
 
                         continue;
                     }
@@ -68,6 +67,40 @@ final class SpreadsheetReader
             $reader->close();
             $strings->restore();
         }
+    }
+
+    /**
+     * The header's names, lower-cased and trimmed. A column with no name of its own, after one that has, is named
+     * after it — `… (2)`, `… (3)` — where a merged title spans several columns and the names that tell them apart
+     * sit in rows below: SEAP's older contract changes put value, currency, value and currency under one
+     * "VII.2.3 Creșterea prețului". Left blank, they would all be one key and the last would hide the others.
+     *
+     * @param  list<string>  $cells
+     * @return list<string>
+     */
+    private static function header(array $cells): array
+    {
+        $header = [];
+        $named = '';
+        $position = 1;
+
+        foreach ($cells as $index => $cell) {
+            $name = strtolower(trim($cell));
+
+            if ($index === 0) {
+                $name = (string) preg_replace('/^\x{FEFF}/u', '', $name);
+            }
+
+            if ($name !== '') {
+                [$named, $position] = [$name, 1];
+            } elseif ($named !== '') {
+                $name = $named . ' (' . (string) ++$position . ')';
+            }
+
+            $header[] = $name;
+        }
+
+        return $header;
     }
 
     private static function cell(mixed $value): string
