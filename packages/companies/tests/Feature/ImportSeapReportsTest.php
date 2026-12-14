@@ -200,6 +200,17 @@ function seapCatalogue(array $files, string $modified = '2026-10-01T00:00:00', a
                 'lotsrevised' => [SEAP_CONTRACT_HEADER, seapLotLines(withTranscom: false)],
                 // A sheet that is no report: none of the kinds' own columns.
                 'unknown' => [['Coloana A', 'Coloana B'], [['x', 'y']]],
+                // The contract changes of 2023's first quarters: a title above the header, the values' title unnumbered.
+                'changes2023' => [
+                    ['Raport Date din modificare contract Trimestru', '', '', '', '', '', '', '', '', '', ''],
+                    [
+                        ['Autoritate contractanta', 'CUI autoritate contractanta', 'Numar contract', 'Data contract', 'Număr anunț atribuire',
+                            'Dată anunț de modificare', ' Descrierea modificarilor ', ' Creșterea prețului', '', '', ''],
+                        ['', '', '', '', '', '', '', 'Valoarea totala actualizata a contractului', 'Moneda', 'Valoarea totala a contractului dupa modificari', 'Moneda'],
+                        ['Comuna Daesti', '2540651', '4200', '2026-04-03', 'SCNA1134547', '2026-07-01', 'Durata contractului se prelungeste',
+                            1781090, 'RON', 1900000, 'RON'],
+                    ],
+                ],
                 // The older contract changes (2022, 2024's first two quarters): names accented, and the values under one
                 // merged title, told apart only by a second header row, which carries no notice and is passed over.
                 'changesold' => [
@@ -447,5 +458,17 @@ it('reads the contract changes in their older form, values and all', function ()
         ->and($change->published_at?->toDateString())->toBe('2026-07-01')
         ->and($change->value_before_minor)->toBe(3_637_835)
         ->and($change->value_after_minor)->toBe(5_820_536)
+        ->and($change->currency?->label)->toBe('RON');
+});
+
+it('reads the contract changes of 2023, past the title above their header', function (): void {
+    importSeap(seapCatalogue(['changes'], serve: ['changes' => 'changes2023']));
+
+    $change = SeapContractChange::query()->sole();
+
+    expect($change->award_notice_no)->toBe('SCNA1134547')
+        ->and($change->description)->toBe('Durata contractului se prelungeste')
+        ->and($change->value_before_minor)->toBe(178_109_000)
+        ->and($change->value_after_minor)->toBe(190_000_000)
         ->and($change->currency?->label)->toBe('RON');
 });

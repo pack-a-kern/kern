@@ -169,6 +169,22 @@ it('names a column with no name of its own after the one before it, so none hide
     @unlink($path);
 });
 
+it('passes over a title above the header', function (): void {
+    $path = tempnam(sys_get_temp_dir(), 'cmp') . '.xlsx';
+
+    $writer = new Writer();
+    $writer->openToFile($path);
+    $writer->addRow(Row::fromValues(['Raport trimestrial', '', '']));
+    $writer->addRow(Row::fromValues(['COD', 'Denumire', '']));
+    $writer->addRow(Row::fromValues(['1', 'unu', '']));
+    $writer->close();
+
+    expect(iterator_to_array(TabularReader::rows($path, 'xlsx', ',')))
+        ->toBe([['cod' => '1', 'denumire' => 'unu', 'denumire (2)' => '']]);
+
+    @unlink($path);
+});
+
 it('refuses the legacy binary .xls rather than loading it whole', function (): void {
     expect(fn () => iterator_to_array(TabularReader::rows('/tmp/whatever.xls', 'xls', ',')))
         ->toThrow(InvalidArgumentException::class);

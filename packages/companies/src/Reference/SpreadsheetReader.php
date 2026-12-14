@@ -15,7 +15,8 @@ use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 /**
  * Read an XLSX or ODS workbook a row at a time through OpenSpout, which parses the sheet XML as a stream, so
  * a large spreadsheet is never inflated whole into memory the way a load-everything reader would. Only the
- * first sheet is read; its first non-empty row is the header, lower-cased and trimmed to become each row's
+ * first sheet is read; its first row naming at least two columns is the header — a title or a blank line above
+ * it is passed over — lower-cased and trimmed to become each row's
  * keys, matching {@see CsvReader} — a column with no name of its own named after the one before it ({@see header()}). A short trailing row is padded to the header width rather than failing,
  * since spreadsheets routinely omit empty trailing cells. An XLSX file's shared strings are held where
  * {@see SharedStringsCache} says they fit, and a memory limit it raised for them is put back once the file is closed.
@@ -46,7 +47,11 @@ final class SpreadsheetReader
                     $cells = array_map(self::cell(...), $row->toArray());
 
                     if ($header === null) {
-                        $header = self::header(array_values($cells));
+                        // A title above the header — SEAP's 2023 contract changes open with "Raport Date din
+                        // modificare contract Trimestru" — is one cell; a header names at least two columns.
+                        if (count(array_filter($cells, static fn (string $cell): bool => trim($cell) !== '')) >= 2) {
+                            $header = self::header(array_values($cells));
+                        }
 
                         continue;
                     }
