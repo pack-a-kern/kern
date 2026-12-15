@@ -1183,6 +1183,11 @@ export const ro = {
             },
             added: 'Deținere adăugată.',
             soldDone: 'Vândut. Încasarea e în Tranzacții.',
+            editTitle: 'Editează achiziția',
+            editHint:
+                'Corectează ce ai introdus. Dacă ai plătit-o dintr-un cont urmărit, plata trece la noul cost și la noua dată.',
+            edited: 'Achiziție actualizată.',
+            locked: 'Nu poate fi editată — de ce?',
             refusals: {
                 TEZAUR_ENDS_AT_MATURITY: 'Un titlu Tezaur nu poate fi vândut înainte: se termină la scadență.',
                 NOT_ENOUGH_UNITS: 'Sunt mai multe unități decât deține contul.',
@@ -1196,6 +1201,14 @@ export const ro = {
                 REFERENCE_IN_USE: 'Referința brokerului aparține deja altei dețineri.',
                 SOLD_BEFORE_A_CREDITED_PAYMENT:
                     'Unitățile au primit o plată după acea dată, deci erau încă deținute. Verifică data.',
+                LOT_SOLD:
+                    'Achiziția a fost vândută, iar vânzarea a fost calculată din ea, deci nu mai poate fi editată.',
+                LOT_CREDITED:
+                    'Achiziția a primit deja un cupon sau un dividend calculat din unitățile ei, deci nu mai poate fi editată.',
+                LOT_COUNTED_IN_A_SALE:
+                    'O vânzare din acest cont, la sau după data achiziției, a inclus-o în costul mediu, deci nu mai poate fi editată.',
+                FUNDING_MOVEMENT_CHANGED:
+                    'Plata acestei achiziții a fost modificată între timp în Tranzacții, deci nu poate urma editarea.',
             },
             failed: 'Deținerile nu au putut fi încărcate.',
         },

@@ -11,6 +11,7 @@ use Kern\Investments\DataTransferObjects\LatestPrice;
 use Kern\Investments\Enums\InstrumentKind;
 use Kern\Investments\Enums\Programme;
 use Kern\TaxRomania\Wallet\DataTransferObjects\HoldingLine;
+use Kern\TaxRomania\Wallet\Enums\HoldingRefusal;
 use Kern\TaxRomania\Wallet\Enums\ValuationBasis;
 use Kern\TaxRomania\Wallet\Models\InvestmentLot;
 use Kern\TaxRomania\Wallet\Services\Holdings\LotAmounts;
@@ -38,16 +39,17 @@ final readonly class Holdings
      * These lots as the screen shows them, in the order given.
      *
      * @param list<InvestmentLot> $lots
+     * @param array<string, HoldingRefusal> $locks why a lot can no longer be edited, by lot id (`LotLocks`)
      * @return list<HoldingLine>
      */
-    public function lines(array $lots, ?CarbonImmutable $today = null): array
+    public function lines(array $lots, ?CarbonImmutable $today = null, array $locks = []): array
     {
         $today = ($today ?? CarbonImmutable::now('UTC'))->startOfDay()->toDateTimeImmutable();
         $ids = array_values(array_unique(array_map(static fn (InvestmentLot $lot): string => $lot->instrument_id, $lots)));
         $instruments = $this->market->instruments($ids);
         $prices = $this->market->latestPrices($ids);
 
-        return array_map(function (InvestmentLot $lot) use ($instruments, $prices, $today): HoldingLine {
+        return array_map(function (InvestmentLot $lot) use ($instruments, $prices, $today, $locks): HoldingLine {
             $instrument = $instruments[$lot->instrument_id];
             $cost = LotAmounts::minor($lot->units, $lot->price_per_unit) + $lot->fees_minor;
             $proceeds = $lot->sold_price_per_unit === null ? null : LotAmounts::minor($lot->units, $lot->sold_price_per_unit) - (int) $lot->sale_fees_minor;
@@ -83,6 +85,7 @@ final readonly class Holdings
                 valueMinor: $value,
                 valuationBasis: $basis,
                 valuedOn: $valuedOn,
+                lockedBy: $locks[$lot->id] ?? null,
             );
         }, $lots);
     }

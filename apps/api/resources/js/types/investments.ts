@@ -111,6 +111,8 @@ export interface HoldingLine {
     valueMinor: number | null;
     valuationBasis: 'MARKET_PRICE' | 'FACE_VALUE' | null;
     valuedOn: string | null;
+    /** Why the purchase can no longer be edited — a refusal code, something was computed from it — or null while it can be. */
+    lockedBy: string | null;
 }
 
 function oneOf<T extends string>(known: readonly T[], value: unknown, what: string): T {
@@ -245,6 +247,7 @@ export function parseHoldingLine(payload: unknown): HoldingLine {
         valueMinor: nullableNum(row, 'valueMinor'),
         valuationBasis: basis === 'MARKET_PRICE' || basis === 'FACE_VALUE' ? basis : null,
         valuedOn: nullableStr(row, 'valuedOn'),
+        lockedBy: nullableStr(row, 'lockedBy'),
     };
 }
 

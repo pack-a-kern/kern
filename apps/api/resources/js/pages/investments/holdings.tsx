@@ -7,6 +7,8 @@ import {
     Landmark,
     Layers,
     ListOrdered,
+    Lock,
+    Pencil,
     Plus,
     Search,
     Tag,
@@ -18,7 +20,7 @@ import {
 import { useEffect, useState, type JSX } from 'react';
 import { toast } from 'sonner';
 
-import { addHolding, listHoldings, listInstruments, sellHolding } from '../../api/investmentsApi';
+import { addHolding, editHolding, listHoldings, listInstruments, sellHolding } from '../../api/investmentsApi';
 import { listAccounts } from '../../api/walletApi';
 import Pagination from '../../components/Pagination';
 import {
@@ -49,7 +51,14 @@ import { formatDate, formatMinor } from '../../lib/format';
 import { ApiError } from '../../lib/http';
 import { INSTRUMENT_KIND_LOOK } from '../../lib/instrumentKinds';
 import { cn } from '../../lib/utils';
-import { HELD_AT, type HeldAt, type HoldingPage, type HoldingPosition, type Instrument } from '../../types/investments';
+import {
+    HELD_AT,
+    type HeldAt,
+    type HoldingLine,
+    type HoldingPage,
+    type HoldingPosition,
+    type Instrument,
+} from '../../types/investments';
 import { isStreamKind, type AccountSummary } from '../../types/wallet';
 
 /** Which purchases are listed: those still held, or those already sold. */
@@ -73,7 +82,8 @@ const decimal = (typed: string): string => typed.trim().replace(',', '.');
  * in — each row opening on the purchases it is made of, which the law counts one by one. A numbered page at
  * a time, still held or sold, from the server; every figure is its. A holding is added the way a deposit
  * is — the instrument chosen from the market — and sold from its row by units and the price per unit, the
- * server taking the oldest purchases first. Tezaur ends at maturity: never offered for sale.
+ * server taking the oldest purchases first. Tezaur ends at maturity: never offered for sale. A purchase is
+ * corrected from the list of purchases while nothing was computed from it yet; the server says which.
  */
 export default function Holdings(): JSX.Element {
     const { t } = useTranslation();
@@ -84,6 +94,7 @@ export default function Holdings(): JSX.Element {
     const [adding, setAdding] = useState(false);
     const [selling, setSelling] = useState<HoldingPosition | null>(null);
     const [showing, setShowing] = useState<HoldingPosition | null>(null);
+    const [editing, setEditing] = useState<HoldingLine | null>(null);
     const [state, setState] = useRememberedState<State>('investments.holdings.state', 'open', {
         perSubject: true,
         isValid: (value) => (STATES as readonly string[]).includes(value),
@@ -259,6 +270,27 @@ export default function Holdings(): JSX.Element {
                     onClose={() => {
                         setShowing(null);
                     }}
+                    onEdit={(lot) => {
+                        // One dialog at a time: the list closes, and is asked again once the edit is saved.
+                        setShowing(null);
+                        setEditing(lot);
+                    }}
+                />
+            )}
+
+            {editing === null ? null : (
+                <EditPurchaseDialog
+                    subjectId={subjectId}
+                    lot={editing}
+                    onClose={(done) => {
+                        setEditing(null);
+
+                        if (done) {
+                            toast.success(words.edited);
+                            reload();
+                        }
+                    }}
+                    refused={refused}
                 />
             )}
 
@@ -424,16 +456,19 @@ function units(value: string): string {
 
 /**
  * The purchases a position is made of, oldest first — each counted on its own by the law: when, how many, at
- * what price and fees, what it cost, and what it is worth or what its sale made and what was withheld.
+ * what price and fees, what it cost, and what it is worth or what its sale made and what was withheld. A
+ * purchase still held is corrected from here; one something was computed from shows why it cannot be.
  */
 function PurchasesDialog({
     position,
     open,
     onClose,
+    onEdit,
 }: {
     position: HoldingPosition;
     open: boolean;
     onClose: () => void;
+    onEdit: (lot: HoldingLine) => void;
 }): JSX.Element {
     const { t, locale } = useTranslation();
     const words = t((d) => d.pages.holdings);
@@ -468,6 +503,7 @@ function PurchasesDialog({
                         <th className="col-figure">{words.columns.price}</th>
                         <th className="col-figure">{words.columns.cost}</th>
                         <th className="col-figure">{words.columns.result}</th>
+                        {open ? <th /> : null}
                     </>
                 }
             >
@@ -536,6 +572,35 @@ function PurchasesDialog({
                                     )}
                                 </div>
                             </td>
+                            {open ? (
+                                <td className="col-end text-right">
+                                    {/* A purchase the server says cannot be edited shows a lock, which still takes focus
+                                        and a press — and says why, rather than a dead button that cannot tell anyone. */}
+                                    <ActionGroup
+                                        actions={[
+                                            lot.lockedBy === null
+                                                ? {
+                                                      key: 'edit',
+                                                      label: <Pencil className="size-3.5" aria-hidden="true" />,
+                                                      title: t((d) => d.common.edit),
+                                                      onClick: () => {
+                                                          onEdit(lot);
+                                                      },
+                                                  }
+                                                : {
+                                                      key: 'locked',
+                                                      label: <Lock className="size-3.5" aria-hidden="true" />,
+                                                      title: words.locked,
+                                                      onClick: () => {
+                                                          toast.info(
+                                                              words.refusals[lot.lockedBy ?? ''] ?? words.locked,
+                                                          );
+                                                      },
+                                                  },
+                                        ]}
+                                    />
+                                </td>
+                            ) : null}
                         </tr>
                     );
                 })}
@@ -881,6 +946,117 @@ function SellDialog(props: {
                 <Field label={words.form.fees} htmlFor="sale-fees">
                     <PanelInput
                         id="sale-fees"
+                        icon={<Coins className="size-3.5" />}
+                        inputMode="decimal"
+                        value={fees}
+                        onChange={(event) => {
+                            setFees(event.target.value);
+                        }}
+                    />
+                </Field>
+            </FieldGrid>
+        </PanelDialog>
+    );
+}
+
+/**
+ * A purchase corrected: its units, price per unit, date and fees, as it was entered. What it is — the
+ * instrument, where it is held — is not edited here; a purchase of something else is added again.
+ */
+function EditPurchaseDialog(props: {
+    subjectId: string;
+    lot: HoldingLine;
+    onClose: (done: boolean) => void;
+    refused: (cause: unknown) => string;
+}): JSX.Element {
+    const { t } = useTranslation();
+    const words = t((d) => d.pages.holdings);
+    const [count, setCount] = useState(units(props.lot.units));
+    const [price, setPrice] = useState(props.lot.pricePerUnit);
+    const [boughtOn, setBoughtOn] = useState<string | null>(props.lot.boughtOn);
+    const [fees, setFees] = useState((props.lot.feesMinor / 100).toFixed(2));
+    const [saving, setSaving] = useState(false);
+    const feesMinor = minorOf(fees);
+    const ready = isDecimal(count) && isDecimal(price) && boughtOn !== null && feesMinor !== null && !saving;
+
+    const save = async (): Promise<void> => {
+        if (!ready) {
+            return;
+        }
+
+        setSaving(true);
+
+        try {
+            await editHolding(props.subjectId, props.lot.id, {
+                units: decimal(count),
+                pricePerUnit: decimal(price),
+                boughtOn,
+                feesMinor,
+            });
+            props.onClose(true);
+        } catch (cause) {
+            toast.error(props.refused(cause));
+            setSaving(false);
+        }
+    };
+
+    return (
+        <PanelDialog
+            open
+            onOpenChange={(open) => {
+                if (!open) {
+                    props.onClose(false);
+                }
+            }}
+            title={`${words.editTitle} · ${props.lot.symbol ?? props.lot.issueCode ?? props.lot.instrumentName}`}
+            description={words.heldAt[props.lot.heldAt]}
+            actions={
+                <>
+                    <PanelButton
+                        onClick={() => {
+                            props.onClose(false);
+                        }}
+                    >
+                        <X className="size-3.5" aria-hidden="true" />
+                        {words.form.cancel}
+                    </PanelButton>
+                    <PanelButton primary disabled={!ready} onClick={() => void save()}>
+                        <Check className="size-3.5" aria-hidden="true" />
+                        {words.form.save}
+                    </PanelButton>
+                </>
+            }
+        >
+            <p className="note mb-3">{words.editHint}</p>
+            <FieldGrid>
+                <Field label={words.form.units} htmlFor="edit-holding-units">
+                    <PanelInput
+                        id="edit-holding-units"
+                        icon={<Layers className="size-3.5" />}
+                        inputMode="decimal"
+                        value={count}
+                        onChange={(event) => {
+                            setCount(event.target.value);
+                        }}
+                    />
+                </Field>
+                <Field label={words.form.pricePerUnit} htmlFor="edit-holding-price" help={words.form.pricePerUnitHint}>
+                    <PanelInput
+                        id="edit-holding-price"
+                        icon={<Tag className="size-3.5" />}
+                        inputMode="decimal"
+                        value={price}
+                        onChange={(event) => {
+                            setPrice(event.target.value);
+                        }}
+                    />
+                </Field>
+                <Field label={words.form.boughtOn} htmlFor="edit-holding-bought">
+                    <PanelDate value={boughtOn} onChange={setBoughtOn} disableFuture block />
+                </Field>
+                <Field label={words.form.fees} htmlFor="edit-holding-fees">
+                    <PanelInput
+                        id="edit-holding-fees"
                         icon={<Coins className="size-3.5" />}
                         inputMode="decimal"
                         value={fees}

@@ -95,6 +95,7 @@ use Kern\TaxRomania\Http\Controllers\Wallet\ShowWalletReportsController;
 use Kern\TaxRomania\Http\Controllers\Wallet\UpdateAccountController;
 use Kern\TaxRomania\Http\Controllers\Wallet\UpdateCounterpartyController;
 use Kern\TaxRomania\Http\Controllers\Wallet\UpdateDisplayCurrencyController;
+use Kern\TaxRomania\Http\Controllers\Wallet\UpdateHoldingController;
 use Kern\TaxRomania\Http\Controllers\Wallet\UpdateTagController;
 use Kern\TaxRomania\Http\Controllers\Wallet\UpdateTransactionController;
 
@@ -205,6 +206,9 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
     // sold; its coupons, dividends and repayment are computed from its instrument, never entered.
     Route::get('wallet/holdings', ShowHoldingsController::class);
     Route::post('wallet/holdings', AddHoldingController::class);
+    // A purchase corrected while nothing was computed from it yet (`EditHolding`). It moves the money that
+    // paid for it and every figure counted from it: asked again for the password or code, as a sale is.
+    Route::patch('wallet/holdings/{lot}', UpdateHoldingController::class)->where('lot', '[0-9a-f-]{36}')->middleware('verify-recent');
     // A sale records a taxable gain and what was withheld from it: asked again for the password or code.
     Route::post('wallet/holdings/sales', SellHoldingController::class)->middleware('verify-recent');
 

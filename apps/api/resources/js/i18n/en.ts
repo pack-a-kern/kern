@@ -1192,6 +1192,11 @@ export const en = {
             },
             added: 'Holding added.',
             soldDone: 'Sold. The proceeds are in Transactions.',
+            editTitle: 'Edit purchase',
+            editHint:
+                'Correct what you entered. If it was paid from a tracked account, that payment moves to the new cost and date.',
+            edited: 'Purchase updated.',
+            locked: 'Cannot be edited — why?',
             refusals: {
                 TEZAUR_ENDS_AT_MATURITY: 'A Tezaur bond cannot be sold early: it ends at maturity.',
                 NOT_ENOUGH_UNITS: 'That is more units than this account holds of it.',
@@ -1205,6 +1210,13 @@ export const en = {
                 REFERENCE_IN_USE: 'That broker reference already belongs to another holding.',
                 SOLD_BEFORE_A_CREDITED_PAYMENT:
                     'These units were credited a payment after that date, so they were still held then. Check the date.',
+                LOT_SOLD: 'This purchase was sold, and the sale was computed from it, so it can no longer be edited.',
+                LOT_CREDITED:
+                    'This purchase was already credited a coupon or a dividend counted from its units, so it can no longer be edited.',
+                LOT_COUNTED_IN_A_SALE:
+                    'A sale from this account on or after the purchase day counted it in the average cost, so it can no longer be edited.',
+                FUNDING_MOVEMENT_CHANGED:
+                    'The payment for this purchase was changed in Transactions since, so it cannot follow the edit.',
             },
             failed: 'The holdings could not be loaded.',
         },

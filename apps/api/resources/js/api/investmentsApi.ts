@@ -125,6 +125,26 @@ export async function addHolding(
     });
 }
 
+/**
+ * A purchase corrected: its units, price, date and fees. The server refuses one something was already
+ * computed from, and moves the money that paid for it with it.
+ */
+export async function editHolding(
+    subjectId: string,
+    lotId: string,
+    purchase: { units: string; pricePerUnit: string; boughtOn: string; feesMinor: number },
+): Promise<void> {
+    await apiRequest(`${holdingsPath(subjectId)}/${encodeURIComponent(lotId)}`, {
+        method: 'PATCH',
+        body: {
+            units: purchase.units,
+            price_per_unit: purchase.pricePerUnit,
+            bought_on: purchase.boughtOn,
+            fees_minor: purchase.feesMinor,
+        },
+    });
+}
+
 /** Units sold early, first in, first out: the server computes the proceeds, the gain and what was withheld. */
 export async function sellHolding(
     subjectId: string,

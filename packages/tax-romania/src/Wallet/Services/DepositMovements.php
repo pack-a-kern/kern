@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kern\TaxRomania\Wallet\Services;
 
+use Illuminate\Database\Eloquent\Builder;
 use Kern\Platform\Tenancy\TenantScope;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
 use Kern\TaxRomania\Wallet\Enums\TransactionClassificationStatus;
@@ -89,10 +90,24 @@ final readonly class DepositMovements
         $existing->save();
 
         // The split partitions the transaction, so it has to follow the amount.
-        TransactionSplit::query()
-            ->withoutGlobalScope(TenantScope::class)
-            ->where('transaction_id', self::id($existing))
-            ->update(['amount_minor' => -$terms->principal_minor]);
+        self::splitsOf($existing)->update(['amount_minor' => -$terms->principal_minor]);
+    }
+
+    /**
+     * A movement written here, moved to another day and amount — its one split with it. False, and nothing
+     * changed, once it is no longer the movement written: a person split it, or it became a person's row.
+     */
+    public function restate(FinancialTransaction $movement, string $bookedAt, int $amountMinor): bool
+    {
+        if ($movement->source !== RecordSource::SYSTEM || self::splitsOf($movement)->count() !== 1) {
+            return false;
+        }
+
+        $movement->fill(['booked_at' => $bookedAt, 'amount_minor' => $amountMinor]);
+        $movement->save();
+        self::splitsOf($movement)->update(['amount_minor' => $amountMinor]);
+
+        return true;
     }
 
     public function write(
@@ -160,6 +175,12 @@ final readonly class DepositMovements
     public static function nameOf(?FinancialAccount $deposit): string
     {
         return $deposit === null ? '' : trim((string) $deposit->display_name_ciphertext);
+    }
+
+    /** @return Builder<TransactionSplit> */
+    private static function splitsOf(FinancialTransaction $transaction): Builder
+    {
+        return TransactionSplit::query()->withoutGlobalScope(TenantScope::class)->where('transaction_id', self::id($transaction));
     }
 
     public static function id(FinancialTransaction $transaction): string

@@ -7,7 +7,7 @@ namespace Kern\TaxRomania\Wallet\Exceptions;
 use InvalidArgumentException;
 use Kern\TaxRomania\Wallet\Enums\HoldingRefusal;
 
-/** A holding that cannot be added or sold as asked; nothing was written. */
+/** A holding that cannot be added, edited or sold as asked; nothing was written. */
 final class HoldingRefusedException extends InvalidArgumentException
 {
     private function __construct(public readonly HoldingRefusal $reason, string $message)
@@ -27,6 +27,10 @@ final class HoldingRefusedException extends InvalidArgumentException
             HoldingRefusal::FEES_EXCEED_PROCEEDS => 'The sale fees are larger than what the units sold for.',
             HoldingRefusal::REFERENCE_IN_USE => 'That broker reference belongs to another holding.',
             HoldingRefusal::SOLD_BEFORE_A_CREDITED_PAYMENT => 'The units were credited a payment after that day, so they were still held then.',
+            HoldingRefusal::LOT_SOLD => 'The purchase was sold; its sale was computed from it.',
+            HoldingRefusal::LOT_CREDITED => 'The purchase was credited a payment counted from its units.',
+            HoldingRefusal::LOT_COUNTED_IN_A_SALE => 'A sale from the account on or after the purchase day counted it in the average cost.',
+            HoldingRefusal::FUNDING_MOVEMENT_CHANGED => 'The movement that paid for the purchase was changed since; it is no longer the one written for it.',
         });
     }
 }

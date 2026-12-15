@@ -1007,6 +1007,12 @@ export interface Dictionary {
             };
             added: string;
             soldDone: string;
+            /** A purchase corrected: its dialog's title and note, and what is said once it is saved. */
+            editTitle: string;
+            editHint: string;
+            edited: string;
+            /** The lock a purchase shows instead of its edit button, once something was computed from it. */
+            locked: string;
             refusals: Record<string, string>;
             failed: string;
         };

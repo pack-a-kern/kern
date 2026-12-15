@@ -43,6 +43,9 @@ enum WalletAuditEvent: string
     /** A purchase of a bond or a share entered as a lot — or found again by its broker's reference. */
     case HOLDING_ADDED = 'WalletHoldingAdded';
 
+    /** A purchase's units, price, date or fees corrected, while nothing had been computed from it. */
+    case HOLDING_EDITED = 'WalletHoldingEdited';
+
     /** Units sold before maturity, first in first out; the lot sold from is the resource. */
     case HOLDING_SOLD = 'WalletHoldingSold';
 
@@ -111,7 +114,7 @@ enum WalletAuditEvent: string
             self::TAGS_MERGED,
             self::COUNTERPARTY_UPDATED, self::COUNTERPARTIES_MERGED, self::COUNTERPARTIES_FORGOTTEN => 'Counterparty',
             self::TAG_DELETED => 'Tag',
-            self::HOLDING_ADDED, self::HOLDING_SOLD => 'InvestmentLot',
+            self::HOLDING_ADDED, self::HOLDING_EDITED, self::HOLDING_SOLD => 'InvestmentLot',
             self::STATEMENT_IMPORTED,
             self::STATEMENT_IMPORT_UNDONE,
             self::STATEMENT_IMPORT_DELETED,

@@ -27,6 +27,7 @@ use Kern\TaxRomania\FiscalParameters\Models\FiscalParameter;
 use Kern\TaxRomania\Subjects\Enums\MembershipRole;
 use Kern\TaxRomania\Subjects\Models\SubjectMembership;
 use Kern\TaxRomania\Subjects\Models\TaxSubject;
+use Kern\TaxRomania\TaxEngine\Models\TaxAssessment;
 use Kern\TaxRomania\Wallet\Enums\AccountKind;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
@@ -715,4 +716,213 @@ it('adds a purchase on top when no funding pocket is named, the one case the tot
     $this->actingAs($user)->getJson("/api/v1/subjects/{$subject->id}/wallet/overview")->assertOk()
         ->assertJsonPath('totals.holdings.investments.amounts.RON', 60_000)
         ->assertJsonPath('totals.net_worth.amount_minor', 60_000);
+});
+
+/**
+ * @param array<string, mixed> $changes
+ *
+ * @return TestResponse<Response>
+ */
+function editLot(TestCase $case, User $user, TaxSubject $subject, string $lot, array $changes): TestResponse
+{
+    return $case->actingAs($user)->patchJson("/api/v1/subjects/{$subject->id}/wallet/holdings/{$lot}", $changes);
+}
+
+function editsOf(string $lot): int
+{
+    return DB::table('audit_events')->where('resource_id', $lot)->where('event_type', 'WalletHoldingEdited')->count();
+}
+
+it('corrects a purchase nothing was computed from, and records who changed what', function (): void {
+    [$user, $subject] = owner();
+    $share = instrument();
+    $lot = lotId(buy($this, $user, $subject, $share, ['units' => '10', 'price_per_unit' => '100', 'bought_on' => '2026-02-01', 'fees_minor' => 500]));
+
+    expect(holdings($this, $user, $subject)[$lot]['lockedBy'])->toBeNull();
+
+    editLot($this, $user, $subject, $lot, ['units' => '12.5', 'price_per_unit' => '98.4', 'bought_on' => '2026-01-20', 'fees_minor' => 750])
+        ->assertOk()
+        ->assertJsonPath('id', $lot);
+
+    $line = holdings($this, $user, $subject)[$lot];
+    expect([$line['units'], $line['pricePerUnit'], $line['boughtOn'], $line['feesMinor']])->toBe(['12.5', '98.4', '2026-01-20', 750])
+        // 12.5 × 98.40 = 1 230.00 lei, and 7.50 of fees.
+        ->and($line['costMinor'])->toBe(123_750)
+        ->and(editsOf($lot))->toBe(1);
+
+    // The same figures again — "10" or "12.500" alike — change nothing, and record nothing.
+    editLot($this, $user, $subject, $lot, ['units' => '12.500', 'fees_minor' => 750])->assertOk();
+    editLot($this, $user, $subject, $lot, [])->assertOk();
+    expect(editsOf($lot))->toBe(1);
+});
+
+it('moves the money that paid for a purchase with it, to its new cost and day', function (): void {
+    [$user, $subject] = owner();
+    $general = FinancialAccount::create([
+        'tax_subject_id' => $subject->id, 'kind' => AccountKind::GENERAL, 'display_name_ciphertext' => null,
+        'currency_code' => 'RON', 'source' => RecordSource::MANUAL,
+    ]);
+    $lot = lotId(buy($this, $user, $subject, instrument(), ['units' => '6', 'price_per_unit' => '100', 'funding_account_id' => $general->id]));
+    $movement = fn (): FinancialTransaction => FinancialTransaction::query()->withoutGlobalScope(TenantScope::class)->where('account_id', $general->id)->sole();
+
+    expect($movement()->amount_minor)->toBe(-60_000);
+
+    editLot($this, $user, $subject, $lot, ['units' => '8', 'fees_minor' => 1_000, 'bought_on' => '2026-01-15'])->assertOk();
+
+    $moved = $movement();
+    expect($moved->amount_minor)->toBe(-81_000)
+        ->and($moved->booked_at->toDateString())->toBe('2026-01-15')
+        ->and(TransactionSplit::query()->withoutGlobalScope(TenantScope::class)->where('transaction_id', $moved->id)->pluck('amount_minor')->all())->toBe([-81_000]);
+});
+
+it('refuses a purchase whose paying movement a person has split since, and changes nothing', function (): void {
+    [$user, $subject] = owner();
+    $general = FinancialAccount::create([
+        'tax_subject_id' => $subject->id, 'kind' => AccountKind::GENERAL, 'display_name_ciphertext' => null,
+        'currency_code' => 'RON', 'source' => RecordSource::MANUAL,
+    ]);
+    $lot = lotId(buy($this, $user, $subject, instrument(), ['units' => '6', 'price_per_unit' => '100', 'funding_account_id' => $general->id]));
+    $movement = FinancialTransaction::query()->withoutGlobalScope(TenantScope::class)->where('account_id', $general->id)->sole();
+    TransactionSplit::query()->withoutGlobalScope(TenantScope::class)->where('transaction_id', $movement->id)->update(['amount_minor' => -50_000]);
+    TransactionSplit::query()->withoutGlobalScope(TenantScope::class)->create([
+        'tax_subject_id' => $subject->id, 'transaction_id' => $movement->id, 'amount_minor' => -10_000, 'category_code' => 'TRANSFER',
+    ]);
+
+    editLot($this, $user, $subject, $lot, ['units' => '8'])->assertUnprocessable()->assertJsonPath('reason', 'FUNDING_MOVEMENT_CHANGED');
+
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->findOrFail($lot)->units)->toBe('6')
+        ->and($movement->fresh()?->amount_minor)->toBe(-60_000)
+        ->and(editsOf($lot))->toBe(0);
+});
+
+it('refuses a purchase a sale was computed from — sold, or counted in its average — and a day that would put it before one', function (): void {
+    approvedSecuritiesRates();
+    [$user, $subject] = owner();
+    $share = instrument();
+    $older = lotId(buy($this, $user, $subject, $share, ['units' => '10', 'bought_on' => '2026-01-10']));
+    $account = heldAccount($subject);
+    $later = lotId(buy($this, $user, $subject, $share, ['units' => '10', 'bought_on' => '2026-07-01']));
+    $sold = soldIds($this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/holdings/sales", [
+        'account_id' => $account, 'instrument_id' => $share->id, 'units' => '4', 'price_per_unit' => '100', 'sold_on' => '2026-06-01', 'fees_minor' => 0,
+    ])->assertCreated());
+    $lines = holdings($this, $user, $subject);
+
+    // The four units sold close in a row of their own; the six left of the purchase were held that day.
+    expect($lines[$sold[0]]['lockedBy'])->toBe('LOT_SOLD')
+        ->and($lines[$older]['lockedBy'])->toBe('LOT_COUNTED_IN_A_SALE')
+        ->and($lines[$later]['lockedBy'])->toBeNull();
+
+    editLot($this, $user, $subject, $sold[0], ['units' => '3'])->assertUnprocessable()->assertJsonPath('reason', 'LOT_SOLD');
+    editLot($this, $user, $subject, $older, ['price_per_unit' => '90'])->assertUnprocessable()->assertJsonPath('reason', 'LOT_COUNTED_IN_A_SALE');
+    // Bought after the sale, it may change — but not to a day the sale would have counted it on.
+    editLot($this, $user, $subject, $later, ['bought_on' => '2026-06-01'])->assertUnprocessable()->assertJsonPath('reason', 'LOT_COUNTED_IN_A_SALE');
+    editLot($this, $user, $subject, $later, ['bought_on' => '2026-06-02', 'units' => '11'])->assertOk();
+
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->findOrFail($older)->price_per_unit)->toBe('100');
+});
+
+it('refuses a purchase already credited a payment counted from its units', function (): void {
+    [$user, $subject] = owner();
+    $bond = fidelis();
+    $lot = lotId(buy($this, $user, $subject, $bond, ['units' => '10', 'bought_on' => '2026-01-10']));
+    $coupon = InstrumentPayout::query()->create([
+        'instrument_id' => $bond->id, 'kind' => PayoutKind::COUPON, 'payment_date' => '2026-05-10', 'amount_per_unit' => '7', 'rate' => '7.00',
+        'status' => PayoutStatus::PAID, 'source' => PayoutSource::ORDER,
+    ]);
+    InvestmentLotPayout::query()->withoutGlobalScope(TenantScope::class)->create([
+        'tax_subject_id' => $subject->id, 'lot_id' => $lot, 'payout_id' => $coupon->id, 'kind' => PayoutKind::COUPON,
+        'paid_on' => '2026-05-10', 'currency' => 'RON', 'gross_minor' => 7_000, 'net_minor' => 7_000,
+    ]);
+
+    expect(holdings($this, $user, $subject)[$lot]['lockedBy'])->toBe('LOT_CREDITED');
+    editLot($this, $user, $subject, $lot, ['units' => '20'])->assertUnprocessable()->assertJsonPath('reason', 'LOT_CREDITED');
+});
+
+it('refuses to change what a purchase is, and a malformed or future figure', function (): void {
+    [$user, $subject] = owner();
+    $lot = lotId(buy($this, $user, $subject, instrument()));
+    $other = instrument(['symbol' => 'OTHR', 'isin' => 'ROOTHR000001', 'name' => 'Alt SA', 'issuer_name' => 'Alt SA']);
+
+    editLot($this, $user, $subject, $lot, ['instrument_id' => $other->id])->assertJsonValidationErrors('instrument_id');
+    editLot($this, $user, $subject, $lot, ['held_at' => 'BANK'])->assertJsonValidationErrors('held_at');
+    editLot($this, $user, $subject, $lot, ['external_ref' => 'POS-1'])->assertJsonValidationErrors('external_ref');
+    editLot($this, $user, $subject, $lot, ['units' => '1e3'])->assertJsonValidationErrors('units');
+    editLot($this, $user, $subject, $lot, ['fees_minor' => -1])->assertJsonValidationErrors('fees_minor');
+    editLot($this, $user, $subject, $lot, ['bought_on' => now('UTC')->addDay()->toDateString()])->assertJsonValidationErrors('bought_on');
+    editLot($this, $user, $subject, $lot, ['units' => '999999999999', 'price_per_unit' => '999999999999'])
+        ->assertUnprocessable()->assertJsonPath('reason', 'AMOUNT_TOO_LARGE');
+
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->findOrFail($lot)->units)->toBe('10')
+        ->and(editsOf($lot))->toBe(0);
+});
+
+it('never edits another taxpayer’s purchase, and asks again for the password or code first', function (): void {
+    [$alice, $hers] = owner();
+    [$bob, $his] = owner();
+    $lot = lotId(buy($this, $alice, $hers, instrument()));
+
+    editLot($this, $bob, $his, $lot, ['units' => '1'])->assertNotFound();
+    editLot($this, $bob, $hers, $lot, ['units' => '1'])->assertForbidden();
+
+    withAuthenticator($alice);
+    forgetVerification();
+    editLot($this, $alice, $hers, $lot, ['units' => '1'])->assertForbidden();
+
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->findOrFail($lot)->units)->toBe('10');
+});
+
+/**
+ * A General pocket and a purchase of 6 × 100 lei paid from it, on 2026-02-01.
+ *
+ * @return array{0: string, 1: string} the lot, and the account its payment left
+ */
+function fundedLot(TestCase $case, User $user, TaxSubject $subject): array
+{
+    $general = FinancialAccount::create([
+        'tax_subject_id' => $subject->id, 'kind' => AccountKind::GENERAL, 'display_name_ciphertext' => null,
+        'currency_code' => 'RON', 'source' => RecordSource::MANUAL,
+    ]);
+
+    return [lotId(buy($case, $user, $subject, instrument(), ['units' => '6', 'price_per_unit' => '100', 'funding_account_id' => $general->id])), $general->id];
+}
+
+function fundingOf(string $account): FinancialTransaction
+{
+    return FinancialTransaction::query()->withoutGlobalScope(TenantScope::class)->where('account_id', $account)->sole();
+}
+
+it('refuses to move a purchase’s money out of, or into, a year assessed final', function (): void {
+    [$user, $subject] = owner();
+    [$lot, $account] = fundedLot($this, $user, $subject);
+    TaxAssessment::factory()->final()->create(['tax_subject_id' => $subject->id, 'fiscal_year' => 2025]);
+
+    editLot($this, $user, $subject, $lot, ['bought_on' => '2025-12-20'])->assertStatus(409)->assertJsonPath('reason', 'FISCAL_YEAR_IS_FINAL');
+    expect(fundingOf($account)->booked_at->toDateString())->toBe('2026-02-01');
+
+    TaxAssessment::factory()->final()->create(['tax_subject_id' => $subject->id, 'fiscal_year' => 2026]);
+    editLot($this, $user, $subject, $lot, ['units' => '7'])->assertStatus(409);
+
+    expect(fundingOf($account)->amount_minor)->toBe(-60_000)
+        ->and(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->findOrFail($lot)->units)->toBe('6')
+        ->and(editsOf($lot))->toBe(0);
+});
+
+it('refuses a purchase whose payment no longer reads as it was written, and lets go of one deleted', function (): void {
+    [$user, $subject] = owner();
+    [$lot, $account] = fundedLot($this, $user, $subject);
+    $movement = fundingOf($account);
+    DB::table('financial_transactions')->where('id', $movement->id)->update(['amount_minor' => -55_000]);
+
+    editLot($this, $user, $subject, $lot, ['units' => '8'])->assertUnprocessable()->assertJsonPath('reason', 'FUNDING_MOVEMENT_CHANGED');
+
+    TransactionSplit::query()->withoutGlobalScope(TenantScope::class)->where('transaction_id', $movement->id)->delete();
+    DB::table('financial_transactions')->where('id', $movement->id)->delete();
+
+    editLot($this, $user, $subject, $lot, ['units' => '8'])->assertOk();
+
+    $edited = InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->findOrFail($lot);
+    expect($edited->units)->toBe('8')
+        ->and($edited->funding_transaction_id)->toBeNull()
+        ->and(FinancialTransaction::query()->withoutGlobalScope(TenantScope::class)->where('account_id', $account)->count())->toBe(0)
+        ->and(editsOf($lot))->toBe(1);
 });

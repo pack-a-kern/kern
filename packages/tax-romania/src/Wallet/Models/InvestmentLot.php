@@ -28,6 +28,7 @@ use RuntimeException;
  * @property numeric-string $price_per_unit
  * @property \Illuminate\Support\Carbon $bought_on
  * @property int $fees_minor
+ * @property string|null $funding_transaction_id
  * @property string $currency
  * @property HeldAt $held_at
  * @property string|null $external_ref_ciphertext

@@ -10,6 +10,7 @@ use Kern\TaxRomania\Wallet\DataTransferObjects\HoldingLine;
 use Kern\TaxRomania\Wallet\DataTransferObjects\HoldingPosition;
 use Kern\TaxRomania\Wallet\Models\InvestmentLot;
 use Kern\TaxRomania\Wallet\Models\InvestmentLotPayout;
+use Kern\TaxRomania\Wallet\Services\Holdings\LotLocks;
 
 /**
  * The active taxpayer's holdings a page at a time, one position per instrument per account — open (units
@@ -17,14 +18,14 @@ use Kern\TaxRomania\Wallet\Models\InvestmentLotPayout;
  *
  * Two queries and one look at the market, for the page only: the positions are found and counted by
  * grouping the lots in SQL (account, instrument — keys and dates, no amounts), then only that page's lots
- * are loaded and added up here, with bcmath. Amounts stay out of SQL: they are exact decimal text, and a
+ * are loaded and added up here, with bcmath, each purchase saying whether it can still be edited (`LotLocks`). Amounts stay out of SQL: they are exact decimal text, and a
  * `sum()` on SQLite is a float. Tenant-scoped through `InvestmentLot` and `InvestmentLotPayout`.
  */
 final readonly class HoldingPositions
 {
     private const int SCALE = 15;
 
-    public function __construct(private Holdings $holdings)
+    public function __construct(private Holdings $holdings, private LotLocks $locks)
     {
     }
 
@@ -77,7 +78,7 @@ final readonly class HoldingPositions
             ->all();
         $byKey = [];
 
-        foreach ($this->holdings->lines($lots, $today) as $line) {
+        foreach ($this->holdings->lines($lots, $today, $this->locks->of($lots)) as $line) {
             $byKey[self::key($line->accountId, $line->instrumentId)][] = $line;
         }
 

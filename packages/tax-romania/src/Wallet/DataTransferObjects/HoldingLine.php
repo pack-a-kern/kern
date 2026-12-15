@@ -7,6 +7,7 @@ namespace Kern\TaxRomania\Wallet\DataTransferObjects;
 use Kern\Investments\Enums\InstrumentKind;
 use Kern\Investments\Enums\Programme;
 use Kern\TaxRomania\Wallet\Enums\HeldAt;
+use Kern\TaxRomania\Wallet\Enums\HoldingRefusal;
 use Kern\TaxRomania\Wallet\Enums\ValuationBasis;
 
 /**
@@ -48,6 +49,8 @@ final readonly class HoldingLine
         public ?int $valueMinor,
         public ?ValuationBasis $valuationBasis,
         public ?string $valuedOn,
+        /** Why it can no longer be edited — something was computed from it (`LotLocks`); null while it can be. */
+        public ?HoldingRefusal $lockedBy = null,
     ) {
     }
 }
