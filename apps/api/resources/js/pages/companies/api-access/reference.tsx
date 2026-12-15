@@ -4,7 +4,8 @@ import { ArrowLeft, BookOpen, Braces, Play, Route as RouteIcon, SearchIcon, Squa
 import { useEffect, useRef, useState, type JSX } from 'react';
 
 import { getKeyApiReference } from '../../../api/companiesApi';
-import ApiConsole, { endpointKey, METHOD_TONE } from '../../../components/companies/ApiConsole';
+import ApiConsole from '../../../components/companies/ApiConsole';
+import { endpointKey, METHOD_TONE } from '../../../lib/apiEndpoints';
 import { EmptyState, Page, Panel, PanelButton, Pill, TableSkeleton } from '../../../components/panel';
 import { useTranslation } from '../../../i18n';
 import { describeApiFailure } from '../../../lib/apiErrors';

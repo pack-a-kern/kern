@@ -1026,6 +1026,8 @@ export interface Dictionary {
             tabMonths: string;
             tabLargest: string;
             colTxs: string;
+            /** On a count of transactions that opens the list narrowed to them. */
+            showTransactions: string;
             colTop: string;
             exportReport: string;
             exportMonths: string;
@@ -1563,7 +1565,7 @@ export interface Dictionary {
                 mergeConfirmHint: string;
             };
             /** Labels for `config/reference/tax_categories.php`. A code with no label renders as the code. */
-            /** Narrowing the ledger: bank, tag, direction and a date range. */
+            /** Narrowing the ledger: bank, tag, currency, direction, an amount range and a date range. */
             filters: {
                 labelDates: string;
                 remove: string;
@@ -1575,6 +1577,26 @@ export interface Dictionary {
                 labelTag: string;
                 labelDirection: string;
                 labelStatus: string;
+                labelCurrency: string;
+                allCurrencies: string;
+                labelAmount: string;
+                /** The amount picker with nothing chosen. */
+                anyAmount: string;
+                /** A range open at one end, and one closed at both. `{amount}`, `{min}`, `{max}` are substituted. */
+                amountUpTo: string;
+                amountFrom: string;
+                amountBetween: string;
+                /** The two boxes, as their placeholders and accessible names. */
+                amountMin: string;
+                amountMax: string;
+                /** Under the picker while no currency is chosen: it compares each row in its own. */
+                amountAnyCurrency: string;
+                /** The range's first box holds more than its second. */
+                amountUpsideDown: string;
+                amountApply: string;
+                amountClear: string;
+                /** A histogram bar's title. `{range}` and `{count}` are substituted. */
+                amountBar: string;
                 counterparty: string;
                 allDirections: string;
                 directionIn: string;
@@ -1582,6 +1604,18 @@ export interface Dictionary {
                 from: string;
                 to: string;
                 reset: string;
+            };
+            /** The bank's own line a transaction was imported from, opened from the row. */
+            statementLine: {
+                /** The row's link to it. `{row}` is substituted. */
+                open: string;
+                title: string;
+                /** Under the title: where in which file. `{row}` is substituted. */
+                row: string;
+                description: string;
+                counterparty: string;
+                reference: string;
+                openDocument: string;
             };
             /** A person's own labels — never a tax vocabulary. */
             tags: {

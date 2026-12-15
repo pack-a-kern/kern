@@ -23,10 +23,12 @@ import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Skeleton } from '../ui/skeleton';
+import { useHeldFlag } from '../../hooks/useHeldFlag';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { cn } from '../../lib/utils';
+import { STATUS_DOT, type StatusTone } from './statusTone';
 
 export { QrCode } from './QrCode';
 
@@ -1352,10 +1354,6 @@ export function ToolbarRow(props: {
 }
 
 /**
- * A listing table. Wide content scrolls inside this wrapper so the page body never scrolls
- * sideways — a table of hashes is always wider than the viewport on a laptop.
- */
-/**
  * A table's shape while its rows are still coming.
  *
  * Five screens had written this out, identically, and differed only in how many bars they drew —
@@ -1373,6 +1371,13 @@ export function TableSkeleton({ rows = 4 }: { rows?: number }): JSX.Element {
     );
 }
 
+/** How long a busy table shows it at the least: long enough to read as a step, short enough not to slow one. */
+const BUSY_MIN_MS = 350;
+
+/**
+ * A listing table. Wide content scrolls inside this wrapper so the page body never scrolls
+ * sideways — a table of hashes is always wider than the viewport on a laptop.
+ */
 export function DataTable(props: {
     head: ReactNode;
     /**
@@ -1384,11 +1389,28 @@ export function DataTable(props: {
     stacked?: boolean;
     /** A modifier for a table whose columns need a rule of their own — the permission matrix, say. */
     className?: string;
+    /**
+     * The rows shown are being replaced — the next page, another filter. They stay, dimmed and out of
+     * reach, until the new ones arrive: swapping them for a skeleton made the table vanish and come
+     * back on every page turn, and the pager jump under the cursor that had just pressed it. The cue
+     * lasts at least {@link BUSY_MIN_MS}, the new rows fading in under it.
+     */
+    busy?: boolean;
     children: ReactNode;
 }): JSX.Element {
+    // Held a moment, so a quick page turn still shows that it happened instead of a flicker.
+    const busy = useHeldFlag(props.busy === true, BUSY_MIN_MS);
+
     return (
-        <div className="table-wrap">
-            <table className={cn('data-table', props.stacked === true && 'data-table-stack', props.className)}>
+        <div className="table-wrap" aria-busy={busy ? true : undefined}>
+            <table
+                className={cn(
+                    'data-table',
+                    props.stacked === true && 'data-table-stack',
+                    busy && 'data-table-busy',
+                    props.className,
+                )}
+            >
                 <thead>
                     <tr>{props.head}</tr>
                 </thead>
@@ -1627,15 +1649,7 @@ export function Check({ granted, enforced }: { granted: boolean; enforced: boole
     );
 }
 
-export type StatusTone = 'ok' | 'warn' | 'bad' | 'idle';
-
-/** Each tone's dot colour — the `Status` dot's, and any other mark that says the same state (a run strip). */
-export const STATUS_DOT: Record<StatusTone, string> = {
-    ok: 'bg-emerald-500',
-    warn: 'bg-amber-500',
-    bad: 'bg-destructive',
-    idle: 'bg-muted-foreground/50',
-};
+export type { StatusTone } from './statusTone';
 
 /** A coloured dot and a word. Used for live state, never for a stored setting's value. */
 export function Status({ tone, children }: { tone: StatusTone; children: ReactNode }): JSX.Element {

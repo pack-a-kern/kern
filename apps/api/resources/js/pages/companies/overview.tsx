@@ -31,13 +31,13 @@ import {
     PanelButton,
     PanelDialog,
     Pill,
-    STATUS_DOT,
     Stat,
     StatGrid,
     Status,
     TableSkeleton,
     type StatusTone,
 } from '../../components/panel';
+import { STATUS_DOT } from '../../components/panel/statusTone';
 import { Skeleton } from '../../components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';

@@ -20,7 +20,7 @@ use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
 use Tests\TestCase;
 
 /**
- * What the two filters above the ledger offer: the banks, and the sources.
+ * What the filters above the ledger offer: the banks, the sources and the currencies.
  *
  * The register holds forty-six Romanian banks and a person's money sits at two or three, so a filter
  * offering the register is forty-odd choices that each return nothing. The account filter had the
@@ -65,13 +65,13 @@ function bankFilterSubject(): array
 }
 
 /** @param list<string> $tags */
-function recordAt(TestCase $case, User $user, string $subjectId, string $accountId, ?string $bankId, int $amount, array $tags = []): void
+function recordAt(TestCase $case, User $user, string $subjectId, string $accountId, ?string $bankId, int $amount, array $tags = [], string $currency = 'RON'): void
 {
     $case->actingAs($user)->postJson("/api/v1/subjects/{$subjectId}/wallet/transactions", [
         'account_id' => $accountId,
         'bank_id' => $bankId,
         'amount_minor' => $amount,
-        'currency_code' => 'RON',
+        'currency_code' => $currency,
         'booked_at' => '2026-03-05',
         'description' => 'Plată',
         'tags' => $tags,
@@ -351,3 +351,178 @@ it('pages the ledger', function (): void {
         // No row appears twice across the three pages, and together they are the whole ledger.
         ->and(array_unique([...$first, ...$second, ...$third]))->toHaveCount(5);
 });
+
+/**
+ * @param  array<string, string>  $query
+ * @return list<int>
+ */
+function amountsListed(TestCase $case, User $user, string $subjectId, array $query): array
+{
+    /** @var list<int> $amounts */
+    $amounts = $case->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/transactions?" . http_build_query($query))
+        ->assertOk()
+        ->json('transactions.*.amount_minor');
+
+    sort($amounts);
+
+    return $amounts;
+}
+
+it('narrows the ledger to one currency, and offers the currencies the others leave', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+
+    recordAt($this, $user, $subjectId, $accountId, null, -12_000);
+    recordAt($this, $user, $subjectId, $accountId, null, -3_000, [], 'EUR');
+
+    expect(amountsListed($this, $user, $subjectId, ['currency_code' => 'EUR']))->toBe([-3_000])
+        ->and(offered($this, $user, $subjectId, 'currencies_in_use'))->toBe(['EUR', 'RON'])
+        // Not narrowed by itself, so switching currency is one choice rather than clear-then-choose.
+        ->and(offered($this, $user, $subjectId, 'currencies_in_use', ['currency_code' => 'EUR']))->toBe(['EUR', 'RON'])
+        // And narrowed by the others, so it never offers a currency with nothing under it.
+        ->and(offered($this, $user, $subjectId, 'currencies_in_use', ['direction' => 'IN']))->toBe([]);
+});
+
+/**
+ * The size of the amount, whichever way it went.
+ *
+ * The sign is the direction, which has a filter of its own. Comparing signed values would make
+ * "between 100 and 500" miss every payment out, which is most of a ledger.
+ */
+it('narrows the ledger to an amount range, money in and out alike', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+
+    foreach ([-50_00, -150_00, 300_00, -500_00, 900_00] as $amount) {
+        recordAt($this, $user, $subjectId, $accountId, null, $amount);
+    }
+
+    expect(amountsListed($this, $user, $subjectId, ['amount_min_minor' => '10000', 'amount_max_minor' => '50000']))
+        ->toBe([-500_00, -150_00, 300_00])
+        // Each bound on its own, and both inclusive.
+        ->and(amountsListed($this, $user, $subjectId, ['amount_min_minor' => '50000']))->toBe([-500_00, 900_00])
+        ->and(amountsListed($this, $user, $subjectId, ['amount_max_minor' => '15000']))->toBe([-150_00, -50_00])
+        // Beside the direction, it is the range of that direction alone.
+        ->and(amountsListed($this, $user, $subjectId, ['amount_min_minor' => '10000', 'direction' => 'OUT']))
+        ->toBe([-500_00, -150_00]);
+});
+
+it('refuses a range it cannot read, rather than answering with an empty list', function (array $query): void {
+    [$user, $subjectId] = bankFilterSubject();
+
+    $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/transactions?" . http_build_query($query))
+        ->assertStatus(422);
+})->with([
+    'upside down' => [['amount_min_minor' => '500', 'amount_max_minor' => '100']],
+    'negative' => [['amount_min_minor' => '-100']],
+    'a fraction' => [['amount_max_minor' => '10.5']],
+    'past the column' => [['amount_max_minor' => '99999999999999999999']],
+    'not a currency' => [['currency_code' => 'eur']],
+]);
+
+it('keeps another taxpayer\'s rows out of the range and the currencies', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+    [$stranger, $strangerSubjectId, $strangerAccountId] = bankFilterSubject();
+
+    recordAt($this, $stranger, $strangerSubjectId, $strangerAccountId, null, -200_00, [], 'EUR');
+    recordAt($this, $user, $subjectId, $accountId, null, -200_00);
+
+    expect(amountsListed($this, $user, $subjectId, ['amount_min_minor' => '100']))->toBe([-200_00])
+        ->and(offered($this, $user, $subjectId, 'currencies_in_use'))->toBe(['RON']);
+});
+
+it('narrows by currency, amount and bank together, as one view of the ledger', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+
+    $bank = BankFactory::new()->createOne();
+
+    recordAt($this, $user, $subjectId, $accountId, $bank->id, -200_00, [], 'EUR');
+    recordAt($this, $user, $subjectId, $accountId, $bank->id, -200_00);
+    recordAt($this, $user, $subjectId, $accountId, null, -250_00, [], 'EUR');
+    recordAt($this, $user, $subjectId, $accountId, $bank->id, -900_00, [], 'EUR');
+
+    $query = ['currency_code' => 'EUR', 'bank_id' => $bank->id, 'amount_min_minor' => '10000', 'amount_max_minor' => '30000'];
+
+    expect(amountsListed($this, $user, $subjectId, $query))->toBe([-200_00])
+        // And the currencies on offer under a range and a bank, not by the currency itself.
+        ->and(offered($this, $user, $subjectId, 'currencies_in_use', $query))->toBe(['EUR', 'RON']);
+});
+
+it('reads a lower bound of nothing as a bound, and an empty one as none', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+
+    recordAt($this, $user, $subjectId, $accountId, null, -1);
+
+    expect(amountsListed($this, $user, $subjectId, ['amount_min_minor' => '0']))->toBe([-1])
+        ->and(amountsListed($this, $user, $subjectId, ['amount_min_minor' => '', 'amount_max_minor' => '']))->toBe([-1])
+        ->and(amountsListed($this, $user, $subjectId, ['amount_max_minor' => '0']))->toBe([]);
+});
+
+/**
+ * How the amounts are spread, for the amount filter's histogram and slider.
+ *
+ * Buckets on the 1-2-5 scale, from the largest figure under the smallest amount to the first above the
+ * largest, each counting the sizes from its lower edge up to its upper one — money in and out alike.
+ */
+it('counts the ledger\'s amounts into buckets a person could have typed', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+
+    foreach ([-12_00, 15_00, -30_00, -150_00, 199_99] as $amount) {
+        recordAt($this, $user, $subjectId, $accountId, null, $amount);
+    }
+
+    expect(histogramOf($this, $user, $subjectId))->toBe([
+        ['from' => 10_00, 'to' => 20_00, 'count' => 2],
+        ['from' => 20_00, 'to' => 50_00, 'count' => 1],
+        ['from' => 50_00, 'to' => 100_00, 'count' => 0],
+        ['from' => 100_00, 'to' => 200_00, 'count' => 2],
+    ])
+        // Not reshaped by a range already chosen, so the picture stays put while one is in force.
+        ->and(histogramOf($this, $user, $subjectId, ['amount_min_minor' => '10000']))
+        ->toBe(histogramOf($this, $user, $subjectId));
+});
+
+it('draws an amount near the top of the column without stepping past it', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+
+    recordAt($this, $user, $subjectId, $accountId, null, -9_000_000_000_000_000_000);
+
+    expect(histogramOf($this, $user, $subjectId))->toBe([
+        ['from' => 5_000_000_000_000_000_000, 'to' => PHP_INT_MAX, 'count' => 1],
+    ]);
+});
+
+it('draws nothing for a ledger with nothing in it, under the filters in force', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+
+    recordAt($this, $user, $subjectId, $accountId, null, -12_00);
+
+    expect(histogramOf($this, $user, $subjectId, ['currency_code' => 'EUR']))->toBe([]);
+});
+
+it('draws this taxpayer\'s amounts alone', function (): void {
+    [$user, $subjectId, $accountId] = bankFilterSubject();
+    [$stranger, $strangerSubjectId, $strangerAccountId] = bankFilterSubject();
+
+    recordAt($this, $user, $subjectId, $accountId, null, -12_00);
+    recordAt($this, $stranger, $strangerSubjectId, $strangerAccountId, null, -9_000_00);
+
+    expect(histogramOf($this, $user, $subjectId))->toBe([['from' => 10_00, 'to' => 20_00, 'count' => 1]]);
+});
+
+/**
+ * @param  array<string, string>  $query
+ * @return list<array{from: int, to: int, count: int}>
+ */
+function histogramOf(TestCase $case, User $user, string $subjectId, array $query = []): array
+{
+    $suffix = $query === [] ? '' : '?' . http_build_query($query);
+
+    /** @var list<array{from: int, to: int, count: int}> $histogram */
+    $histogram = $case->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/transactions{$suffix}")
+        ->assertOk()
+        ->json('amount_histogram');
+
+    return $histogram;
+}

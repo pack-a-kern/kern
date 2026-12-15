@@ -1,6 +1,7 @@
 import {
     Fragment,
     useEffect,
+    useEffectEvent,
     useId,
     useMemo,
     useRef,
@@ -307,6 +308,10 @@ export default function CustomSelect<TMeta = unknown>({
         triggerRef.current?.focus();
     }
 
+    // An effect event: the listener below reads the latest `onSearch` without the effect re-attaching
+    // every listener each time a parent passes a new callback.
+    const dismissMenu = useEffectEvent(closeMenu);
+
     // Dismissal and re-measurement, only while the menu is actually open. `capture` on scroll so a
     // scroll inside any ancestor is caught, not just the window's.
     useEffect(() => {
@@ -318,7 +323,7 @@ export default function CustomSelect<TMeta = unknown>({
             const target = event.target as Node;
 
             if (triggerRef.current?.contains(target) !== true && menuRef.current?.contains(target) !== true) {
-                closeMenu();
+                dismissMenu();
             }
         };
         const reposition = (): void => {

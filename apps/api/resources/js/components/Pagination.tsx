@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '../i18n';
 import { formatNumber } from '../lib/format';
+import { pageWindow } from '../lib/pageWindow';
 import { usePaging } from '../lib/sharedProps';
 
 /**
@@ -13,31 +14,6 @@ import { usePaging } from '../lib/sharedProps';
  * asks of a list they are working through, and a bare pair of arrows cannot answer it. Long runs
  * collapse around the current page so the control stays one row wide however many pages there are.
  */
-
-/**
- * The page numbers to draw, with `null` standing for a gap.
- *
- * Seven slots, always, once there is anything to collapse: first and last are always reachable in
- * one click, and the rest is a run around where you are. A window of the current page ± 1 was
- * narrower near the ends — page 2 of 100 drew four slots and page 50 drew seven — so the control
- * changed width as you paged through it and the numbers moved under the cursor. At the ends the run
- * is spent on the five pages you can actually reach from there instead.
- */
-export function pageWindow(current: number, total: number): (number | null)[] {
-    if (total <= 7) {
-        return Array.from({ length: total }, (_, index) => index + 1);
-    }
-
-    if (current <= 4) {
-        return [1, 2, 3, 4, 5, null, total];
-    }
-
-    if (current >= total - 3) {
-        return [1, null, total - 4, total - 3, total - 2, total - 1, total];
-    }
-
-    return [1, null, current - 1, current, current + 1, null, total];
-}
 
 export default function Pagination(props: {
     page: number;

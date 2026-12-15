@@ -1,5 +1,5 @@
 import { ArrowDownLeft, ArrowUpRight, type LucideIcon } from 'lucide-react';
-import { nullableNum, nullableStr, num, obj, str } from '../lib/json';
+import { nullableNum, nullableStr, num, obj, str, strings } from '../lib/json';
 
 /**
  * Shapes returned by `/api/v1/subjects/{subject}/wallet/*`.
@@ -192,11 +192,34 @@ export function categoryFor(categories: TaxCategory[], code: string, direction: 
     return fitting.find((category) => category.preselected && category.direction === direction)?.code ?? '';
 }
 
+/** Minor units in one major unit. Every currency the wallet records is kept to two places, as lei are in bani. */
+export const MINOR_PER_MAJOR = 100;
+
 /** A typed major amount and a direction as signed minor units — rounded once, so no fractional bani reach the API. */
 export function signedMinor(amount: string, direction: MoneyDirection): number {
-    const magnitude = Math.round(Math.abs(Number(amount)) * 100);
+    const magnitude = Math.round(Math.abs(Number(amount)) * MINOR_PER_MAJOR);
 
     return direction === 'out' ? -magnitude : magnitude;
+}
+
+/** A plain amount as a person types it: digits, then at most two places after a point or a comma. */
+const TYPED_AMOUNT = /^\d+(?:[.,]\d{1,2})?$/;
+
+/**
+ * A typed amount as minor units, or null when it is not one — empty, signed, or more precise than
+ * the money it describes. Null rather than a guess, so a half-typed "12," narrows nothing instead
+ * of narrowing by 12.
+ */
+export function typedMinor(amount: string): number | null {
+    const trimmed = amount.trim();
+
+    if (!TYPED_AMOUNT.test(trimmed)) {
+        return null;
+    }
+
+    const minor = Math.round(Number(trimmed.replace(',', '.')) * MINOR_PER_MAJOR);
+
+    return Number.isSafeInteger(minor) ? minor : null;
 }
 
 export interface TransactionSummary {
@@ -244,6 +267,12 @@ export interface SourceLine {
     description: string | null;
     counterparty: string | null;
     reference: string | null;
+    /**
+     * Every field the file named for this line, under the file's own column names, in its order —
+     * the bank's row as the bank wrote it. Personal identifiers were never kept. Empty for a line
+     * imported before these were.
+     */
+    fields: Array<{ name: string; value: string }>;
 }
 
 /** Lookalike transactions gathered for a person to merge or keep. */
@@ -279,6 +308,20 @@ export interface TransactionPage {
      * stream sources instead — a holding cannot receive one.
      */
     accountIdsInUse: string[];
+    /** The currencies those rows are in — what the currency filter offers, narrowed the same way. */
+    currenciesInUse: string[];
+    /**
+     * How the amounts under the other filters are spread, in buckets on a 1-2-5 scale, ascending —
+     * what the amount filter draws and slides on. Empty for no rows.
+     */
+    amountHistogram: AmountBucket[];
+}
+
+/** One bar of the amount histogram: how many amounts are at least `from` and under `to`, in minor units. */
+export interface AmountBucket {
+    from: number;
+    to: number;
+    count: number;
 }
 
 /**
@@ -747,6 +790,11 @@ function parseTransactionRow(entry: unknown): TransactionSummary {
                 description: nullableStr(source, 'description'),
                 counterparty: nullableStr(source, 'counterparty'),
                 reference: nullableStr(source, 'reference'),
+                fields: Object.entries(
+                    typeof source.fields === 'object' && source.fields !== null && !Array.isArray(source.fields)
+                        ? source.fields
+                        : {},
+                ).flatMap(([name, value]) => (typeof value === 'string' ? [{ name, value }] : [])),
             };
         })(),
     };
@@ -774,11 +822,20 @@ export function parseTransactions(payload: unknown): TransactionPage {
         page: num(body, 'page'),
         perPage: num(body, 'per_page'),
         categories: parseTaxCategories(payload),
-        bankIdsInUse: (Array.isArray(body.bank_ids_in_use) ? body.bank_ids_in_use : []).filter(
-            (id): id is string => typeof id === 'string',
-        ),
-        accountIdsInUse: (Array.isArray(body.account_ids_in_use) ? body.account_ids_in_use : []).filter(
-            (id): id is string => typeof id === 'string',
+        bankIdsInUse: strings(body.bank_ids_in_use),
+        accountIdsInUse: strings(body.account_ids_in_use),
+        currenciesInUse: strings(body.currencies_in_use),
+        amountHistogram: (Array.isArray(body.amount_histogram) ? body.amount_histogram : []).flatMap(
+            (entry): AmountBucket[] => {
+                const bucket = obj(entry);
+                const from = bucket.from;
+                const to = bucket.to;
+                const count = bucket.count;
+
+                return Number.isSafeInteger(from) && Number.isSafeInteger(to) && Number.isSafeInteger(count)
+                    ? [{ from: from as number, to: to as number, count: count as number }]
+                    : [];
+            },
         ),
     };
 }

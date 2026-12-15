@@ -1,4 +1,12 @@
-import type { StatusTone } from './index';
+export type StatusTone = 'ok' | 'warn' | 'bad' | 'idle';
+
+/** Each tone's dot colour — the `Status` dot's, and any other mark that says the same state (a run strip). */
+export const STATUS_DOT: Record<StatusTone, string> = {
+    ok: 'bg-emerald-500',
+    warn: 'bg-amber-500',
+    bad: 'bg-destructive',
+    idle: 'bg-muted-foreground/50',
+};
 
 /**
  * A status tone as a text colour, for the dot-and-label form the document tables use.

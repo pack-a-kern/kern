@@ -20,6 +20,7 @@ use Kern\TaxRomania\Wallet\Models\DepositInterestEvent;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
 use Kern\TaxRomania\Wallet\Models\TransactionSplit;
+use Kern\TaxRomania\Wallet\Services\AmountScale;
 use Kern\TaxRomania\Wallet\Services\CounterpartyDirectory;
 use Kern\TaxRomania\Wallet\Services\DepositMovements;
 use Kern\TaxRomania\Wallet\Services\DepositTerm;
@@ -39,6 +40,8 @@ use RuntimeException;
  * by `account_id` sums every row pointing at those accounts, including one another subject managed
  * to write there. So a raw query over a table that has `tax_subject_id` filters on it by hand, as
  * `movedOutOfReach()` and `balancesByAccount()` do.
+ *
+ * @phpstan-type TransactionFilters array{account_id?: ?string, bank_id?: ?string, tag_id?: ?string, counterparty?: ?string, classification?: ?string, category_code?: ?string, direction?: ?string, from?: ?string, to?: ?string, currency_code?: ?string, amount_min_minor?: ?string, amount_max_minor?: ?string}
  */
 final readonly class WalletQuery
 {
@@ -301,7 +304,7 @@ final readonly class WalletQuery
      * The register holds forty-six Romanian banks; a person's money sits at two or three. A filter
      * offering the register is forty-odd choices that each return nothing.
      *
-     * @param  array{account_id?: ?string, bank_id?: ?string, tag_id?: ?string, counterparty?: ?string, classification?: ?string, category_code?: ?string, direction?: ?string, from?: ?string, to?: ?string}  $filters
+     * @param  TransactionFilters  $filters
      * @return list<string>
      */
     public function bankIdsInUse(array $filters = []): array
@@ -319,12 +322,87 @@ final readonly class WalletQuery
      * first interest posting, and then stops — which is the case a rule about kinds would miss and
      * this one gets for free.
      *
-     * @param  array{account_id?: ?string, bank_id?: ?string, tag_id?: ?string, counterparty?: ?string, classification?: ?string, category_code?: ?string, direction?: ?string, from?: ?string, to?: ?string}  $filters
+     * @param  TransactionFilters  $filters
      * @return list<string>
      */
     public function accountIdsInUse(array $filters = []): array
     {
         return $this->reachable('account_id', $filters);
+    }
+
+    /**
+     * The currencies those rows are in — what the currency filter offers.
+     *
+     * Not the list of every currency there is: most people hold lei and one or two others, and a
+     * choice with no rows under it answers "no transactions". Narrowed like the banks and the
+     * sources beside it.
+     *
+     * @param  TransactionFilters  $filters
+     * @return list<string>
+     */
+    public function currenciesInUse(array $filters = []): array
+    {
+        return $this->reachable('currency_code', $filters);
+    }
+
+    /**
+     * How the amounts in front of this person are spread — what the amount filter draws and slides on.
+     *
+     * Counted in buckets on {@see AmountScale}, so each bar spans figures a person would type and the
+     * slider stops only on those. Under every filter but the amount itself: a range chosen must not
+     * reshape the picture it was chosen from.
+     *
+     * A bucket holds amounts at least `from` and under `to`, while the filter's ends are both
+     * inclusive: a range up to a bucket's `to` also lets through the amounts of exactly that figure,
+     * which the next bucket counts. The screen lights that next bar too, so what is lit is never less
+     * than what is listed.
+     *
+     * @param  TransactionFilters  $filters
+     * @return list<array{from: int, to: int, count: int}> ascending, in minor units; empty for no rows
+     */
+    public function amountHistogram(array $filters = []): array
+    {
+        unset($filters['amount_min_minor'], $filters['amount_max_minor']);
+
+        $query = $this->listedTransactions();
+        $this->applyTransactionFilters($query, $filters);
+
+        /*
+         * Each amount by how it is written — its number of digits and its first digit — which is its
+         * place on the scale (see `AmountScale`). Fixed SQL, the same in both databases, and one query
+         * whatever the size of the ledger: at most a few dozen groups come back.
+         *
+         * `toBase()` applies the tenant scope before handing over the plain builder.
+         */
+        $groups = $query->toBase()
+            ->selectRaw('length(cast(abs(amount_minor) as varchar(20))) as digits')
+            ->selectRaw('substr(cast(abs(amount_minor) as varchar(20)), 1, 1) as lead')
+            ->selectRaw('count(*) as amounts')
+            ->groupByRaw('length(cast(abs(amount_minor) as varchar(20))), substr(cast(abs(amount_minor) as varchar(20)), 1, 1)')
+            ->get();
+
+        /** @var array<int, int> $counts lower edge => amounts on that step */
+        $counts = [];
+
+        foreach ($groups as $group) {
+            $edge = AmountScale::lowerEdge((int) $group->digits, (int) $group->lead);
+            $counts[$edge] = ($counts[$edge] ?? 0) + (int) $group->amounts;
+        }
+
+        if ($counts === []) {
+            return [];
+        }
+
+        // Every step from the smallest to the largest, the empty ones included: a gap in the bars is
+        // part of the picture.
+        $histogram = [];
+        $last = max(array_keys($counts));
+
+        for ($edge = min(array_keys($counts)); $edge <= $last; $edge = AmountScale::nextEdge($edge)) {
+            $histogram[] = ['from' => $edge, 'to' => AmountScale::nextEdge($edge), 'count' => $counts[$edge] ?? 0];
+        }
+
+        return $histogram;
     }
 
     /**
@@ -342,7 +420,7 @@ final readonly class WalletQuery
      *
      * The tenant scope on the model does the scoping, as everywhere else in this class.
      *
-     * @param  'account_id'|'bank_id'  $column
+     * @param  'account_id'|'bank_id'|'currency_code'  $column
      * @param  array<string, mixed>  $filters
      * @return list<string>
      */
@@ -376,7 +454,7 @@ final readonly class WalletQuery
      * made; they exist so the balances add up, and listing them makes a person hunt for the rows
      * that are actually theirs.
      *
-     * @param  array{account_id?: ?string, bank_id?: ?string, tag_id?: ?string, counterparty?: ?string, classification?: ?string, category_code?: ?string, direction?: ?string, from?: ?string, to?: ?string}  $filters
+     * @param  TransactionFilters  $filters
      * @return array{transactions: list<TransactionSummary>, total: int}
      */
     public function transactions(array $filters, int $page, int $perPage): array
@@ -487,6 +565,26 @@ final readonly class WalletQuery
 
         if (($to = $value('to')) !== null) {
             $query->whereDate('booked_at', '<=', $to);
+        }
+
+        if (($currency = $value('currency_code')) !== null) {
+            $query->where('currency_code', $currency);
+        }
+
+        /*
+         * How much, whichever way it went. The sign is the direction, and the direction has a filter
+         * of its own; a person asking for "between 100 and 500" means the size of the payment, and
+         * would not think to type -500 for money that went out.
+         *
+         * Compared in each row's own currency. Without a currency chosen, 100 matches 100 lei and
+         * 100 euro alike — the screen says so beside the boxes.
+         */
+        if (($min = $value('amount_min_minor')) !== null) {
+            $query->whereRaw('abs(amount_minor) >= ?', [(int) $min]);
+        }
+
+        if (($max = $value('amount_max_minor')) !== null) {
+            $query->whereRaw('abs(amount_minor) <= ?', [(int) $max]);
         }
 
         if (($direction = $value('direction')) !== null) {

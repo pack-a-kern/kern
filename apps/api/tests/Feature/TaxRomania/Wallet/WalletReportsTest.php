@@ -404,3 +404,37 @@ it('rejects an impossible month rather than failing on it', function (): void {
         ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports/month/payees?month=2026-13&currency=RON")
         ->assertStatus(422);
 });
+
+/**
+ * The largest movements, ranked within each currency.
+ *
+ * Ranked together, the raw figures compared 400 lei against 100 euro as if they were one unit, and a
+ * currency with smaller numbers lost its largest rows to another's. Each currency keeps its own few in
+ * each direction; the screen shows the currency it is speaking in.
+ */
+it('keeps the largest movements of every currency, ranked within it', function (): void {
+    [$user, $subjectId, $accountId] = reportingSubject();
+
+    // Six lei payments, all bigger in raw figures than any euro one.
+    foreach ([500_00, 600_00, 700_00, 800_00, 900_00, 1_000_00] as $amount) {
+        spend($this, $user, $subjectId, $accountId, -$amount);
+    }
+
+    spend($this, $user, $subjectId, $accountId, -50_00, ['currency_code' => 'EUR']);
+    spend($this, $user, $subjectId, $accountId, 20_00, ['currency_code' => 'EUR', 'category_code' => 'OTHER_INCOME']);
+
+    /** @var list<array{currency_code: string, amount_minor: int}> $largest */
+    $largest = $this->actingAs($user)
+        ->getJson("/api/v1/subjects/{$subjectId}/wallet/reports?from=2026-01-01&to=2026-12-31")
+        ->assertOk()
+        ->json('largest');
+
+    $of = static fn (string $currency): array => array_values(array_map(
+        static fn (array $row): int => $row['amount_minor'],
+        array_filter($largest, static fn (array $row): bool => $row['currency_code'] === $currency),
+    ));
+
+    expect($of('EUR'))->toBe([-50_00, 20_00])
+        // Five a direction, the biggest first — the sixth and smallest lei payment is left out.
+        ->and($of('RON'))->toBe([-1_000_00, -900_00, -800_00, -700_00, -600_00]);
+});

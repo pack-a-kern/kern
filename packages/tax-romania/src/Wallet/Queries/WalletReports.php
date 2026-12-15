@@ -80,9 +80,6 @@ final readonly class WalletReports
         $counterpartyTotals = $this->counterpartyTotals($from, $to);
         $attention = $this->attention($from, $to);
         $largest = $this->largest($from, $to);
-        // What the two directions moved, by size whichever way the money went: the question the panel
-        // answers — what was large enough to move the totals — does not care which.
-        usort($largest, static fn (array $a, array $b): int => abs($b['amount_minor']) <=> abs($a['amount_minor']));
 
         return [
             'years' => $this->years(),
@@ -884,7 +881,12 @@ final readonly class WalletReports
     }
 
     /**
-     * The handful of movements big enough to explain a total.
+     * The handful of movements big enough to explain a total — in each currency the period holds.
+     *
+     * Per currency, because sizes in two currencies are not comparable: ranked together, 400 lei came
+     * above 100 euro, and the screen — which shows one currency at a time — filtered nothing out, so the
+     * panel listed rows of a currency the page was not speaking in. Each currency gets its own few in
+     * each direction, and the screen shows the ones in the currency chosen.
      *
      * Hydrated as models rather than read as rows, because the counterparty and the description are
      * encrypted and the cast is what knows how to open them. That costs a model per row, which is
@@ -894,21 +896,26 @@ final readonly class WalletReports
      */
     private function largest(string $from, string $to): array
     {
-        $out = $this->base($from, $to)
-            ->where('amount_minor', '<', 0)
-            ->orderBy('amount_minor')
-            ->limit(self::LARGEST)
-            ->get(['financial_transactions.id']);
-        $in = $this->base($from, $to)
-            ->where('amount_minor', '>', 0)
-            ->orderByDesc('amount_minor')
-            ->limit(self::LARGEST)
-            ->get(['financial_transactions.id']);
+        $ids = [];
 
-        $ids = array_map(
-            static fn (object $row): string => (string) $row->id,
-            [...$out->all(), ...$in->all()],
-        );
+        foreach ($this->base($from, $to)->distinct()->pluck('financial_transactions.currency_code') as $currency) {
+            foreach (['<' => 'asc', '>' => 'desc'] as $sign => $order) {
+                $rows = $this->base($from, $to)
+                    ->where('financial_transactions.currency_code', $currency)
+                    ->where('amount_minor', $sign, 0)
+                    ->orderBy('amount_minor', $order)
+                    // Equal amounts in a fixed order, so the same ledger always gives the same list.
+                    ->orderBy('financial_transactions.id')
+                    ->limit(self::LARGEST)
+                    ->pluck('financial_transactions.id');
+
+                foreach ($rows as $id) {
+                    if (is_string($id)) {
+                        $ids[] = $id;
+                    }
+                }
+            }
+        }
 
         if ($ids === []) {
             return [];
@@ -927,6 +934,8 @@ final readonly class WalletReports
             ];
         }
 
+        // By size whichever way the money went: what was large enough to move the totals does not care
+        // which. Within a currency, which is the only place the screen compares them.
         usort($result, static fn (array $a, array $b): int => abs($b['amount_minor']) <=> abs($a['amount_minor']));
 
         return $result;

@@ -1,4 +1,4 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import type { ChartConfiguration } from 'chart.js';
 import {
     Activity,
@@ -60,6 +60,7 @@ import { useActiveSubjectId } from '../../hooks/useActiveSubjectId';
 import { useRememberedState } from '../../hooks/useRememberedState';
 import { formatCompact, formatDate, formatMinor, formatPercent } from '../../lib/format';
 import { num, obj, str } from '../../lib/json';
+import { monthDates, transactionsHref, type TransactionLink } from '../../lib/transactionLink';
 
 interface BankRow {
     bankId: string | null;
@@ -741,13 +742,13 @@ export default function WalletReports(): JSX.Element {
     }, [reports, movementView, t, accountNames]);
 
     /**
-     * The five biggest payments and the five biggest receipts, in one table.
+     * The five biggest payments and the five biggest receipts in the currency chosen above, in one table.
      *
      * Ordered by size regardless of direction, because the question the panel answers — what was
      * large enough to move the totals — does not care which way the money went. The sign says that,
      * and it says it in the one place a reader is already looking.
      */
-    const largest = reports?.largest ?? [];
+    const largest = (reports?.largest ?? []).filter((row) => row.currencyCode === currency);
 
     /**
      * The year's shape. Two modes, because they answer different questions: the pair of bars says
@@ -1324,7 +1325,10 @@ export default function WalletReports(): JSX.Element {
                                                         >
                                                             {t((d) => d.pages.walletReports.colTxs)}
                                                         </CellLabel>
-                                                        {row.count}
+                                                        <TransactionsCount
+                                                            count={row.count}
+                                                            link={{ ...monthDates(row.month), currency }}
+                                                        />
                                                     </td>
                                                     <td>
                                                         <CellLabel
@@ -1830,7 +1834,7 @@ function MonthView(props: {
     const [direction, setDirection] = useState<'out' | 'in'>('out');
     const [payPage, setPayPage] = useState(0);
     /** The payees page, tagged with the request it answers so a stale page never shows against a new one. */
-    const [payees, setPayees] = useState<{ sig: string; data: MonthPayees } | null>(null);
+    const [payees, setPayees] = useState<{ sig: string; subjectId: string; data: MonthPayees } | null>(null);
     const [payeesFailed, setPayeesFailed] = useState('');
 
     const report = props.report;
@@ -1865,7 +1869,7 @@ function MonthView(props: {
         }
 
         let active = true;
-        const sig = `${currency}|${direction}|${String(payPage)}`;
+        const sig = `${props.month}|${currency}|${direction}|${String(payPage)}`;
         const query = new URLSearchParams({
             month: props.month,
             currency,
@@ -1876,7 +1880,7 @@ function MonthView(props: {
         apiRequest(`/v1/subjects/${encodeURIComponent(props.subjectId)}/wallet/reports/month/payees?${query}`).then(
             (text: string) => {
                 if (active) {
-                    setPayees({ sig, data: parseMonthPayees(JSON.parse(text)) });
+                    setPayees({ sig, subjectId: props.subjectId, data: parseMonthPayees(JSON.parse(text)) });
                     setPayeesFailed('');
                 }
             },
@@ -2042,8 +2046,11 @@ function MonthView(props: {
         };
     }, [days, currency, locale, t]);
 
-    const paySig = `${currency}|${direction}|${String(payPage)}`;
-    const pageData = payees !== null && payees.sig === paySig ? payees.data : null;
+    const paySig = `${props.month}|${currency}|${direction}|${String(payPage)}`;
+    // The last page loaded, shown dimmed while the one asked for is on its way — see `DataTable`'s
+    // `busy`. Only this taxpayer's: another's payees are never shown in their place.
+    const pageData = payees !== null && payees.subjectId === props.subjectId ? payees.data : null;
+    const payeesBusy = pageData !== null && payees?.sig !== paySig;
 
     // Two letters for the table's avatar — first of the first word, first of the next. A party with no
     // decrypted name (a blind-index-only group) falls back to a neutral mark rather than an empty disc.
@@ -2360,7 +2367,7 @@ function MonthView(props: {
                         >
                             {payeesFailed === paySig ? (
                                 <p className="note p-4">{t((d) => d.pages.walletReports.loadFailed)}</p>
-                            ) : pageData === null ? (
+                            ) : pageData === null || (payeesBusy && pageData.rows.length === 0) ? (
                                 <Skeleton className="m-4 h-64" />
                             ) : pageData.rows.length === 0 ? (
                                 <EmptyState
@@ -2371,6 +2378,7 @@ function MonthView(props: {
                                 <>
                                     <DataTable
                                         stacked
+                                        busy={payeesBusy}
                                         head={
                                             <>
                                                 <th>{t((d) => d.pages.walletReports.colPayee)}</th>
@@ -2434,7 +2442,21 @@ function MonthView(props: {
                                                         >
                                                             {t((d) => d.pages.walletReports.colTxs)}
                                                         </CellLabel>
-                                                        <span className="tabular-nums">{row.count}</span>
+                                                        {/* A party with no name has nothing the list could
+                                                            search for, so its count stays a number. */}
+                                                        {row.name === null ? (
+                                                            <span className="tabular-nums">{row.count}</span>
+                                                        ) : (
+                                                            <TransactionsCount
+                                                                count={row.count}
+                                                                link={{
+                                                                    ...monthDates(props.month),
+                                                                    currency,
+                                                                    direction: direction === 'out' ? 'OUT' : 'IN',
+                                                                    counterparty: row.name,
+                                                                }}
+                                                            />
+                                                        )}
                                                     </td>
                                                     <td>
                                                         <CellLabel
@@ -2519,5 +2541,23 @@ function MonthKpi(props: {
                 </div>
             </div>
         </div>
+    );
+}
+
+/**
+ * A count of transactions that opens the list narrowed to exactly those — the month, the currency,
+ * the payee, whichever the figure was counted over.
+ */
+function TransactionsCount(props: { count: number; link: TransactionLink }): JSX.Element {
+    const { t } = useTranslation();
+
+    return (
+        <Link
+            href={transactionsHref(props.link)}
+            className="hover:text-info tabular-nums underline decoration-dotted underline-offset-4"
+            title={t((d) => d.pages.walletReports.showTransactions)}
+        >
+            {props.count}
+        </Link>
     );
 }

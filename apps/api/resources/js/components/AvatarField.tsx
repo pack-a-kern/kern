@@ -133,7 +133,7 @@ export default function AvatarField(props: {
  * `message` is English prose for a log. Anything this does not recognise falls through to the shared
  * translator, which already knows a 429 and a dead network.
  */
-export function avatarFailureMessage(failure: unknown, t: <T>(pick: (d: Dictionary) => T) => T): string {
+function avatarFailureMessage(failure: unknown, t: <T>(pick: (d: Dictionary) => T) => T): string {
     if (failure instanceof ApiError && failure.reason !== undefined) {
         const known = t((d) => d.avatar.reasons);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageWindow } from '../Pagination';
+import { pageWindow } from '../../lib/pageWindow';
 
 describe('pageWindow', () => {
     it('shows every page while there is nothing to collapse', () => {

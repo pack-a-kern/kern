@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type JSX } from 'react';
+import { usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
 
 import {
@@ -36,7 +37,10 @@ import {
     WalletCards,
     X,
 } from 'lucide-react';
+import AmountRangeFilter from '../../components/wallet/AmountRangeFilter';
+import { ANY_AMOUNT, amountRangeLabel, isAnyAmount, isOrderedRange, type AmountRange } from '../../lib/amountRange';
 import BankMark from '../../components/wallet/BankMark';
+import StatementLine from '../../components/wallet/StatementLine';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import {
     ActionGroup,
@@ -70,6 +74,7 @@ import { bankOptions } from '../../components/wallet/bankOptions';
 import { DropdownMenuItem } from '../../components/ui/dropdown-menu';
 import { useRememberedPaging, useRememberedState } from '../../hooks/useRememberedState';
 import { useRowSelection } from '../../hooks/useRowSelection';
+import { useSettledInput } from '../../hooks/useSettledInput';
 import { useCountries } from './useCountries';
 import { useFormErrors } from '../../hooks/useFormErrors';
 import { useCurrencies } from '../../lib/sharedProps';
@@ -77,6 +82,7 @@ import { useTranslation } from '../../i18n';
 import { useAccountNames } from '../../hooks/useAccountNames';
 import { describeApiFailure } from '../../lib/apiErrors';
 import { formatDate, formatMinor } from '../../lib/format';
+import { readTransactionLink, type TransactionLink } from '../../lib/transactionLink';
 import { cn } from '../../lib/utils';
 import { useActiveSubjectId } from '../../hooks/useActiveSubjectId';
 import {
@@ -146,6 +152,11 @@ function emptyTransactionForm(): TransactionForm {
     };
 }
 
+/** A remembered end of the amount range: empty, or a whole count of minor units. */
+function isStoredMinor(value: string): boolean {
+    return value === '' || (/^\d+$/.test(value) && Number.isSafeInteger(Number(value)));
+}
+
 export default function WalletTransactions(): JSX.Element {
     const { t, locale } = useTranslation();
     const accountNames = useAccountNames();
@@ -154,7 +165,7 @@ export default function WalletTransactions(): JSX.Element {
     const subjectId = useActiveSubjectId();
 
     /** Keyed by the query it answers, so a page never shows rows fetched for other filters. */
-    const [loaded, setLoaded] = useState<{ key: string; page: TransactionPage } | null>(null);
+    const [loaded, setLoaded] = useState<{ key: string; subjectId: string; page: TransactionPage } | null>(null);
     const [accounts, setAccounts] = useState<AccountSummary[]>([]);
     const [banks, setBanks] = useState<Bank[]>([]);
     const banksById = useMemo(() => new Map(banks.map((bank) => [bank.id, bank])), [banks]);
@@ -231,6 +242,21 @@ export default function WalletTransactions(): JSX.Element {
      * itself.
      */
     const [counterpartyTyped, setCounterpartyTyped] = useState(counterparty);
+    const [currency, setCurrency] = useRememberedState<string>('wallet.transactions.currency', '', {
+        perSubject: true,
+    });
+    /*
+     * The amount range's two ends, in minor units — empty for an open end. Remembered as text because
+     * that is what the memory holds; anything stored that is not a count of bani is dropped.
+     */
+    const [amountMin, setAmountMin] = useRememberedState<string>('wallet.transactions.amountMin', '', {
+        perSubject: true,
+        isValid: isStoredMinor,
+    });
+    const [amountMax, setAmountMax] = useRememberedState<string>('wallet.transactions.amountMax', '', {
+        perSubject: true,
+        isValid: isStoredMinor,
+    });
     const [from, setFrom] = useRememberedState<string>('wallet.transactions.from', '', { perSubject: true });
     const [to, setTo] = useRememberedState<string>('wallet.transactions.to', '', { perSubject: true });
     const [failed, setFailed] = useState(false);
@@ -250,18 +276,35 @@ export default function WalletTransactions(): JSX.Element {
      * permanently offering to undo nothing.
      */
     /*
-     * The five folded filters, on a phone only.
+     * The folded filters, on a phone only.
      *
-     * They are always open on a wider screen, where one line holds them: see the note on the row
-     * itself for why that is right there. A phone gives that line five rows of its own, above the
+     * They are always open on a wider screen, where two lines hold them: see the note on the row
+     * itself for why that is right there. A phone gives them a row each, above the
      * transactions it is meant to narrow — so there they fold behind a button that says how many
      * are on, beside the dates, which stay out because they are the other thing people reach for.
      */
     const [filtersOpen, setFiltersOpen] = useState(false);
 
-    /** Only the five behind the button. The search and the dates are on screen, saying themselves. */
+    /*
+     * The range as the server is asked for it. The picker never applies an upside-down one; two ends
+     * remembered from different visits could still meet that way, and then neither narrows — the
+     * server would refuse the pair, and a refused page reads as a broken screen.
+     */
+    const storedRange: AmountRange = {
+        min: amountMin === '' ? null : Number(amountMin),
+        max: amountMax === '' ? null : Number(amountMax),
+    };
+    const amountRange = isOrderedRange(storedRange) ? storedRange : ANY_AMOUNT;
+    const amountSet = !isAnyAmount(amountRange);
+    const setAmountRange = (range: AmountRange): void => {
+        setAmountMin(range.min === null ? '' : String(range.min));
+        setAmountMax(range.max === null ? '' : String(range.max));
+    };
+
+    /** Only the ones behind the button. The search and the dates are on screen, saying themselves. */
     const foldedFiltersOn =
-        [accountId, bankId, tagId, direction].filter((value) => value !== '').length +
+        [accountId, bankId, tagId, currency, direction].filter((value) => value !== '').length +
+        (amountSet ? 1 : 0) +
         (classification === 'all' ? 0 : 1);
 
     const filtersSet =
@@ -269,6 +312,8 @@ export default function WalletTransactions(): JSX.Element {
         bankId !== '' ||
         tagId !== '' ||
         counterparty !== '' ||
+        currency !== '' ||
+        amountSet ||
         direction !== '' ||
         from !== '' ||
         to !== '' ||
@@ -310,24 +355,11 @@ export default function WalletTransactions(): JSX.Element {
      * request per letter is a directory decrypted per letter. 300ms is long enough that typing a
      * word costs one query and short enough that it still feels like typing.
      */
-    useEffect(() => {
-        if (counterpartyTyped === counterparty) {
-            return;
-        }
-
-        const timer = window.setTimeout(() => {
-            narrow(() => {
-                setCounterparty(counterpartyTyped);
-            });
-        }, 300);
-
-        return () => {
-            window.clearTimeout(timer);
-        };
-        // On the typed text alone: `narrow` and the setters are new functions on every render, and
-        // this effect causes renders.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [counterpartyTyped]);
+    useSettledInput(counterpartyTyped, counterparty, (typed) => {
+        narrow(() => {
+            setCounterparty(typed);
+        });
+    });
 
     if (accountId !== '') {
         chip(
@@ -374,6 +406,28 @@ export default function WalletTransactions(): JSX.Element {
             tags.find((tag) => tag.id === tagId)?.name ?? '',
             () => {
                 setTagId('');
+            },
+        );
+    }
+
+    if (currency !== '') {
+        chip(
+            'currency',
+            t((d) => d.pages.walletTransactions.filters.labelCurrency),
+            currency,
+            () => {
+                setCurrency('');
+            },
+        );
+    }
+
+    if (amountSet) {
+        chip(
+            'amount',
+            t((d) => d.pages.walletTransactions.filters.labelAmount),
+            amountRangeLabel(amountRange, locale, t),
+            () => {
+                setAmountRange(ANY_AMOUNT);
             },
         );
     }
@@ -425,12 +479,42 @@ export default function WalletTransactions(): JSX.Element {
             setTagId('');
             setCounterparty('');
             setCounterpartyTyped('');
+            setCurrency('');
+            setAmountRange(ANY_AMOUNT);
             setDirection('');
             setFrom('');
             setTo('');
             setClassification('all');
         });
     };
+
+    /*
+     * Opened from a link — a count on the reports screen, say — the address says what to show. It
+     * replaces every filter rather than adding to them: a remembered tag on top of "March, paid to
+     * this payee" would show fewer rows than the figure that was clicked. Then the address is
+     * cleaned, so a refresh keeps what the person changes afterwards rather than the link again.
+     */
+    const { url } = usePage();
+    const applyLink = useEffectEvent((link: TransactionLink): void => {
+        resetFilters();
+        narrow(() => {
+            setFrom(link.from ?? '');
+            setTo(link.to ?? '');
+            setCurrency(link.currency ?? '');
+            setDirection(link.direction ?? '');
+            setCounterparty(link.counterparty ?? '');
+            setCounterpartyTyped(link.counterparty ?? '');
+        });
+        window.history.replaceState(window.history.state, '', window.location.pathname);
+    });
+
+    useEffect(() => {
+        const link = readTransactionLink(url.includes('?') ? url.slice(url.indexOf('?')) : '');
+
+        if (link !== null) {
+            applyLink(link);
+        }
+    }, [url]);
 
     const errors = useFormErrors();
     const [adding, setAdding] = useState(false);
@@ -453,12 +537,29 @@ export default function WalletTransactions(): JSX.Element {
             // against its catalogue before it reaches a query.
             ...(classification === 'all' || classification === 'unclassified' ? {} : { categoryCode: classification }),
             ...(direction === '' ? {} : { direction }),
+            ...(currency === '' ? {} : { currencyCode: currency }),
+            ...(amountRange.min === null ? {} : { amountMinMinor: amountRange.min }),
+            ...(amountRange.max === null ? {} : { amountMaxMinor: amountRange.max }),
             ...(from === '' ? {} : { from }),
             ...(to === '' ? {} : { to }),
             page: pageNumber,
             perPage: pageSize,
         }),
-        [accountId, bankId, tagId, counterparty, classification, direction, from, to, pageNumber, pageSize],
+        [
+            accountId,
+            bankId,
+            tagId,
+            counterparty,
+            classification,
+            direction,
+            currency,
+            amountRange.min,
+            amountRange.max,
+            from,
+            to,
+            pageNumber,
+            pageSize,
+        ],
     );
     const filterKey = JSON.stringify(filters);
 
@@ -472,7 +573,7 @@ export default function WalletTransactions(): JSX.Element {
         listTransactions(subjectId, filters).then(
             (page) => {
                 if (active) {
-                    setLoaded({ key: filterKey, page });
+                    setLoaded({ key: filterKey, subjectId, page });
                     setFailed(false);
                 }
             },
@@ -571,7 +672,12 @@ export default function WalletTransactions(): JSX.Element {
         };
     }, [subjectId, view, reloadKey, t]);
 
-    const page = loaded !== null && loaded.key === filterKey ? loaded.page : null;
+    /*
+     * The last page loaded, kept on screen while the next is on its way and dimmed by `busy` — but only
+     * this taxpayer's: another taxpayer's rows are never shown in this one's place, dimmed or not.
+     */
+    const page = loaded !== null && loaded.subjectId === subjectId ? loaded.page : null;
+    const pageBusy = page !== null && loaded?.key !== filterKey;
     const duplicates =
         loadedDuplicates !== null && loadedDuplicates.reloadKey === reloadKey ? loadedDuplicates.groups : null;
 
@@ -844,10 +950,10 @@ export default function WalletTransactions(): JSX.Element {
                     }
                 >
                     {/*
-                        One line that is always there, and five filters that are not.
+                        One line that is always there, and the filters that are not.
 
                         Nine controls in a row made every one of them look equally important, and the
-                        two people reach for — what was it, and when — were lost among the five they
+                        two people reach for — what was it, and when — were lost among the others they
                         set once a month. So the search and the dates stay out, and the rest fold
                         behind a button that says how many of them are on.
                     */}
@@ -957,14 +1063,14 @@ export default function WalletTransactions(): JSX.Element {
 
                             {/* Always open on a wide screen. It was behind a button with a count on
                                 it, which meant a second row of chips to say what that count stood
-                                for — two pieces of furniture to explain a panel that fits on one
-                                line. A phone has no such line: the same panel is five rows there,
+                                for — two pieces of furniture to explain a panel that fits on two
+                                lines. A phone has no such lines: the same panel is a row a filter there,
                                 above the transactions it narrows, so it keeps the button. */}
                             <div className={filtersOpen ? undefined : 'hidden sm:block'}>
                                 <ToolbarRow>
                                     <div className="filter-card">
-                                        {/* Labelled and equal width: five unlabelled selects in a row
-                                            are five things to identify by their placeholder, and
+                                        {/* Labelled and equal width: unlabelled selects in a row are
+                                            things to identify by their placeholder, and
                                             "Toate" appears in three of them. */}
                                         <div className="filter-grid">
                                             <Field label={t((d) => d.pages.walletTransactions.filters.labelAccount)}>
@@ -1050,6 +1156,33 @@ export default function WalletTransactions(): JSX.Element {
                                                     options={tags.map((tag) => ({ value: tag.id, label: tag.name }))}
                                                 />
                                             </Field>
+                                            <Field label={t((d) => d.pages.walletTransactions.filters.labelCurrency)}>
+                                                <PanelSelect
+                                                    className="w-full"
+                                                    icon={<Coins className="size-3.5" aria-hidden="true" />}
+                                                    value={currency}
+                                                    placeholder={t(
+                                                        (d) => d.pages.walletTransactions.filters.allCurrencies,
+                                                    )}
+                                                    emptyLabel={t(
+                                                        (d) => d.pages.walletTransactions.filters.allCurrencies,
+                                                    )}
+                                                    onValueChange={(next) => {
+                                                        narrow(() => {
+                                                            setCurrency(next);
+                                                        });
+                                                    }}
+                                                    /* The currencies with rows under the other
+                                                       filters, and the chosen one whatever the list
+                                                       says — as for the banks above. */
+                                                    options={[
+                                                        ...new Set([
+                                                            ...(currency === '' ? [] : [currency]),
+                                                            ...(page?.currenciesInUse ?? []),
+                                                        ]),
+                                                    ].map((code) => ({ value: code, label: code }))}
+                                                />
+                                            </Field>
                                             <Field label={t((d) => d.pages.walletTransactions.filters.labelDirection)}>
                                                 <PanelSelect
                                                     className="w-full"
@@ -1124,6 +1257,18 @@ export default function WalletTransactions(): JSX.Element {
                                                     ]}
                                                 />
                                             </Field>
+                                            <Field label={t((d) => d.pages.walletTransactions.filters.labelAmount)}>
+                                                <AmountRangeFilter
+                                                    value={amountRange}
+                                                    currency={currency}
+                                                    histogram={page?.amountHistogram ?? []}
+                                                    onChange={(next) => {
+                                                        narrow(() => {
+                                                            setAmountRange(next);
+                                                        });
+                                                    }}
+                                                />
+                                            </Field>
                                         </div>
                                         {filtersSet ? (
                                             <div className="filter-card-foot">
@@ -1176,12 +1321,12 @@ export default function WalletTransactions(): JSX.Element {
                                 }}
                             />
                         )
-                    ) : page === null ? (
-                        failed ? (
-                            <p className="note p-4">{t((d) => d.pages.wallet.loadFailed)}</p>
-                        ) : (
-                            <TableSkeleton />
-                        )
+                    ) : failed ? (
+                        <p className="note p-4">{t((d) => d.pages.wallet.loadFailed)}</p>
+                    ) : page === null || (pageBusy && rows.length === 0) ? (
+                        // An empty page about to be replaced is not "no transactions": that would be said
+                        // and then taken back.
+                        <TableSkeleton />
                     ) : rows.length === 0 ? (
                         <EmptyState
                             icon={<ArrowLeftRight className="size-5" />}
@@ -1191,6 +1336,7 @@ export default function WalletTransactions(): JSX.Element {
                     ) : (
                         <DataTable
                             stacked
+                            busy={pageBusy}
                             head={
                                 <>
                                     <th className="w-8">
@@ -1300,6 +1446,10 @@ export default function WalletTransactions(): JSX.Element {
                                                 {line}
                                             </div>
                                         ))}
+                                        {/* Only on a row an import made; a typed one has no line behind it. */}
+                                        {transaction.sourceLine === null ? null : (
+                                            <StatementLine line={transaction.sourceLine} />
+                                        )}
                                         {/* The person's own labels stay here: a tag describes the
                                             payment, not who was paid, and "how much on food" is a
                                             question about this text rather than about the payee. */}

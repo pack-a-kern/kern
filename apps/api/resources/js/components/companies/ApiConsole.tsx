@@ -2,17 +2,10 @@ import { Braces, KeyRound, Play, Route as RouteIcon, SearchIcon, Timer } from 'l
 import { useState, type JSX } from 'react';
 
 import { useTranslation } from '../../i18n';
+import { endpointKey, METHOD_TONE } from '../../lib/apiEndpoints';
 import { cn } from '../../lib/utils';
 import type { KeyApiEndpoint } from '../../types/companiesAccess';
 import { CopyField, EmptyState, Field, FieldGrid, PanelButton, PanelInput, PanelSelect, Pill } from '../panel';
-
-/** A method's colour: a read in teal, a change in orange — always beside its name. */
-export const METHOD_TONE: Record<string, string> = { GET: 'tone-teal', POST: 'tone-orange' };
-
-/** An endpoint's own name in a list: its method and address. */
-export function endpointKey(endpoint: KeyApiEndpoint): string {
-    return `${endpoint.method} ${endpoint.path}`;
-}
 
 interface Answer {
     status: number;

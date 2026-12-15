@@ -7,6 +7,7 @@ namespace Kern\TaxRomania\Http\Controllers\Wallet;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Kern\Platform\Money\CurrencyCode;
 use Kern\Platform\Routing\PageSizes;
 use Kern\TaxRomania\StatementImport\Queries\StatementLines;
 use Kern\TaxRomania\Wallet\Enums\MoneyDirection;
@@ -27,6 +28,8 @@ use Kern\TaxRomania\Wallet\Services\TaxCategoryCatalogue;
  *
  * So every filter is a `where` and the page is a page: the counts under the pager are counts of what
  * matches, not of what happened to be fetched.
+ *
+ * @phpstan-import-type TransactionFilters from WalletQuery
  */
 final class ShowTransactionsController
 {
@@ -55,6 +58,18 @@ final class ShowTransactionsController
             // here rather than in SQL: a fragment cannot be compared with a ciphertext or with the
             // hash of a whole name.
             'counterparty' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'currency_code' => ['sometimes', 'nullable', ...CurrencyCode::rules()],
+            // The size of the amount in minor units, either way it went: the sign is the direction's
+            // filter. `integer` stops at PHP_INT_MAX, which is the column's own ceiling, so no bound
+            // can overflow the comparison. A range upside down is a mistake to say, not an empty list.
+            'amount_min_minor' => ['sometimes', 'nullable', 'integer', 'min:0'],
+            'amount_max_minor' => [
+                'sometimes',
+                'nullable',
+                'integer',
+                'min:0',
+                Rule::when($request->filled('amount_min_minor'), ['gte:amount_min_minor']),
+            ],
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => $sizes->rule(),
         ]);
@@ -71,9 +86,10 @@ final class ShowTransactionsController
         $perPage = $sizes->of($validated['per_page'] ?? null);
         $page = is_numeric($validated['page'] ?? null) ? (int) $validated['page'] : 1;
 
-        /** @var array{account_id?: ?string, bank_id?: ?string, tag_id?: ?string, counterparty?: ?string, classification?: ?string, category_code?: ?string, direction?: ?string, from?: ?string, to?: ?string} $filters */
+        /** @var TransactionFilters $filters */
         $filters = array_intersect_key($validated, array_flip([
             'account_id', 'bank_id', 'tag_id', 'counterparty', 'classification', 'category_code', 'direction', 'from', 'to',
+            'currency_code', 'amount_min_minor', 'amount_max_minor',
         ]));
 
         $result = $wallet->transactions($filters, $page, $perPage);
@@ -110,11 +126,15 @@ final class ShowTransactionsController
             // classify endpoint validates against — so the dropdown cannot offer a code the
             // server would refuse.
             'categories' => $categories->toArray(),
-            // What the two filters above the ledger should offer: the banks and the sources
+            // What the filters above the ledger should offer: the banks, the sources and the currencies
             // reachable under the other filters in force, rather than the whole register and every
             // account the taxpayer has. See `WalletQuery::reachable()`.
             'bank_ids_in_use' => $wallet->bankIdsInUse($filters),
             'account_ids_in_use' => $wallet->accountIdsInUse($filters),
+            'currencies_in_use' => $wallet->currenciesInUse($filters),
+            // How the amounts under the other filters are spread, for the amount filter's histogram,
+            // its slider and its ready ranges. Empty when there are no rows.
+            'amount_histogram' => $wallet->amountHistogram($filters),
         ]);
     }
 }

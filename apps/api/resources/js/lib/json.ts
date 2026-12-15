@@ -54,3 +54,8 @@ export function nullableBool(row: Row, key: string): boolean | null {
 export function rows(value: unknown): Row[] {
     return Array.isArray(value) ? value.map((entry) => obj(entry)) : [];
 }
+
+/** The strings of a list, and nothing else it might hold; empty for anything that is not a list. */
+export function strings(value: unknown): string[] {
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}

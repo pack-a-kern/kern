@@ -362,6 +362,14 @@ export interface TransactionFilters {
     categoryCode?: string;
     /** `IN` or `OUT`. */
     direction?: string;
+    /** Three capital letters, as the transaction was recorded in. */
+    currencyCode?: string;
+    /**
+     * The size of the amount, in minor units, whichever way the money went — the sign is
+     * `direction`'s to narrow. Both ends inclusive; compared in each row's own currency.
+     */
+    amountMinMinor?: number;
+    amountMaxMinor?: number;
     from?: string;
     to?: string;
     page?: number;
@@ -386,6 +394,9 @@ export async function listTransactions(subjectId: string, filters: TransactionFi
         ['classification', filters.classification],
         ['category_code', filters.categoryCode],
         ['direction', filters.direction],
+        ['currency_code', filters.currencyCode],
+        ['amount_min_minor', filters.amountMinMinor === undefined ? undefined : String(filters.amountMinMinor)],
+        ['amount_max_minor', filters.amountMaxMinor === undefined ? undefined : String(filters.amountMaxMinor)],
         ['from', filters.from],
         ['to', filters.to],
         ['page', filters.page === undefined ? undefined : String(filters.page)],
