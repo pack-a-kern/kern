@@ -1197,6 +1197,10 @@ export const en = {
                 'Correct what you entered. If it was paid from a tracked account, that payment moves to the new cost and date.',
             edited: 'Purchase updated.',
             locked: 'Cannot be edited — why?',
+            deleteTitle: 'Delete this purchase?',
+            deleteHint:
+                'It is removed with its payment and any coupons or dividends credited to it. Add it again with the right place or instrument: its payment is recorded again, and its coupons and dividends are credited again overnight.',
+            deleted: 'Purchase deleted.',
             refusals: {
                 TEZAUR_ENDS_AT_MATURITY: 'A Tezaur bond cannot be sold early: it ends at maturity.',
                 NOT_ENOUGH_UNITS: 'That is more units than this account holds of it.',

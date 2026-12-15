@@ -145,6 +145,14 @@ export async function editHolding(
     });
 }
 
+/**
+ * A purchase taken back, with its payment and the payouts credited to it — to add again at the right place or
+ * of the right instrument. The server refuses one a sale was computed from.
+ */
+export async function deleteHolding(subjectId: string, lotId: string): Promise<void> {
+    await apiRequest(`${holdingsPath(subjectId)}/${encodeURIComponent(lotId)}`, { method: 'DELETE' });
+}
+
 /** Units sold early, first in, first out: the server computes the proceeds, the gain and what was withheld. */
 export async function sellHolding(
     subjectId: string,

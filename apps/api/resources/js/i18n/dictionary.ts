@@ -1013,6 +1013,10 @@ export interface Dictionary {
             edited: string;
             /** The lock a purchase shows instead of its edit button, once something was computed from it. */
             locked: string;
+            /** A purchase taken back: the confirmation's title and what it removes, and what is said once it is gone. */
+            deleteTitle: string;
+            deleteHint: string;
+            deleted: string;
             refusals: Record<string, string>;
             failed: string;
         };

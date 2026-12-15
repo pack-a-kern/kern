@@ -12,6 +12,7 @@ import {
     Plus,
     Search,
     Tag,
+    Trash2,
     TrendingUp,
     Wallet,
     WalletCards,
@@ -20,8 +21,16 @@ import {
 import { useEffect, useState, type JSX } from 'react';
 import { toast } from 'sonner';
 
-import { addHolding, editHolding, listHoldings, listInstruments, sellHolding } from '../../api/investmentsApi';
+import {
+    addHolding,
+    deleteHolding,
+    editHolding,
+    listHoldings,
+    listInstruments,
+    sellHolding,
+} from '../../api/investmentsApi';
 import { listAccounts } from '../../api/walletApi';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import Pagination from '../../components/Pagination';
 import {
     ActionGroup,
@@ -83,10 +92,11 @@ const decimal = (typed: string): string => typed.trim().replace(',', '.');
  * a time, still held or sold, from the server; every figure is its. A holding is added the way a deposit
  * is — the instrument chosen from the market — and sold from its row by units and the price per unit, the
  * server taking the oldest purchases first. Tezaur ends at maturity: never offered for sale. A purchase is
- * corrected from the list of purchases while nothing was computed from it yet; the server says which.
+ * corrected from the list of purchases while nothing was computed from it yet, and deleted — to be added
+ * again at the right place or of the right instrument — until a sale was computed from it; the server says which.
  */
 export default function Holdings(): JSX.Element {
-    const { t } = useTranslation();
+    const { t, locale } = useTranslation();
     const words = t((d) => d.pages.holdings);
     const subjectId = useActiveSubjectId();
     const [answer, setAnswer] = useState<HoldingPage | null>(null);
@@ -95,6 +105,7 @@ export default function Holdings(): JSX.Element {
     const [selling, setSelling] = useState<HoldingPosition | null>(null);
     const [showing, setShowing] = useState<HoldingPosition | null>(null);
     const [editing, setEditing] = useState<HoldingLine | null>(null);
+    const [deleting, setDeleting] = useState<HoldingLine | null>(null);
     const [state, setState] = useRememberedState<State>('investments.holdings.state', 'open', {
         perSubject: true,
         isValid: (value) => (STATES as readonly string[]).includes(value),
@@ -274,6 +285,42 @@ export default function Holdings(): JSX.Element {
                         // One dialog at a time: the list closes, and is asked again once the edit is saved.
                         setShowing(null);
                         setEditing(lot);
+                    }}
+                    onDelete={(lot) => {
+                        setShowing(null);
+                        setDeleting(lot);
+                    }}
+                />
+            )}
+
+            {deleting === null ? null : (
+                <ConfirmDialog
+                    open
+                    onOpenChange={(next) => {
+                        if (!next) {
+                            setDeleting(null);
+                        }
+                    }}
+                    title={words.deleteTitle}
+                    description={words.deleteHint}
+                    detail={
+                        <p className="note">
+                            {`${deleting.symbol ?? deleting.issueCode ?? deleting.instrumentName} · ${words.heldAt[deleting.heldAt]} · ${units(deleting.units)} × ${deleting.pricePerUnit} ${deleting.currency} · ${formatDate(deleting.boughtOn, locale)}`}
+                        </p>
+                    }
+                    confirmLabel={t((d) => d.common.delete)}
+                    cancelLabel={t((d) => d.common.cancel)}
+                    onConfirm={async () => {
+                        try {
+                            await deleteHolding(subjectId, deleting.id);
+                            toast.success(words.deleted);
+                            setDeleting(null);
+                            reload();
+                        } catch (cause: unknown) {
+                            toast.error(refused(cause));
+
+                            throw cause;
+                        }
                     }}
                 />
             )}
@@ -464,11 +511,13 @@ function PurchasesDialog({
     open,
     onClose,
     onEdit,
+    onDelete,
 }: {
     position: HoldingPosition;
     open: boolean;
     onClose: () => void;
     onEdit: (lot: HoldingLine) => void;
+    onDelete: (lot: HoldingLine) => void;
 }): JSX.Element {
     const { t, locale } = useTranslation();
     const words = t((d) => d.pages.holdings);
@@ -597,6 +646,21 @@ function PurchasesDialog({
                                                           );
                                                       },
                                                   },
+                                            // Credited is no reason to keep it: taken back, its payouts go with it and
+                                            // come again once it is added again. Sold, or counted in a sale, it stays.
+                                            ...(lot.lockedBy === null || lot.lockedBy === 'LOT_CREDITED'
+                                                ? [
+                                                      {
+                                                          key: 'delete',
+                                                          label: <Trash2 className="size-3.5" aria-hidden="true" />,
+                                                          title: t((d) => d.common.delete),
+                                                          tone: 'destructive' as const,
+                                                          onClick: () => {
+                                                              onDelete(lot);
+                                                          },
+                                                      },
+                                                  ]
+                                                : []),
                                         ]}
                                     />
                                 </td>

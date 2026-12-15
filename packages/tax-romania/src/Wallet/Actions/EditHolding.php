@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Kern\TaxRomania\Wallet\Actions;
 
 use DateTimeImmutable;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Kern\TaxRomania\TaxEngine\Services\FinalYearGuard;
 use Kern\TaxRomania\Wallet\DataTransferObjects\EditHoldingInput;
@@ -50,7 +49,7 @@ final readonly class EditHolding
     public function __invoke(EditHoldingInput $input): InvestmentLot
     {
         return DB::transaction(function () use ($input): InvestmentLot {
-            $lot = $this->lockWithItsPosition($input->lotId);
+            $lot = $this->locks->lockWithItsPosition($input->lotId);
             $before = self::facts($lot);
             $costBefore = LotAmounts::minor($lot->units, $lot->price_per_unit) + $lot->fees_minor;
             $units = $input->units ?? $lot->units;
@@ -110,27 +109,6 @@ final readonly class EditHolding
     }
 
     /**
-     * The lot, and every other of its account's lots of the instrument, locked in the order a sale locks
-     * them (`SellHolding`): a sale already running finishes first, and the edit then sees it, or waits for
-     * the edit — so a lot is never moved to before a sale that did not count it. The same order both ways,
-     * so neither waits on the other in a circle.
-     */
-    private function lockWithItsPosition(string $lotId): InvestmentLot
-    {
-        $found = InvestmentLot::query()->findOrFail($lotId);
-
-        $position = InvestmentLot::query()
-            ->where('financial_account_id', $found->financial_account_id)
-            ->where('instrument_id', $found->instrument_id)
-            ->orderBy('bought_on')
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get();
-
-        return $position->firstWhere('id', $lotId) ?? throw (new ModelNotFoundException())->setModel(InvestmentLot::class, [$lotId]);
-    }
-
-    /**
      * The movement that paid for the lot, at its new cost and date — or the link let go, once it is gone.
      * Refused when it is no longer the movement written for the lot as it was, or when it would leave or
      * enter a year already assessed final: that year's figures were computed from what it held.
@@ -153,7 +131,7 @@ final readonly class EditHolding
             return $linked;
         }
 
-        if ($movement->amount_minor !== -$costBefore || $movement->booked_at->toDateString() !== $boughtOnBefore) {
+        if (! DepositMovements::readsAs($movement, $boughtOnBefore, -$costBefore)) {
             throw HoldingRefusedException::because(HoldingRefusal::FUNDING_MOVEMENT_CHANGED);
         }
 

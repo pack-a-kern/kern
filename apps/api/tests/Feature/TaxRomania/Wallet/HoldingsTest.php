@@ -35,6 +35,7 @@ use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
 use Kern\TaxRomania\Wallet\Models\InvestmentLot;
 use Kern\TaxRomania\Wallet\Models\InvestmentLotPayout;
 use Kern\TaxRomania\Wallet\Models\TransactionSplit;
+use Kern\TaxRomania\Wallet\Services\DepositMovements;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -925,4 +926,107 @@ it('refuses a purchase whose payment no longer reads as it was written, and lets
         ->and($edited->funding_transaction_id)->toBeNull()
         ->and(FinancialTransaction::query()->withoutGlobalScope(TenantScope::class)->where('account_id', $account)->count())->toBe(0)
         ->and(editsOf($lot))->toBe(1);
+});
+
+/** @return TestResponse<Response> */
+function deleteLot(TestCase $case, User $user, TaxSubject $subject, string $lot): TestResponse
+{
+    return $case->actingAs($user)->deleteJson("/api/v1/subjects/{$subject->id}/wallet/holdings/{$lot}");
+}
+
+/** A coupon of 7 lei a unit credited to the lot, its money in the lot's account, as the nightly run writes it. */
+function creditedCoupon(TaxSubject $subject, FinancialInstrument $bond, string $lot, string $paidOn = '2026-05-10'): string
+{
+    $coupon = InstrumentPayout::query()->create([
+        'instrument_id' => $bond->id, 'kind' => PayoutKind::COUPON, 'payment_date' => $paidOn, 'amount_per_unit' => '7', 'rate' => '7.00',
+        'status' => PayoutStatus::PAID, 'source' => PayoutSource::ORDER,
+    ]);
+    $movement = app(DepositMovements::class)->write(
+        subjectId: $subject->id,
+        accountId: heldAccount($subject),
+        bookedAt: $paidOn,
+        amountMinor: 7_000,
+        currencyCode: 'RON',
+        description: 'Cupon',
+        category: 'DIVIDENDS_INTEREST',
+    );
+    InvestmentLotPayout::query()->withoutGlobalScope(TenantScope::class)->create([
+        'tax_subject_id' => $subject->id, 'lot_id' => $lot, 'payout_id' => $coupon->id, 'kind' => PayoutKind::COUPON,
+        'paid_on' => $paidOn, 'currency' => 'RON', 'gross_minor' => 7_000, 'net_minor' => 7_000, 'transaction_id' => $movement->id,
+    ]);
+
+    return $movement->id;
+}
+
+it('takes a purchase back with its payment and the payouts credited to it, and records what it was', function (): void {
+    [$user, $subject] = owner();
+    [$lot, $general] = fundedLot($this, $user, $subject);
+    $kept = lotId(buy($this, $user, $subject, instrument(['symbol' => 'KEEP', 'isin' => 'ROKEEP000001', 'name' => 'Pastrat SA', 'issuer_name' => 'Pastrat SA'])));
+    $bond = fidelis();
+    $credited = lotId(buy($this, $user, $subject, $bond, ['units' => '10', 'bought_on' => '2026-01-10']));
+    $coupon = creditedCoupon($subject, $bond, $credited);
+
+    // Credited is no reason to keep it: an edit is refused, a deletion is not.
+    expect(holdings($this, $user, $subject)[$credited]['lockedBy'])->toBe('LOT_CREDITED');
+
+    deleteLot($this, $user, $subject, $lot)->assertNoContent();
+    deleteLot($this, $user, $subject, $credited)->assertNoContent();
+
+    $transactions = FinancialTransaction::query()->withoutGlobalScope(TenantScope::class);
+    expect(array_keys(holdings($this, $user, $subject)))->toBe([$kept])
+        ->and((clone $transactions)->where('account_id', $general)->exists())->toBeFalse()
+        ->and((clone $transactions)->whereKey($coupon)->exists())->toBeFalse()
+        ->and(TransactionSplit::query()->withoutGlobalScope(TenantScope::class)->where('transaction_id', $coupon)->exists())->toBeFalse()
+        ->and(InvestmentLotPayout::query()->withoutGlobalScope(TenantScope::class)->where('lot_id', $credited)->exists())->toBeFalse()
+        ->and(DB::table('audit_events')->whereIn('resource_id', [$lot, $credited])->where('event_type', 'WalletHoldingDeleted')->count())->toBe(2);
+
+    deleteLot($this, $user, $subject, $lot)->assertNotFound();
+});
+
+it('refuses to take back a purchase a sale was computed from', function (): void {
+    approvedSecuritiesRates();
+    [$user, $subject] = owner();
+    $share = instrument();
+    $older = lotId(buy($this, $user, $subject, $share, ['units' => '10', 'bought_on' => '2026-01-10']));
+    $sold = soldIds($this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/holdings/sales", [
+        'account_id' => heldAccount($subject), 'instrument_id' => $share->id, 'units' => '4', 'price_per_unit' => '100', 'sold_on' => '2026-06-01', 'fees_minor' => 0,
+    ])->assertCreated());
+
+    deleteLot($this, $user, $subject, $sold[0])->assertUnprocessable()->assertJsonPath('reason', 'LOT_SOLD');
+    deleteLot($this, $user, $subject, $older)->assertUnprocessable()->assertJsonPath('reason', 'LOT_COUNTED_IN_A_SALE');
+
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->whereIn('id', [$older, $sold[0]])->count())->toBe(2);
+});
+
+it('refuses to take back a purchase whose money is in a year assessed final, or whose payment was changed', function (): void {
+    [$user, $subject] = owner();
+    [$lot, $general] = fundedLot($this, $user, $subject);
+    $bond = fidelis();
+    $credited = lotId(buy($this, $user, $subject, $bond, ['units' => '10', 'bought_on' => '2025-01-10']));
+    creditedCoupon($subject, $bond, $credited, '2025-05-10');
+    TaxAssessment::factory()->final()->create(['tax_subject_id' => $subject->id, 'fiscal_year' => 2025]);
+
+    // Bought in an open year, but credited a coupon in the final one: that year was computed from it.
+    deleteLot($this, $user, $subject, $credited)->assertStatus(409)->assertJsonPath('reason', 'FISCAL_YEAR_IS_FINAL');
+
+    DB::table('financial_transactions')->where('account_id', $general)->update(['amount_minor' => -55_000]);
+    deleteLot($this, $user, $subject, $lot)->assertUnprocessable()->assertJsonPath('reason', 'FUNDING_MOVEMENT_CHANGED');
+
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->whereIn('id', [$lot, $credited])->count())->toBe(2)
+        ->and(DB::table('audit_events')->where('event_type', 'WalletHoldingDeleted')->count())->toBe(0);
+});
+
+it('never takes back another taxpayer’s purchase, and asks again for the password or code first', function (): void {
+    [$alice, $hers] = owner();
+    [$bob, $his] = owner();
+    $lot = lotId(buy($this, $alice, $hers, instrument()));
+
+    deleteLot($this, $bob, $his, $lot)->assertNotFound();
+    deleteLot($this, $bob, $hers, $lot)->assertForbidden();
+
+    withAuthenticator($alice);
+    forgetVerification();
+    deleteLot($this, $alice, $hers, $lot)->assertForbidden();
+
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->whereKey($lot)->exists())->toBeTrue();
 });

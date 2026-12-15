@@ -1188,6 +1188,10 @@ export const ro = {
                 'Corectează ce ai introdus. Dacă ai plătit-o dintr-un cont urmărit, plata trece la noul cost și la noua dată.',
             edited: 'Achiziție actualizată.',
             locked: 'Nu poate fi editată — de ce?',
+            deleteTitle: 'Ștergi această achiziție?',
+            deleteHint:
+                'Se șterge împreună cu plata ei și cu cupoanele sau dividendele primite. Adaug-o din nou cu locul sau instrumentul corect: plata se înregistrează din nou, iar cupoanele și dividendele se creditează din nou peste noapte.',
+            deleted: 'Achiziție ștearsă.',
             refusals: {
                 TEZAUR_ENDS_AT_MATURITY: 'Un titlu Tezaur nu poate fi vândut înainte: se termină la scadență.',
                 NOT_ENOUGH_UNITS: 'Sunt mai multe unități decât deține contul.',

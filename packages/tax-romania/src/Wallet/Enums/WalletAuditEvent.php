@@ -46,6 +46,12 @@ enum WalletAuditEvent: string
     /** A purchase's units, price, date or fees corrected, while nothing had been computed from it. */
     case HOLDING_EDITED = 'WalletHoldingEdited';
 
+    /**
+     * A purchase taken back, with the money it moved: its payment and the payouts credited to it. Its facts
+     * ride in the payload — the row is gone, and this entry is what is left of it.
+     */
+    case HOLDING_DELETED = 'WalletHoldingDeleted';
+
     /** Units sold before maturity, first in first out; the lot sold from is the resource. */
     case HOLDING_SOLD = 'WalletHoldingSold';
 
@@ -114,7 +120,7 @@ enum WalletAuditEvent: string
             self::TAGS_MERGED,
             self::COUNTERPARTY_UPDATED, self::COUNTERPARTIES_MERGED, self::COUNTERPARTIES_FORGOTTEN => 'Counterparty',
             self::TAG_DELETED => 'Tag',
-            self::HOLDING_ADDED, self::HOLDING_EDITED, self::HOLDING_SOLD => 'InvestmentLot',
+            self::HOLDING_ADDED, self::HOLDING_EDITED, self::HOLDING_DELETED, self::HOLDING_SOLD => 'InvestmentLot',
             self::STATEMENT_IMPORTED,
             self::STATEMENT_IMPORT_UNDONE,
             self::STATEMENT_IMPORT_DELETED,

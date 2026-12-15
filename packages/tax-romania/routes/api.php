@@ -64,6 +64,7 @@ use Kern\TaxRomania\Http\Controllers\TaxEngine\UnlockFiscalYearController;
 use Kern\TaxRomania\Http\Controllers\Wallet\AddHoldingController;
 use Kern\TaxRomania\Http\Controllers\Wallet\ClassifyTransactionController;
 use Kern\TaxRomania\Http\Controllers\Wallet\DeleteAccountController;
+use Kern\TaxRomania\Http\Controllers\Wallet\DeleteHoldingController;
 use Kern\TaxRomania\Http\Controllers\Wallet\DeleteTagController;
 use Kern\TaxRomania\Http\Controllers\Wallet\DeleteTransactionController;
 use Kern\TaxRomania\Http\Controllers\Wallet\ExportWalletReportsController;
@@ -209,6 +210,9 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
     // A purchase corrected while nothing was computed from it yet (`EditHolding`). It moves the money that
     // paid for it and every figure counted from it: asked again for the password or code, as a sale is.
     Route::patch('wallet/holdings/{lot}', UpdateHoldingController::class)->where('lot', '[0-9a-f-]{36}')->middleware('verify-recent');
+    // A purchase taken back, with its payment and the payouts credited to it (`DeleteHolding`): the way to
+    // fix the place or the instrument. Past undoing, so asked again for the password or code.
+    Route::delete('wallet/holdings/{lot}', DeleteHoldingController::class)->where('lot', '[0-9a-f-]{36}')->middleware('verify-recent');
     // A sale records a taxable gain and what was withheld from it: asked again for the password or code.
     Route::post('wallet/holdings/sales', SellHoldingController::class)->middleware('verify-recent');
 

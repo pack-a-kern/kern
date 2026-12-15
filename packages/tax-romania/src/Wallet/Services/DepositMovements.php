@@ -94,6 +94,18 @@ final readonly class DepositMovements
     }
 
     /**
+     * Whether a movement is still the one written here for that day and amount: the system's row, one
+     * split. One a person split, retyped or took over is theirs, and is not rewritten or removed for them.
+     */
+    public static function readsAs(FinancialTransaction $movement, string $bookedAt, int $amountMinor): bool
+    {
+        return $movement->source === RecordSource::SYSTEM
+            && $movement->amount_minor === $amountMinor
+            && $movement->booked_at->toDateString() === $bookedAt
+            && self::splitsOf($movement)->count() === 1;
+    }
+
+    /**
      * A movement written here, moved to another day and amount — its one split with it. False, and nothing
      * changed, once it is no longer the movement written: a person split it, or it became a person's row.
      */
