@@ -50,7 +50,7 @@
 # image lagged a Go security release (net/http GO-2026-6859, fixed in 1.27.4). go.mod's `go` line is the
 # floor, so an older toolchain refuses rather than build the binary without the fix. `govulncheck ./...`
 # in docker/caddy/build with this image says which advisories the binary reaches.
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS builder
 WORKDIR /src
 COPY docker/caddy/build/ ./
 RUN go mod download \

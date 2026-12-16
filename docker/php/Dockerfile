@@ -139,6 +139,9 @@ COPY --from=ext-builder /usr/local/etc/php/conf.d /usr/local/etc/php/conf.d
 #
 # glibc comes at 2.41-12+deb13u4, flagged for CVE-2026-136270 (HIGH), fixed in Debian's +deb13u6
 # (2026-12-09). Drop libc6 and libc-bin once a base ships it.
+#
+# shadow comes at 1:4.17.4-2, flagged for CVE-2026-150246 (HIGH), fixed in Debian's 1:4.17.5-0+deb13u1
+# (2026-12-16). Drop login.defs and passwd once a base ships it.
 RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -160,6 +163,8 @@ RUN apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
         openssl-provider-legacy=3.5.10-1~deb13u1 \
         libc6=2.41-12+deb13u6 \
         libc-bin=2.41-12+deb13u6 \
+        login.defs=1:4.17.5-0+deb13u1 \
+        passwd=1:4.17.5-0+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-kern.ini
