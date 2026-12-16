@@ -62,6 +62,12 @@ Checked: **2026-09-07**
 > `guzzlehttp/psr7`, `laravel/prompts`, Symfony 8.2.0 → 8.2.1 and two polyfills; `composer audit`
 > clean afterwards.
 
+> **Security bump 2026-12-16:** `symfony/http-foundation`, `http-kernel`, `routing`, `serializer`,
+> `mime`, `mailer` and `error-handler` → **8.2.2** for the 34 advisories published 2026-12-16 (among
+> them CVE-2026-149628, CVE-2026-151726, CVE-2026-149630, high and medium), with
+> `symfony/dependency-injection` 8.2.0 → 8.2.2, which the new `http-kernel` requires. Nothing else in
+> the lock moved; `composer audit` clean afterwards.
+
 > **Host gotcha:** this machine's CLI PHP is 8.3, but Pest 5 needs ^8.4. Pin the target runtime in
 > `composer.json` so resolution matches the container, not the host:
 > `"config": { "platform": { "php": "8.5.10" } }`
