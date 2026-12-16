@@ -33,6 +33,7 @@ import {
     UserRound,
     Tag as TagIcon,
     Trash2,
+    Undo2,
     UsersRound,
     WalletCards,
     X,
@@ -766,6 +767,27 @@ export default function WalletTransactions(): JSX.Element {
         );
     }
 
+    /**
+     * A move undone: its outgoing half deleted, which takes the incoming half with it and clears the mark
+     * on every payout it took — their money back in the investments account.
+     */
+    const undoMove = async (moveId: string | undefined): Promise<void> => {
+        if (moveId === undefined) {
+            return;
+        }
+
+        try {
+            await deleteTransaction(subjectId, moveId);
+            toast.success(t((d) => d.pages.walletTransactions.move.undone));
+            setReloadKey((current) => current + 1);
+        } catch (cause) {
+            toast.error(
+                t((d) => d.common.deleteFailed),
+                { description: describeApiFailure(cause, t) },
+            );
+        }
+    };
+
     const deleteSelected = async (): Promise<void> => {
         setBulkDeleting(true);
 
@@ -1416,7 +1438,11 @@ export default function WalletTransactions(): JSX.Element {
                             {rows.map((transaction) => (
                                 <tr
                                     key={transaction.id}
-                                    className={cn(selection.has(transaction.id) && 'row-selected')}
+                                    className={cn(
+                                        selection.has(transaction.id) && 'row-selected',
+                                        // A payout moved on: still the income it was, its money elsewhere now.
+                                        transaction.movedBy !== null && 'row-moved',
+                                    )}
                                 >
                                     {/* Not `col-hide`: hidden on a phone, nothing can be ticked
                                         there, and bulk delete lives behind a menu that appears only
@@ -1444,21 +1470,51 @@ export default function WalletTransactions(): JSX.Element {
                                         {/* Block rows, not inline ones: an `inline-flex` span leaves
                                             the next inline box free to sit beside it, which put the
                                             payee on the date's own line. */}
-                                        <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                        {/* The date narrows the list to that day — the period
+                                            filter, from and to that day. */}
+                                        <button
+                                            type="button"
+                                            className="flex items-center gap-1.5 whitespace-nowrap hover:underline"
+                                            title={t((d) => d.pages.walletTransactions.filters.onlyDay).replace(
+                                                '{date}',
+                                                formatDate(transaction.bookedAt, locale),
+                                            )}
+                                            onClick={() => {
+                                                narrow(() => {
+                                                    setFrom(transaction.bookedAt);
+                                                    setTo(transaction.bookedAt);
+                                                });
+                                            }}
+                                        >
                                             {/* At every width, like the bank under the account two
                                                 cells along. The mark is what tells the two lines
                                                 apart once they share a column — the header above can
                                                 only name one of them. */}
                                             <CalendarDays className="size-3 shrink-0 opacity-60" aria-hidden="true" />
                                             {formatDate(transaction.bookedAt, locale)}
-                                        </div>
+                                        </button>
+                                        {/* The payee narrows the list to that payee — the payee
+                                            filter, filled in, as if typed. */}
                                         {transaction.counterparty === null ? null : (
-                                            <div className="note flex items-center gap-1">
+                                            <button
+                                                type="button"
+                                                className="note flex max-w-full items-center gap-1 text-left hover:underline"
+                                                title={t((d) => d.pages.walletTransactions.filters.onlyPayee).replace(
+                                                    '{payee}',
+                                                    transaction.counterparty,
+                                                )}
+                                                onClick={() => {
+                                                    const payee = transaction.counterparty ?? '';
+
+                                                    narrow(() => {
+                                                        setCounterparty(payee);
+                                                        setCounterpartyTyped(payee);
+                                                    });
+                                                }}
+                                            >
                                                 <UsersRound className="size-3 shrink-0" aria-hidden="true" />
-                                                <span className="cell-name" title={transaction.counterparty}>
-                                                    {transaction.counterparty}
-                                                </span>
-                                            </div>
+                                                <span className="cell-name">{transaction.counterparty}</span>
+                                            </button>
                                         )}
                                     </td>
                                     {/* The account, and beneath it the bank. Both answer "where", and
@@ -1496,14 +1552,39 @@ export default function WalletTransactions(): JSX.Element {
                                             the lines below the first read as a muted note, like the
                                             payee under the date. A hand-typed description has no
                                             newline and renders as the single line it always was. */}
-                                        {transaction.description.split('\n').map((line, index) => (
-                                            <div key={index} className={index === 0 ? undefined : 'note'}>
-                                                {line}
+                                        {transaction.description.split('\n').map((line, index) =>
+                                            index === 0 ? (
+                                                /* The bank's line behind an imported row, as a mark at
+                                                   the end of its first line; a typed one has none. */
+                                                <div key={index} className="flex items-start gap-1.5">
+                                                    <span className="min-w-0">{line}</span>
+                                                    {transaction.sourceLine === null ? null : (
+                                                        <StatementLine line={transaction.sourceLine} />
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <div key={index} className="note">
+                                                    {line}
+                                                </div>
+                                            ),
+                                        )}
+                                        {/* A payout a move took on: where its money went, and when —
+                                            the move's own row is not listed, this says it. */}
+                                        {transaction.movedBy === null ? null : (
+                                            <div className="mt-1">
+                                                <Pill tone="accent">
+                                                    <ArrowLeftRight aria-hidden="true" />
+                                                    {t((d) => d.pages.walletTransactions.move.movedOn)
+                                                        .replace(
+                                                            '{account}',
+                                                            movedWithName(transaction.movedBy.accountId),
+                                                        )
+                                                        .replace(
+                                                            '{date}',
+                                                            formatDate(transaction.movedBy.bookedAt, locale),
+                                                        )}
+                                                </Pill>
                                             </div>
-                                        ))}
-                                        {/* Only on a row an import made; a typed one has no line behind it. */}
-                                        {transaction.sourceLine === null ? null : (
-                                            <StatementLine line={transaction.sourceLine} />
                                         )}
                                         {/* Half of a move: where the money went, or came from. */}
                                         {transaction.movedWithAccountId === null ? null : (
@@ -1612,6 +1693,21 @@ export default function WalletTransactions(): JSX.Element {
                                                               },
                                                           ]
                                                         : []),
+                                                    // A payout moved on: the move undone, its money back here.
+                                                    ...(transaction.movedBy === null
+                                                        ? []
+                                                        : [
+                                                              {
+                                                                  key: 'undo-move',
+                                                                  label: (
+                                                                      <Undo2 className="size-3.5" aria-hidden="true" />
+                                                                  ),
+                                                                  title: t((d) => d.pages.walletTransactions.move.undo),
+                                                                  onClick: () => {
+                                                                      void undoMove(transaction.movedBy?.transactionId);
+                                                                  },
+                                                              },
+                                                          ]),
                                                     // Half of a move is changed only by deleting the move.
                                                     ...(transaction.movedWithAccountId !== null
                                                         ? []

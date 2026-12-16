@@ -46,6 +46,9 @@ it('reads every issue a Fidelis order’s final terms set, as the order sets the
         ->and($first->ratePercent)->toBe('7.60')
         ->and($first->issueDate->format('Y-m-d'))->toBe('2026-10-14')
         ->and($first->maturityDate->format('Y-m-d'))->toBe('2028-10-14')
+        // "Perioada ofertei: 2 octombrie 2026-9 octombrie 2026": days before the issue date.
+        ->and($first->offerStartsOn?->format('Y-m-d'))->toBe('2026-10-02')
+        ->and($first->offerEndsOn?->format('Y-m-d'))->toBe('2026-10-09')
         ->and(dates($first, PayoutKind::COUPON))->toBe(['2027-10-14', '2028-10-14'])
         ->and($first->payouts[0]->recordDate?->format('Y-m-d'))->toBe('2027-10-05')
         ->and(dates($first, PayoutKind::PRINCIPAL))->toBe(['2028-10-14'])
@@ -144,6 +147,17 @@ it('reads a Fidelis order however it words what it prints the same', function (a
     'its annex opening with a mark' => [['<span class="A_PAR">TERMENI FINALI' => '<span class="A_PAR">+ TERMENI FINALI'], '7.60'],
 ]);
 
+it('reads when a Fidelis issue can be subscribed, however the older terms space it, and none where it does not read', function (): void {
+    // 2021: "22 iunie 2021- 12 iulie 2021", a space after the dash.
+    $older = TreasuryOrderParser::fidelis(order('fidelis-terms-2021'))[1];
+    $unread = TreasuryOrderParser::fidelis(order('fidelis-terms', ['2 octombrie 2026-9 octombrie 2026' => 'în curând']))[0];
+
+    expect([$older->offerStartsOn?->format('Y-m-d'), $older->offerEndsOn?->format('Y-m-d')])->toBe(['2021-06-22', '2021-07-12'])
+        // The bond still reads: only when it could be bought is not known.
+        ->and([$unread->offerStartsOn, $unread->offerEndsOn])->toBe([null, null])
+        ->and($unread->symbol)->toBe('R2810B');
+});
+
 it('reads every issue a Tezaur prospectus launches, each coupon with its period', function (): void {
     $issues = TreasuryOrderParser::tezaur(order('tezaur-prospectus'));
     $three = $issues[1];
@@ -155,6 +169,8 @@ it('reads every issue a Tezaur prospectus launches, each coupon with its period'
         ->and($three->ratePercent)->toBe('7.00')
         ->and($three->issueDate->format('Y-m-d'))->toBe('2026-11-10')
         ->and($three->maturityDate->format('Y-m-d'))->toBe('2029-11-10')
+        ->and($three->offerStartsOn?->format('Y-m-d'))->toBe('2026-10-05')
+        ->and($three->offerEndsOn?->format('Y-m-d'))->toBe('2026-11-06')
         // A payment on a day that is not a working day moves, as the schedule prints it.
         ->and(dates($three, PayoutKind::COUPON))->toBe(['2027-11-10', '2028-11-10', '2029-11-12'])
         ->and($three->payouts[0]->periodStart?->format('Y-m-d'))->toBe('2026-11-10')

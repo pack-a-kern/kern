@@ -39,6 +39,8 @@ use Kern\Platform\Crypto\Concerns\HasUuidPrimaryKey;
  * @property string|null $terms_document_id
  * @property Carbon|null $listing_read_at
  * @property Carbon|null $history_read_at when its past prices were read from BVB's chart; null, never
+ * @property Carbon|null $offer_starts_on the first day a government bond can be subscribed; null, unknown
+ * @property Carbon|null $offer_ends_on the last day it can be subscribed — days before its issue date
  */
 final class FinancialInstrument extends Model
 {
@@ -51,7 +53,7 @@ final class FinancialInstrument extends Model
         'kind', 'programme', 'isin', 'symbol', 'issue_code', 'name', 'issuer_name', 'currency', 'face_value',
         'rate', 'issue_date', 'maturity_date', 'market', 'status', 'subscribed_value_minor',
         'subscriptions_count', 'subscriptions_read_at', 'terms_document_id', 'listing_read_at',
-        'history_read_at',
+        'history_read_at', 'offer_starts_on', 'offer_ends_on',
     ];
 
     /** @var array<string, string> */
@@ -69,6 +71,8 @@ final class FinancialInstrument extends Model
         'subscriptions_read_at' => 'datetime',
         'listing_read_at' => 'datetime',
         'history_read_at' => 'datetime',
+        'offer_starts_on' => 'date',
+        'offer_ends_on' => 'date',
     ];
 
     /**

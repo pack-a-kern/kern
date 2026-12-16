@@ -34,7 +34,12 @@ function open(onMoved = vi.fn()) {
     render(
         <MoveMoneyDialog
             subjectId="subject-1"
-            source={{ accountId: 'broker-ron', currencyCode: 'RON', totalMinor: 10_000 }}
+            source={{
+                accountId: 'broker-ron',
+                currencyCode: 'RON',
+                totalMinor: 10_000,
+                transactionIds: ['tx-a', 'tx-b'],
+            }}
             count={2}
             accounts={accounts}
             onClose={vi.fn()}
@@ -72,6 +77,8 @@ describe('moving money out of an investments account', () => {
             toAccountId: 'general',
             amountMinor: 8_450,
             bookedAt: new Date().toISOString().slice(0, 10),
+            // The ticked payouts go with the move, to be shown as moved.
+            transactionIds: ['tx-a', 'tx-b'],
         });
         expect(onMoved).toHaveBeenCalled();
     });

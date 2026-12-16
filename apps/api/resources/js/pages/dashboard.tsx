@@ -25,6 +25,7 @@ import { getWalletOverview } from '../api/walletApi';
 import { apiRequest } from '../lib/http';
 import BankMark from '../components/wallet/BankMark';
 import { Chart } from '../components/Chart';
+import { OpenOffersCard } from '../components/investments/OpenOffersCard';
 import { EmptyState, IconBadge, Kpi, Page, Panel, PanelButton, PanelSelect, Pill } from '../components/panel';
 import { Skeleton } from '../components/ui/skeleton';
 import { useRememberedState } from '../hooks/useRememberedState';
@@ -758,6 +759,8 @@ export default function Dashboard(): JSX.Element {
                         )}
                     </Panel>
                 </div>
+
+                <OpenOffersCard />
 
                 <div className="grid gap-4 lg:grid-cols-2">
                     {/*

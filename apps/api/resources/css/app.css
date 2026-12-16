@@ -2685,6 +2685,50 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
     grid-template-rows: minmax(0, 1fr) auto auto;
 }
 
+/* A table printed in a law — a document's table, not a list of records.
+ *
+ * Not `.data-table`: that one keeps every cell on one line and grows each column to its longest
+ * (`min-width: max-content`), right for ids and amounts, but a law's cells are sentences — a
+ * Fidelis order's terms ran a screen and more wide. Here text wraps within the width there is, on
+ * the gazette's own grid; a cell keeps a floor, so a table of many columns scrolls in its
+ * `.table-wrap` rather than crushing its words a letter a line. */
+.law-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+    line-height: 1.5;
+}
+.law-table th,
+.law-table td {
+    min-width: 7rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+    white-space: pre-line;
+    overflow-wrap: break-word;
+}
+.law-table th {
+    background: var(--table-head);
+    color: var(--foreground);
+    font-weight: 600;
+}
+.law-table td {
+    color: var(--muted-foreground);
+}
+/* Terms set as label and value, two columns a row: the label a steady column, the value the rest. */
+.law-table.is-pairs td:first-child:not(:only-child) {
+    width: 34%;
+    color: var(--secondary-foreground);
+    font-weight: 500;
+}
+/* A row of one cell across the table heads the rows under it: "RAMBURSAREA VALORII NOMINALE". */
+.law-table td.is-band {
+    background: var(--table-head);
+    color: var(--foreground);
+    font-weight: 600;
+}
+
 /* A kind's ink, and a wash of it behind — on a card's mark, a type's pill, a kind's tab. */
 .tone {
     color: var(--tone);
@@ -4718,6 +4762,29 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
     color: var(--destructive);
 }
 
+/* A payout a move took on, greyed and struck through, the whole line: still the income it was, but its
+ * money is no longer in this account. The line is in the danger token, drawn as each cell's background
+ * so it runs unbroken from the first column to the amount and beyond; the tick box and the actions are
+ * left clear, so Undo reads as a button, not as part of what is crossed out. Set as `background-image`
+ * alone, and more specific than the hover rule, so pointing at the row lights it without losing the
+ * line. A stacked phone row is a card, not a line, and keeps only the grey. */
+.data-table tbody tr.row-moved:not(.row-selected) td,
+.data-table tbody tr.row-moved:not(.row-selected) td:is(.is-in, .is-out) {
+    color: var(--muted-foreground);
+}
+
+@media (width >= 40rem) {
+    .data-table tbody tr.row-moved td:not(:first-child, :last-child) {
+        background-image: linear-gradient(
+            color-mix(in srgb, var(--destructive) 70%, transparent),
+            color-mix(in srgb, var(--destructive) 70%, transparent)
+        );
+        background-repeat: no-repeat;
+        background-position: left center;
+        background-size: 100% 1.5px;
+    }
+}
+
 /* A column of figures, headed by a label over its own digits.
  *
  * Needed as a class rather than a `text-right` utility because `.data-table th` sets `text-align`
@@ -4968,6 +5035,21 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
        row of buttons that are all alike should stay where the eye already is — at the right. */
     .data-table-stack td.col-actions-split > div {
         justify-content: space-between;
+    }
+
+    /* A row ticked by a box before its name: the box and the pinned actions share the first line, and
+       the name takes the line under them whole. Nothing is pinned beside it there, so the width kept
+       clear for the actions — and the height that keeps the next line off them — are given back. */
+    .data-table-stack tbody tr > td.w-8:first-child + td.col-primary {
+        min-height: 0;
+        padding-right: 0;
+    }
+    /* That first line is as tall as the actions pinned on it, the box centred in it, so the name starts
+       under the buttons rather than behind them. */
+    .data-table-stack tbody tr > td.w-8:first-child:has(+ td.col-primary) {
+        display: flex;
+        align-items: center;
+        min-height: var(--ctl-h);
     }
 
     /* Nothing is pinned in this row's corner, so its name may have the width back. */

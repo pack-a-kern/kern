@@ -488,6 +488,12 @@ final readonly class WalletQuery
      * symptom would be a filter offering a choice that returns nothing, which is the one thing it
      * exists to prevent.
      *
+     * The outgoing half of a move is left out too when the payouts it took come to exactly what it moved:
+     * they say it, each "moved to General" with the move's undo, so the investments account reads one row a
+     * payout rather than the payout and, apart from it, the same money leaving. A move of a round sum other
+     * than theirs stays listed — hidden, the account would read less money gone than went. The incoming
+     * half always stays: it is the money arriving in the other account, that account's own row.
+     *
      * @return \Illuminate\Database\Eloquent\Builder<FinancialTransaction>
      */
     private function listedTransactions(): Builder
@@ -501,7 +507,14 @@ final readonly class WalletQuery
                             ->whereColumn('transaction_splits.transaction_id', 'financial_transactions.id')
                             ->where('category_code', DepositMovements::TRANSFER);
                     });
-            });
+            })
+            // Bracketed whole: an `or` left loose would escape every condition before it, the taxpayer's
+            // scope among them.
+            ->whereRaw(
+                '(not exists (select 1 from financial_transactions as taken where taken.moved_by_transaction_id = financial_transactions.id) '
+                . 'or (select sum(taken.amount_minor) from financial_transactions as taken '
+                . 'where taken.moved_by_transaction_id = financial_transactions.id) <> -financial_transactions.amount_minor)',
+            );
     }
 
     /**
@@ -673,8 +686,26 @@ final readonly class WalletQuery
             ? []
             : FinancialTransaction::query()->whereKey($pairIds)->pluck('account_id', 'id')->map(self::str(...))->all();
 
+        // Where a payout a move took went, and when: the account and day of that move's incoming half,
+        // which names the outgoing one as its pair.
+        $moveIds = array_values(array_unique(array_filter(array_map(
+            static fn (FinancialTransaction $transaction): ?string => $transaction->moved_by_transaction_id,
+            $transactions,
+        ))));
+        /** @var array<string, array{account: string, on: string}> $moveDestinations */
+        $moveDestinations = [];
+
+        if ($moveIds !== []) {
+            foreach (FinancialTransaction::query()->whereIn('paired_transaction_id', $moveIds)->get(['account_id', 'paired_transaction_id', 'booked_at']) as $arrival) {
+                $moveDestinations[self::str($arrival->paired_transaction_id)] = [
+                    'account' => self::str($arrival->account_id),
+                    'on' => $arrival->booked_at->toDateString(),
+                ];
+            }
+        }
+
         return array_map(
-            function (FinancialTransaction $transaction) use ($names, $kinds, $places, $splits, $banks, $tags, $pairAccounts): TransactionSummary {
+            function (FinancialTransaction $transaction) use ($names, $kinds, $places, $splits, $banks, $tags, $pairAccounts, $moveDestinations): TransactionSummary {
                 $accountId = self::str($transaction->account_id);
 
                 return new TransactionSummary(
@@ -701,6 +732,9 @@ final readonly class WalletQuery
                     movedWithAccountId: $transaction->paired_transaction_id === null
                         ? null
                         : ($pairAccounts[$transaction->paired_transaction_id] ?? null),
+                    movedBy: $transaction->moved_by_transaction_id === null || ! isset($moveDestinations[$transaction->moved_by_transaction_id])
+                        ? null
+                        : ['transaction_id' => $transaction->moved_by_transaction_id, 'account_id' => $moveDestinations[$transaction->moved_by_transaction_id]['account'], 'booked_at' => $moveDestinations[$transaction->moved_by_transaction_id]['on']],
                 );
             },
             $transactions,

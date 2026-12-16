@@ -52,7 +52,13 @@ final class MoveMoneyController
             'amount_minor' => ['required', 'integer', 'min:1'],
             // Money is moved when it has been: a day still to come is a plan, not a movement.
             'booked_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            // The payouts ticked to move, marked as moved by it. Whether each can be is the ledger's to
+            // say, under the account's lock — the action's.
+            'transaction_ids' => ['sometimes', 'array', 'max:500'],
+            'transaction_ids.*' => ['required', 'uuid', 'distinct'],
         ]);
+        /** @var list<string> $payoutIds */
+        $payoutIds = array_values(array_map(strval(...), (array) ($validated['transaction_ids'] ?? [])));
 
         try {
             $halves = $move(
@@ -62,6 +68,7 @@ final class MoveMoneyController
                 amountMinor: (int) $validated['amount_minor'],
                 bookedAt: (string) $validated['booked_at'],
                 actorId: self::actorId($request),
+                payoutIds: $payoutIds,
             );
         } catch (MoveExceedsBalanceException $exception) {
             return response()->json([

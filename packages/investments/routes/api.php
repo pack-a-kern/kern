@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 use Kern\Investments\Http\Controllers\ListInstrumentPayoutsController;
 use Kern\Investments\Http\Controllers\ListInstrumentPricesController;
 use Kern\Investments\Http\Controllers\ListInstrumentsController;
+use Kern\Investments\Http\Controllers\ListOpenOffersController;
 use Kern\Investments\Http\Controllers\ListPayoutsController;
 use Kern\Investments\Http\Controllers\RefreshIssuerProfileController;
 use Kern\Investments\Http\Controllers\ShowInstrumentController;
@@ -24,6 +25,7 @@ use Kern\Investments\Http\Controllers\ShowIssuerProfileController;
 
 Route::prefix('v1/investments')->middleware(['auth:web', 'throttle:investments-reads-per-user'])->group(function (): void {
     Route::get('instruments', ListInstrumentsController::class);
+    Route::get('offers', ListOpenOffersController::class);
     Route::get('instruments/{instrument}', ShowInstrumentController::class)->whereUuid('instrument');
     Route::get('instruments/{instrument}/prices', ListInstrumentPricesController::class)->whereUuid('instrument');
     Route::get('instruments/{instrument}/payouts', ListInstrumentPayoutsController::class)->whereUuid('instrument');

@@ -17,6 +17,9 @@ final readonly class OrderIssue
      * @param numeric-string $faceValue
      * @param numeric-string $ratePercent
      * @param non-empty-list<OrderPayout> $payouts every coupon, then the repayment
+     * @param DateTimeImmutable|null $offerStartsOn the first day it can be subscribed, as the order sets it
+     * @param DateTimeImmutable|null $offerEndsOn the last day it can be subscribed; null both, for an order
+     *                                            that gives no period that reads
      */
     public function __construct(
         public Programme $programme,
@@ -29,6 +32,8 @@ final readonly class OrderIssue
         public DateTimeImmutable $issueDate,
         public DateTimeImmutable $maturityDate,
         public array $payouts,
+        public ?DateTimeImmutable $offerStartsOn = null,
+        public ?DateTimeImmutable $offerEndsOn = null,
     ) {
     }
 }

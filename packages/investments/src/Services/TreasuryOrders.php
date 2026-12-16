@@ -114,6 +114,8 @@ final readonly class TreasuryOrders
             'rate' => $issue->ratePercent,
             'issue_date' => $issue->issueDate,
             'maturity_date' => $issue->maturityDate,
+            'offer_starts_on' => $issue->offerStartsOn,
+            'offer_ends_on' => $issue->offerEndsOn,
             // Fidelis is listed on BVB from its first trading day; Tezaur is never listed.
             'market' => $issue->programme === Programme::FIDELIS ? Market::BVB : null,
             'status' => match (true) {

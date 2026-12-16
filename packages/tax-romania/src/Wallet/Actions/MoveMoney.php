@@ -40,6 +40,15 @@ use Kern\TaxRomania\Wallet\Services\WalletAudit;
  * Each row is described by the other account's name, as a deposit's movements are by the deposit's
  * ({@see DepositMovements::nameOf()}): a sentence stored in the ledger would be one language frozen into data.
  *
+ * ## The payouts it took
+ *
+ * The rows the person ticked to move — a coupon, a dividend — are marked with the move's outgoing half
+ * (`moved_by_transaction_id`), so the list shows them as moved on. Only money that came into this account
+ * by the move's day, not itself half of a move and not moved already, is taken; anything else refuses the
+ * whole move. The amount moved may be a round sum other than theirs: the list hides the outgoing half only
+ * when the payouts it took come to exactly what it moved ({@see \Kern\TaxRomania\Wallet\Queries\WalletQuery}).
+ * Deleting the move clears the marks.
+ *
  * ## Never more than it holds
  *
  * A move takes its money out of every balance from its day on, so it is refused when the account would go
@@ -56,6 +65,7 @@ final readonly class MoveMoney
     }
 
     /**
+     * @param  list<string>  $payoutIds  the rows the money came in by, marked as moved by this move
      * @return array{out: FinancialTransaction, in: FinancialTransaction}
      */
     public function __invoke(
@@ -65,6 +75,7 @@ final readonly class MoveMoney
         int $amountMinor,
         string $bookedAt,
         ?string $actorId = null,
+        array $payoutIds = [],
     ): array {
         if ($amountMinor <= 0) {
             throw MoveNotPossibleException::because('A move takes a positive amount.');
@@ -77,7 +88,7 @@ final readonly class MoveMoney
         // Both halves are on one day, so one year is asked about.
         $this->finalYears->assertYearIsOpen($subjectId, new DateTimeImmutable($bookedAt));
 
-        return DB::transaction(function () use ($subjectId, $fromAccountId, $toAccountId, $amountMinor, $bookedAt, $actorId): array {
+        return DB::transaction(function () use ($subjectId, $fromAccountId, $toAccountId, $amountMinor, $bookedAt, $actorId, $payoutIds): array {
             // Tenant-scoped: another subject's account is not found, and not found refuses.
             $from = FinancialAccount::query()->lockForUpdate()->findOrFail($fromAccountId);
             $to = FinancialAccount::query()->findOrFail($toAccountId);
@@ -89,6 +100,9 @@ final readonly class MoveMoney
                 throw MoveExceedsBalanceException::fromThatDayOn();
             }
 
+            // Read under the account's lock, which every move takes: two moves cannot both take one payout.
+            $payouts = self::payouts($from->id, $payoutIds, $bookedAt);
+
             $out = self::half($subjectId, $from->id, $bookedAt, -$amountMinor, $currency, DepositMovements::nameOf($to));
             $in = self::half($subjectId, $to->id, $bookedAt, $amountMinor, $currency, DepositMovements::nameOf($from));
 
@@ -96,6 +110,13 @@ final readonly class MoveMoney
             $out->save();
             $in->paired_transaction_id = $out->id;
             $in->save();
+
+            // Every one checked is marked, or the move is undone with the transaction: a payout deleted
+            // between the check and this — its row not locked — must not leave a move marked short.
+            if ($payouts !== [] && FinancialTransaction::query()->whereKey($payouts)->whereNull('moved_by_transaction_id')
+                ->update(['moved_by_transaction_id' => $out->id]) !== count($payouts)) {
+                throw MoveNotPossibleException::because('A payout to move changed while it was being moved.');
+            }
 
             $this->audit->record(
                 subjectId: $subjectId,
@@ -112,11 +133,45 @@ final readonly class MoveMoney
                     'amount_minor' => $amountMinor,
                     'currency_code' => $currency,
                     'booked_at' => $bookedAt,
+                    // The payouts it took, by id: an audit entry holds single values.
+                    ...($payouts === [] ? [] : ['payout_transaction_ids' => implode(',', $payouts)]),
                 ],
             );
 
             return ['out' => $out, 'in' => $in];
         });
+    }
+
+    /**
+     * The payouts a move takes, every one money that came into this account by the move's day and is free
+     * to go: not half of a move, not moved already. Tenant-scoped, so another taxpayer's row is not found — and a row not
+     * found, like any other that cannot be taken, refuses the move rather than being skipped.
+     *
+     * @param  list<string>  $ids
+     * @return list<string>
+     */
+    private static function payouts(string $accountId, array $ids, string $bookedAt): array
+    {
+        $ids = array_values(array_unique($ids));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $taken = FinancialTransaction::query()
+            ->whereKey($ids)
+            ->where('account_id', $accountId)
+            ->where('amount_minor', '>', 0)
+            ->whereDate('booked_at', '<=', $bookedAt)
+            ->whereNull('paired_transaction_id')
+            ->whereNull('moved_by_transaction_id')
+            ->count();
+
+        if ($taken !== count($ids)) {
+            throw MoveNotPossibleException::because('Only money that came into this account, and is not moved already, is moved.');
+        }
+
+        return $ids;
     }
 
     /** The currency the move is in — the investments account's own — once both accounts can take it. */

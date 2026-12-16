@@ -472,6 +472,11 @@ export interface Dictionary {
         rejectedNotice: string;
         loadingPreview: string;
         unsupportedPreview: string;
+        /** A file shown as a card, not inline: `{type}` is its extension, upper-cased. */
+        fileKind: string;
+        download: string;
+        /** Under a statement shown as a table, when it was cut short: `{count}` is substituted. */
+        previewFirstRows: string;
         openInNewTab: string;
         proposedExtractions: string;
         proposedExtractionsHint: string;
@@ -775,6 +780,23 @@ export interface Dictionary {
             noDepositsHint: string;
             nothingMaturing: string;
             nothingMaturingHint: string;
+            offers: {
+                title: string;
+                available: string;
+                availableOne: string;
+                open: string;
+                daysLeft: string;
+                oneDayLeft: string;
+                lastDay: string;
+                issued: string;
+                issues: string;
+                issuesOne: string;
+                term: string;
+                termHead: string;
+                bond: string;
+                coupon: string;
+                all: string;
+            };
             noDeposits: string;
         };
         walletCounterparties: {
@@ -1439,6 +1461,10 @@ export interface Dictionary {
             closed: string;
             daysLeft: string;
             totalDays: string;
+            /** `{months}` is substituted: a deposit's term, as a chip. */
+            termMonths: string;
+            /** The bar under a running deposit's maturity: how much of its term has gone. */
+            progress: string;
             running: string;
             /** `{date}` is substituted: the day a deposit started. */
             startedOn: string;
@@ -1573,6 +1599,10 @@ export interface Dictionary {
                 allTags: string;
                 /** What each control in the filter card is labelled. */
                 labelAccount: string;
+                /** A row's payee, clicked: `{payee}` is substituted. */
+                onlyPayee: string;
+                /** A row's date, clicked: `{date}` is substituted. */
+                onlyDay: string;
                 labelBank: string;
                 labelTag: string;
                 labelDirection: string;
@@ -1639,6 +1669,9 @@ export interface Dictionary {
                 noDestination: string;
                 /** On a moved row: where the money went, or came from. `{account}` is substituted. */
                 movedTo: string;
+                movedOn: string;
+                undo: string;
+                undone: string;
                 movedFrom: string;
                 /** Asked before deleting one half: both go. */
                 deleteBoth: string;

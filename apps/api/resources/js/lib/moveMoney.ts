@@ -2,21 +2,24 @@ import type { TransactionSummary } from '../types/wallet';
 
 /**
  * Whether a row's money can be moved on to another account: money that came into an investments account
- * — a dividend, a coupon, a sale's proceeds — and is not itself half of a move.
+ * — a dividend, a coupon, a sale's proceeds — not itself half of a move, and not moved on already.
  */
 export function isMovable(transaction: TransactionSummary): boolean {
     return (
         transaction.accountKind === 'INVESTMENTS' &&
         transaction.amountMinor > 0 &&
-        transaction.movedWithAccountId === null
+        transaction.movedWithAccountId === null &&
+        transaction.movedBy === null
     );
 }
 
-/** What ticked rows move as one: their account, their currency and what they come to. */
+/** What ticked rows move as one: their account, their currency, what they come to, and the rows. */
 export interface MoveSource {
     accountId: string;
     currencyCode: string;
     totalMinor: number;
+    /** The rows themselves, marked as moved once the move is made. */
+    transactionIds: string[];
 }
 
 /**
@@ -38,5 +41,6 @@ export function moveSourceOf(transactions: readonly TransactionSummary[]): MoveS
         accountId: first.accountId,
         currencyCode: first.currencyCode,
         totalMinor: transactions.reduce((sum, transaction) => sum + transaction.amountMinor, 0),
+        transactionIds: transactions.map((transaction) => transaction.id),
     };
 }

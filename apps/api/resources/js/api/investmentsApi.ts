@@ -2,6 +2,7 @@ import { apiRequest } from '../lib/http';
 import {
     type HeldAt,
     type HoldingPage,
+    type Instrument,
     type InstrumentDetail,
     type InstrumentKind,
     type InstrumentPage,
@@ -11,6 +12,7 @@ import {
     type PricePoint,
     type Programme,
     parseHoldingPage,
+    parseInstrument,
     parseInstrumentDetail,
     parseInstrumentPage,
     parseIssuerProfile,
@@ -40,6 +42,13 @@ export async function listInstruments(filters: {
     const suffix = query.size === 0 ? '' : `?${query.toString()}`;
 
     return parseInstrumentPage(JSON.parse(await apiRequest(`/v1/investments/instruments${suffix}`)));
+}
+
+/** The government bonds that can be subscribed today — by currency, then the highest rate first. */
+export async function listOpenOffers(): Promise<Instrument[]> {
+    const body = obj(JSON.parse(await apiRequest('/v1/investments/offers')));
+
+    return (Array.isArray(body.data) ? body.data : []).map(parseInstrument);
 }
 
 export async function getInstrument(id: string): Promise<InstrumentDetail> {

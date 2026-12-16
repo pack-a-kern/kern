@@ -7,6 +7,7 @@ import { formatDate } from '../../lib/format';
 import { anchorOf, lines } from '../../lib/lawText';
 import { cn } from '../../lib/utils';
 import type { LawNote, LawSection, LawTable } from '../../types/legislation';
+import { LinkedText } from './LinkedText';
 
 /** A title the portal gives an article above its text — "Scopul și sfera de cuprindere" — is one short line. */
 const SUBTITLE_MAX = 160;
@@ -276,7 +277,7 @@ export function SectionBody({ text, tables }: { text: string; tables: LawTable[]
                     <LawTableView key={index} table={line.table} />
                 ) : (
                     <p key={index} className={cn(line.kind === 'note' && 'text-muted-foreground text-xs italic')}>
-                        {line.text}
+                        <LinkedText text={line.text} />
                     </p>
                 ),
             )}
@@ -299,16 +300,23 @@ function LawTableView({ table }: { table: LawTable }): JSX.Element {
     const head = headed ? table.rows[0] : undefined;
     const first = headed ? 1 : 0;
     const body = table.rows.slice(first);
+    const columns = Math.max(0, ...table.rows.map((row) => row.length));
+    // Terms set as label and value — no row wider than two cells — read as such.
+    const pairs = columns === 2;
 
     return (
         <div className="table-wrap my-2">
-            <table className="data-table">
+            <table className={cn('law-table', pairs && 'is-pairs')}>
                 {head === undefined ? null : (
                     <thead>
                         <tr>
                             {head.map((cell, index) => (
-                                <th key={index} className="whitespace-pre-line" {...span(0, index)}>
-                                    {cell}
+                                <th
+                                    key={index}
+                                    {...(columns > 1 && head.length === 1 ? { colSpan: columns } : {})}
+                                    {...span(0, index)}
+                                >
+                                    <LinkedText text={cell} />
                                 </th>
                             ))}
                         </tr>
@@ -320,10 +328,12 @@ function LawTableView({ table }: { table: LawTable }): JSX.Element {
                             {row.map((cell, index) => (
                                 <td
                                     key={index}
-                                    className="whitespace-pre-line tabular-nums"
+                                    className={cn('tabular-nums', columns > 1 && row.length === 1 && 'is-band')}
+                                    // A row of one cell spans the table, said so in the portal or not.
+                                    {...(columns > 1 && row.length === 1 ? { colSpan: columns } : {})}
                                     {...span(rowIndex + first, index)}
                                 >
-                                    {cell}
+                                    <LinkedText text={cell} />
                                 </td>
                             ))}
                         </tr>

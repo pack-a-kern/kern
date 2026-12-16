@@ -6,7 +6,9 @@ import { useTranslation } from '../../i18n';
 import type { SourceLine } from '../../types/wallet';
 
 /**
- * The bank's own line behind an imported transaction, one click from the row.
+ * The bank's own line behind an imported transaction, one click from the row: a small mark at the end of
+ * the description, which names the file's row on hover and opens the line. A line of its own under every
+ * imported row said the same "Statement · row 424" down the whole list.
  *
  * What the ledger shows is what the import made of the line — a description chosen from its cells,
  * a payee read out of them. When that reads wrong, the question is always "what did the bank
@@ -35,9 +37,15 @@ export default function StatementLine({ line }: { line: SourceLine }): JSX.Eleme
     return (
         <Popover>
             <PopoverTrigger asChild>
-                <button type="button" className="note mt-0.5 inline-flex items-center gap-1 hover:underline">
-                    <FileText className="size-3 shrink-0" aria-hidden="true" />
-                    {words.open.replace('{row}', row)}
+                <button
+                    type="button"
+                    className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-[1lh] w-5 shrink-0 items-center justify-center rounded"
+                    title={words.open.replace('{row}', row)}
+                    aria-label={words.open.replace('{row}', row)}
+                >
+                    {/* As tall as the text beside it — one line of it — and the glyph near its cap size,
+                        so the mark reads as part of the description rather than a smaller thing after it. */}
+                    <FileText className="size-[1em]" aria-hidden="true" />
                 </button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-96 max-w-[calc(100vw-2rem)]">

@@ -9,6 +9,7 @@ import {
     Hourglass,
     Landmark,
     LandmarkIcon,
+    Lock,
     Pencil,
     Percent,
     PercentIcon,
@@ -18,6 +19,7 @@ import {
     Shapes,
     TagIcon,
     Trash2,
+    TrendingUp,
     WalletCards,
     X,
 } from 'lucide-react';
@@ -720,8 +722,10 @@ export default function WalletAccounts(): JSX.Element {
                                         </td>
                                         <td className="col-primary">
                                             {/* The mark spans both lines, the name and the note under it,
-                                                rather than sitting in the first and pushing the name in. */}
-                                            <div className="flex items-center gap-2.5">
+                                                rather than sitting in the first and pushing the name in. On
+                                                a phone it sits at the top: a deposit's badges may wrap onto
+                                                a third line, and a mark centred on all three floats loose. */}
+                                            <div className="flex items-start gap-2.5 sm:items-center">
                                                 {bank === undefined ? (
                                                     <AccountKindMark kind={account.kind} size="two-line" />
                                                 ) : (
@@ -730,17 +734,56 @@ export default function WalletAccounts(): JSX.Element {
                                                 <div className="min-w-0">
                                                     <div className="flex items-center gap-2 font-semibold">
                                                         {account.displayName}
-                                                        {code === null ? null : <Pill>{code}</Pill>}
+                                                        {/* The bank's short code repeats its logo; on a phone the
+                                                            name needs the width more. */}
+                                                        {code === null ? null : (
+                                                            <span className="hidden sm:inline-flex">
+                                                                <Pill>{code}</Pill>
+                                                            </span>
+                                                        )}
                                                     </div>
-                                                    <div className="note">
-                                                        {t((d) => d.pages.wallet.kinds[account.kind] ?? account.kind)}
-                                                        {deposit === null
-                                                            ? ''
-                                                            : ` · ${t((d) => d.pages.walletDeposits.startedOn).replace(
-                                                                  '{date}',
-                                                                  formatDate(deposit.startsAt, locale),
-                                                              )}`}
-                                                    </div>
+                                                    {deposit === null ? (
+                                                        <div className="note">
+                                                            {t(
+                                                                (d) =>
+                                                                    d.pages.wallet.kinds[account.kind] ?? account.kind,
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        /* A deposit's terms at a glance, as it was bought: how
+                                                           long, what kind of rate, when it pays — a colour and a
+                                                           mark each, so the three are told apart down the list. */
+                                                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                                                            <Pill tone="accent">
+                                                                <CalendarClock aria-hidden="true" />
+                                                                {t((d) => d.pages.walletDeposits.termMonths).replace(
+                                                                    '{months}',
+                                                                    String(deposit.termMonths),
+                                                                )}
+                                                            </Pill>
+                                                            <Pill className="bg-warning/10 text-warning">
+                                                                {deposit.rateType === 'VARIABLE' ? (
+                                                                    <TrendingUp aria-hidden="true" />
+                                                                ) : (
+                                                                    <Lock aria-hidden="true" />
+                                                                )}
+                                                                {t(
+                                                                    (d) =>
+                                                                        d.pages.wallet.rateTypes[deposit.rateType] ??
+                                                                        deposit.rateType,
+                                                                )}
+                                                            </Pill>
+                                                            <Pill className="bg-success/10 text-success">
+                                                                <Coins aria-hidden="true" />
+                                                                {t(
+                                                                    (d) =>
+                                                                        d.pages.wallet.frequencies[
+                                                                            deposit.paymentFrequency
+                                                                        ] ?? deposit.paymentFrequency,
+                                                                )}
+                                                            </Pill>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         </td>
@@ -778,18 +821,25 @@ export default function WalletAccounts(): JSX.Element {
                                                    flex row, so loose siblings become columns beside the
                                                    label rather than lines under each other. */}
                                                     <div className="min-w-0 text-right sm:text-left">
-                                                        {deposit.interestAtMaturityMinor === null ? (
-                                                            <span className="note">
-                                                                {t((d) => d.pages.walletDeposits.notComputed)}
-                                                            </span>
-                                                        ) : (
-                                                            `+ ${formatMinor(deposit.interestAtMaturityMinor, deposit.currencyCode, locale)}`
-                                                        )}
-                                                        <div className="note">
-                                                            {deposit.annualRate === null
-                                                                ? t((d) => d.pages.walletDeposits.noRate)
-                                                                : `${deposit.annualRate}%`}
+                                                        <div className="flex items-center justify-end gap-2 sm:justify-start">
+                                                            {deposit.interestAtMaturityMinor === null ? (
+                                                                <span className="note">
+                                                                    {t((d) => d.pages.walletDeposits.notComputed)}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-success font-semibold">
+                                                                    {`+ ${formatMinor(deposit.interestAtMaturityMinor, deposit.currencyCode, locale)}`}
+                                                                </span>
+                                                            )}
+                                                            {deposit.annualRate === null ? null : (
+                                                                <Pill className="bg-success/10 text-success">{`${deposit.annualRate}%`}</Pill>
+                                                            )}
                                                         </div>
+                                                        {deposit.annualRate === null ? (
+                                                            <div className="note">
+                                                                {t((d) => d.pages.walletDeposits.noRate)}
+                                                            </div>
+                                                        ) : null}
                                                         {deposit.interestReceivedMinor > 0 ? (
                                                             <div className="note">
                                                                 {t((d) => d.pages.walletDeposits.receivedSoFar).replace(
@@ -814,18 +864,7 @@ export default function WalletAccounts(): JSX.Element {
                                                     >
                                                         {t((d) => d.pages.walletAccounts.columns.maturity)}
                                                     </CellLabel>
-                                                    {formatDate(deposit.maturityAt, locale)}
-                                                    <div className="note">
-                                                        {deposit.closed || deposit.daysToMaturity < 0
-                                                            ? t((d) => d.pages.walletDeposits.totalDays).replace(
-                                                                  '{days}',
-                                                                  String(deposit.totalDays),
-                                                              )
-                                                            : t((d) => d.pages.walletDeposits.daysLeft).replace(
-                                                                  '{days}',
-                                                                  String(deposit.daysToMaturity),
-                                                              )}
-                                                    </div>
+                                                    <Maturity deposit={deposit} locale={locale} />
                                                 </>
                                             )}
                                         </td>
@@ -1362,5 +1401,51 @@ export default function WalletAccounts(): JSX.Element {
                 </FieldGrid>
             </PanelDialog>
         </>
+    );
+}
+
+/**
+ * When a deposit matures and how long until then, on one line; under it, while it runs, how much of its
+ * term has gone — the start, the bar's left end, named in its title. On a phone the value takes the line
+ * beside its label, so the bar runs the width of the card rather than a stub, and the day and the days
+ * left sit together at the right, as every other value on the card does, a dot between them.
+ */
+function Maturity(props: { deposit: DepositFacts; locale: string }): JSX.Element {
+    const { t } = useTranslation();
+    const { deposit, locale } = props;
+    const running = !deposit.closed && deposit.daysToMaturity >= 0;
+    const gone = deposit.totalDays - deposit.daysToMaturity;
+    const share = Math.min(100, Math.max(0, (gone / Math.max(1, deposit.totalDays)) * 100));
+
+    return (
+        <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
+            <div className="flex items-baseline justify-end gap-1.5 sm:justify-between sm:gap-3">
+                <span>{formatDate(deposit.maturityAt, locale)}</span>
+                <span className="note sm:hidden" aria-hidden="true">
+                    ·
+                </span>
+                <span className="note">
+                    {running
+                        ? t((d) => d.pages.walletDeposits.daysLeft).replace('{days}', String(deposit.daysToMaturity))
+                        : t((d) => d.pages.walletDeposits.totalDays).replace('{days}', String(deposit.totalDays))}
+                </span>
+            </div>
+            {running ? (
+                <div
+                    className="bg-success/15 mt-1.5 h-1 w-full overflow-hidden rounded-full"
+                    role="progressbar"
+                    aria-label={t((d) => d.pages.walletDeposits.progress)}
+                    aria-valuemin={0}
+                    aria-valuemax={deposit.totalDays}
+                    aria-valuenow={gone}
+                    title={t((d) => d.pages.walletDeposits.startedOn).replace(
+                        '{date}',
+                        formatDate(deposit.startsAt, locale),
+                    )}
+                >
+                    <div className="bg-success h-full rounded-full" style={{ width: `${String(share)}%` }} />
+                </div>
+            ) : null}
+        </div>
     );
 }

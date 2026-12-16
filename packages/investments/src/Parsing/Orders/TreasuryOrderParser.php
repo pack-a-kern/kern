@@ -75,6 +75,7 @@ final class TreasuryOrderParser
             [$face, $currency] = self::amount(self::cell($rows, $where, 'Valoarea nominală a unui titlu de stat'), $where);
 
             $periods = self::periods(self::tablesIn($annex), $where);
+            [$offerStartsOn, $offerEndsOn] = self::offerPeriod($rows[self::label('Perioada ofertei')] ?? '');
 
             if (count($records) !== count($payments)) {
                 throw ParseFailure::at($where, 'a record date for each coupon, and not as many');
@@ -92,6 +93,8 @@ final class TreasuryOrderParser
                 ratePercent: $rate,
                 issueDate: Values::romanianDate(self::cell($rows, $where, 'Data emisiunii'), $where),
                 maturityDate: $maturity,
+                offerStartsOn: $offerStartsOn,
+                offerEndsOn: $offerEndsOn,
                 payouts: [
                     ...array_map(
                         static fn (DateTimeImmutable $paid, DateTimeImmutable $record, ?array $period): OrderPayout => new OrderPayout(PayoutKind::COUPON, $paid, $period[0] ?? null, $period[1] ?? null, $record),
@@ -145,6 +148,9 @@ final class TreasuryOrderParser
                     issueDate: Values::date($row[3], $at),
                     maturityDate: Values::date($row[4], $at),
                     payouts: $schedules[$row[0]] ?? throw ParseFailure::at($at, "no schedule for issue {$row[0]}"),
+                    // The table's second and third columns: the subscription period's first and last day.
+                    offerStartsOn: self::optionalDate($row[1]),
+                    offerEndsOn: self::optionalDate($row[2]),
                 );
             }
         }
@@ -451,6 +457,40 @@ final class TreasuryOrderParser
         }
 
         return $found[0];
+    }
+
+    /**
+     * "Perioada ofertei": "7 august 2026-14 august 2026", "22 iunie 2021- 12 iulie 2021" — the first and
+     * last day a Fidelis issue can be subscribed. Null both for a period that does not read as two days,
+     * the first not after the second: the bond is still read, and is then not known to be open to buy,
+     * rather than the whole order failing over a day that only tells when it could be.
+     *
+     * @return array{DateTimeImmutable|null, DateTimeImmutable|null}
+     */
+    private static function offerPeriod(string $text): array
+    {
+        if (preg_match('/\A\s*(' . self::DAY . ')\s*[-–]\s*(' . self::DAY . ')\s*\z/u', $text, $days) !== 1) {
+            return [null, null];
+        }
+
+        try {
+            $from = Values::romanianDate($days[1], 'Perioada ofertei');
+            $to = Values::romanianDate($days[2], 'Perioada ofertei');
+        } catch (ParseFailure) {
+            return [null, null];
+        }
+
+        return $from <= $to ? [$from, $to] : [null, null];
+    }
+
+    /** A day the issue does not need to be read — when it could be bought — or null where it does not read. */
+    private static function optionalDate(string $text): ?DateTimeImmutable
+    {
+        try {
+            return Values::date($text, 'subscription period');
+        } catch (ParseFailure) {
+            return null;
+        }
     }
 
     /**

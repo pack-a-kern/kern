@@ -41,6 +41,13 @@ final readonly class TransactionSummary
         public ?string $accountHeldAt = null,
         /** Half of a move between two of the taxpayer's accounts: the account of the other half. */
         public ?string $movedWithAccountId = null,
+        /**
+         * A payout a move took on: the move (its outgoing half, which undoing it deletes), the account the
+         * money went to and the day.
+         *
+         * @var array{transaction_id: string, account_id: string, booked_at: string}|null
+         */
+        public ?array $movedBy = null,
     ) {
     }
 
@@ -67,6 +74,7 @@ final readonly class TransactionSummary
             'tags' => $this->tags,
             'import_id' => $this->importId,
             'moved_with_account_id' => $this->movedWithAccountId,
+            'moved_by' => $this->movedBy,
         ];
     }
 }

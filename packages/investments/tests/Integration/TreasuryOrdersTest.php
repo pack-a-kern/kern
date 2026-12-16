@@ -69,6 +69,7 @@ it('writes a Fidelis order’s issues and their payouts, and tells which is on o
         ->and($issue->status)->toBe(InstrumentStatus::ON_OFFER)
         ->and($issue->rate)->toBe('7.60')
         ->and($issue->terms_document_id)->toBe($order->id)
+        ->and([$issue->offer_starts_on?->toDateString(), $issue->offer_ends_on?->toDateString()])->toBe(['2026-10-02', '2026-10-09'])
         ->and($coupons->pluck('amount_per_unit')->all())->toBe(['7.600000', '7.600000'])
         ->and($coupons->first()?->record_date?->format('Y-m-d'))->toBe('2027-10-05')
         ->and(TreasuryOrder::query()->where('source_document_id', $order->id)->value('issues_count'))->toBe(7);

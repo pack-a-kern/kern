@@ -13,7 +13,6 @@ import {
     Coins,
     CreditCard,
     Eraser,
-    ExternalLink,
     FileText,
     ScanText,
     FileType2,
@@ -93,6 +92,7 @@ import {
     Status,
     type StatusTone,
 } from '../../components/panel';
+import FilePreview from '../../components/documents/FilePreview';
 import { Button } from '@/components/ui/button';
 import { statusToneClass } from '../../components/panel/statusTone';
 
@@ -1332,18 +1332,17 @@ export default function DocumentReview({ documentId }: { documentId: string }): 
                                             className="doc-preview"
                                         />
                                     )}
+                                    {/* Neither an image nor a PDF: a statement's CSV as a table,
+                                        other text as text, anything else as a card to download it. */}
                                     {previewUrl &&
                                         !previewMime?.startsWith('image/') &&
                                         previewMime !== 'application/pdf' && (
-                                            <div className="rounded-md border border-dashed border-border bg-muted p-4 text-center text-sm text-muted-foreground">
-                                                <p className="mb-2">{t((d) => d.documentsReview.unsupportedPreview)}</p>
-                                                <Button variant="link" className="h-auto p-0" asChild>
-                                                    <a href={previewUrl} target="_blank" rel="noopener noreferrer">
-                                                        <ExternalLink className="size-3.5" aria-hidden="true" />
-                                                        {t((d) => d.documentsReview.openInNewTab)}
-                                                    </a>
-                                                </Button>
-                                            </div>
+                                            <FilePreview
+                                                url={previewUrl}
+                                                mime={previewMime ?? ''}
+                                                fileName={document.filename}
+                                                sizeBytes={document.sizeBytes}
+                                            />
                                         )}
                                 </>
                             )}

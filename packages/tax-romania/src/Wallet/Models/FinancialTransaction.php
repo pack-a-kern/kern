@@ -34,6 +34,7 @@ use RuntimeException;
  * @property string|null $counterparty_blind_index
  * @property string|null $import_id
  * @property string|null $paired_transaction_id the other half of a move between two of the taxpayer's accounts
+ * @property string|null $moved_by_transaction_id a payout a move took on: the move's outgoing half
  * @property string|null $external_id_ciphertext
  * @property string|null $external_id_blind_index
  * @property TransactionClassificationStatus $classification_status

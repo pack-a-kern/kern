@@ -28,6 +28,9 @@ export interface Instrument {
     ratePercent: string | null;
     issueDate: string | null;
     maturityDate: string | null;
+    /** A government bond's subscription period, as its order sets it; null both where none was read. */
+    offerStartsOn: string | null;
+    offerEndsOn: string | null;
     status: InstrumentStatus;
     subscribedValueMinor: number | null;
     subscriptions: number | null;
@@ -147,6 +150,8 @@ export function parseInstrument(payload: unknown): Instrument {
         ratePercent: nullableStr(row, 'ratePercent'),
         issueDate: nullableStr(row, 'issueDate'),
         maturityDate: nullableStr(row, 'maturityDate'),
+        offerStartsOn: nullableStr(row, 'offerStartsOn'),
+        offerEndsOn: nullableStr(row, 'offerEndsOn'),
         status: oneOf(INSTRUMENT_STATUSES, row.status, 'status'),
         subscribedValueMinor: nullableNum(row, 'subscribedValueMinor'),
         subscriptions: nullableNum(row, 'subscriptions'),

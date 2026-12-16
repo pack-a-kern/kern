@@ -10,6 +10,7 @@ function row(overrides: Partial<TransactionSummary>): TransactionSummary {
         accountKind: 'INVESTMENTS',
         accountHeldAt: 'BROKER',
         movedWithAccountId: null,
+        movedBy: null,
         bookedAt: '2026-03-01',
         amountMinor: 8_400,
         currencyCode: 'RON',
@@ -35,6 +36,10 @@ describe('what can be moved', () => {
         expect(isMovable(row({ amountMinor: -8_400 }))).toBe(false);
         expect(isMovable(row({ accountKind: 'GENERAL' }))).toBe(false);
         expect(isMovable(row({ movedWithAccountId: 'general' }))).toBe(false);
+        // A payout moved on already is not moved a second time.
+        expect(
+            isMovable(row({ movedBy: { transactionId: 'out', accountId: 'general', bookedAt: '2026-04-01' } })),
+        ).toBe(false);
     });
 
     it('moves ticked rows of one investments account as one sum', () => {
@@ -42,6 +47,7 @@ describe('what can be moved', () => {
             accountId: 'broker-ron',
             currencyCode: 'RON',
             totalMinor: 10_000,
+            transactionIds: ['a', 'b'],
         });
     });
 

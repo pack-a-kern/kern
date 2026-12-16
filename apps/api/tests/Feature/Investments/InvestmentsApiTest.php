@@ -71,8 +71,37 @@ beforeEach(function (): void {
 
 it('answers only someone signed in', function (): void {
     $this->getJson('/api/v1/investments/instruments')->assertUnauthorized();
+    $this->getJson('/api/v1/investments/offers')->assertUnauthorized();
     $this->getJson('/api/v1/investments/issuers/ALFA')->assertUnauthorized();
     $this->postJson('/api/v1/investments/issuers/ALFA/refresh')->assertUnauthorized();
+});
+
+it('lists the bonds that can be subscribed today, on the Romanian calendar, by currency then highest rate', function (): void {
+    $bond = static fn (string $code, string $currency, string $rate, string $from, string $to): FinancialInstrument => FinancialInstrument::query()->create([
+        'kind' => InstrumentKind::GOVERNMENT_BOND, 'programme' => Programme::FIDELIS, 'isin' => "RO{$code}0000", 'symbol' => $code, 'name' => "FIDELIS {$code}",
+        'issuer_name' => 'Example issuer', 'currency' => $currency, 'face_value' => '100', 'rate' => $rate, 'status' => InstrumentStatus::ON_OFFER,
+        'issue_date' => '2026-12-28', 'maturity_date' => '2028-12-28', 'offer_starts_on' => $from, 'offer_ends_on' => $to,
+    ]);
+    $bond('LOWRON', 'RON', '6.75', '2026-12-15', '2026-12-22');
+    $bond('TOPRON', 'RON', '7.75', '2026-12-15', '2026-12-22');
+    $bond('EURO', 'EUR', '5.60', '2026-12-15', '2026-12-22');
+    $bond('LATER', 'RON', '9.00', '2026-12-23', '2026-12-30');
+    market();
+
+    // 22 December, 23:30 in Bucharest — the last evening of the round, though UTC has it the 22nd still too.
+    $this->travelTo('2026-12-22 21:30:00');
+    $this->actingAs($this->user)->getJson('/api/v1/investments/offers')
+        ->assertOk()
+        ->assertJsonPath('data.*.symbol', ['EURO', 'TOPRON', 'LOWRON'])
+        ->assertJsonPath('data.0.offerEndsOn', '2026-12-22');
+
+    // 23 December, 00:30 in Bucharest, still the 22nd in UTC: the round has closed, the next has opened.
+    $this->travelTo('2026-12-22 22:30:00');
+    $this->actingAs($this->user)->getJson('/api/v1/investments/offers')->assertOk()->assertJsonPath('data.*.symbol', ['LATER']);
+
+    // Between rounds: nothing, though bonds are still on offer to their issue date.
+    $this->travelTo('2027-01-05 10:00:00');
+    $this->actingAs($this->user)->getJson('/api/v1/investments/offers')->assertOk()->assertJsonCount(0, 'data');
 });
 
 it('lists the active market by name, each with its latest price, a numbered page at a time, counting each kind', function (): void {

@@ -451,6 +451,8 @@ export interface MoveMoneyRequest {
     amountMinor: number;
     /** `YYYY-MM-DD`, today or before. */
     bookedAt: string;
+    /** The payouts the money came in by, shown as moved once it is. */
+    transactionIds: string[];
 }
 
 /**
@@ -466,6 +468,7 @@ export async function moveMoney(subjectId: string, move: MoveMoneyRequest): Prom
             to_account_id: move.toAccountId,
             amount_minor: move.amountMinor,
             booked_at: move.bookedAt,
+            transaction_ids: move.transactionIds,
         },
     });
 }

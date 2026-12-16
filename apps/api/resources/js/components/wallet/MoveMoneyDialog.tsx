@@ -65,6 +65,7 @@ export default function MoveMoneyDialog(props: {
                 toAccountId: to,
                 amountMinor,
                 bookedAt,
+                transactionIds: props.source.transactionIds,
             });
             toast.success(words.moved);
             props.onMoved();

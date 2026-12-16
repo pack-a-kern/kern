@@ -248,6 +248,108 @@ it('refuses a move that cannot be', function (string $case, string $field): void
     ['not an account id', 'to_account_id'],
 ]);
 
+/** @return list<string> the payouts credited to an account, in the order they came */
+function payouts(string $accountId): array
+{
+    /** @var list<string> */
+    return FinancialTransaction::query()->withoutGlobalScopes()->where('account_id', $accountId)->where('amount_minor', '>', 0)
+        ->whereNull('paired_transaction_id')->orderBy('booked_at')->pluck('id')->map(static fn (mixed $id): string => is_string($id) ? $id : '')->values()->all();
+}
+
+it('marks the payouts it took as moved, to where, until the move is deleted', function (): void {
+    [$user, $subjectId, $generalId, $brokerId] = withDividends(84_00, 16_00, 10_00);
+    [$first, $second, $third] = payouts($brokerId);
+
+    $ids = halves(move($this, $user, $subjectId, $brokerId, $generalId, 100_00, overrides: ['transaction_ids' => [$first, $second]]));
+
+    expect(row($first)->moved_by_transaction_id)->toBe($ids['out_id'])
+        ->and(row($second)->moved_by_transaction_id)->toBe($ids['out_id'])
+        ->and(row($third)->moved_by_transaction_id)->toBeNull();
+
+    $listed = function () use ($user, $subjectId): array {
+        /** @var list<array{id: string, moved_by: ?array{transaction_id: string, account_id: string, booked_at: string}}> $rows */
+        $rows = $this->actingAs($user)->getJson("/api/v1/subjects/{$subjectId}/wallet/transactions")->assertOk()->json('transactions');
+
+        return array_column($rows, 'moved_by', 'id');
+    };
+    $movedBy = ['transaction_id' => $ids['out_id'], 'account_id' => $generalId, 'booked_at' => '2026-04-01'];
+
+    // Each payout says the move — so the move's outgoing half is not listed beside them; its incoming
+    // half, the money arriving in General, is.
+    expect($listed())->toMatchArray([$first => $movedBy, $second => $movedBy, $third => null])
+        ->and($listed())->not->toHaveKey($ids['out_id'])
+        ->and($listed())->toHaveKey($ids['in_id']);
+
+    // A payout moved on is not moved a second time.
+    move($this, $user, $subjectId, $brokerId, $generalId, 10_00, overrides: ['transaction_ids' => [$first]])
+        ->assertUnprocessable()->assertJsonPath('reason', 'MOVE_NOT_POSSIBLE');
+
+    // Undone — its outgoing half deleted, as the payout's undo does — the move leaves its payouts as they
+    // were: there still, their money back.
+    $this->actingAs($user)->deleteJson("/api/v1/subjects/{$subjectId}/wallet/transactions/{$ids['out_id']}")->assertNoContent();
+
+    expect(row($first)->moved_by_transaction_id)->toBeNull()
+        ->and($listed())->toMatchArray([$first => null, $second => null])
+        ->and(balances($this, $user, $subjectId)[$brokerId])->toBe(110_00);
+});
+
+it('keeps the move listed when it moved a sum other than what the payouts it took come to', function (): void {
+    [$user, $subjectId, $generalId, $brokerId] = withDividends(1_00, 500_00);
+    [$small] = payouts($brokerId);
+
+    // One small coupon ticked, a round sum moved: hidden, the account would read 1 gone where 400 went.
+    $ids = halves(move($this, $user, $subjectId, $brokerId, $generalId, 400_00, overrides: ['transaction_ids' => [$small]]));
+
+    /** @var list<array{id: string}> $listed */
+    $listed = $this->actingAs($user)->getJson("/api/v1/subjects/{$subjectId}/wallet/transactions")->assertOk()->json('transactions');
+
+    expect(array_column($listed, 'id'))->toContain($ids['out_id'], $ids['in_id'], $small)
+        ->and(row($small)->moved_by_transaction_id)->toBe($ids['out_id']);
+});
+
+it('takes no payout that came in after the day it is moved on', function (): void {
+    [$user, $subjectId, $generalId, $brokerId] = withDividends(100_00, 50_00);
+    [, $second] = payouts($brokerId);
+
+    // The second came on 2 March; a move dated the 1st cannot have taken it.
+    move($this, $user, $subjectId, $brokerId, $generalId, 50_00, '2026-03-01', ['transaction_ids' => [$second]])
+        ->assertUnprocessable()->assertJsonPath('reason', 'MOVE_NOT_POSSIBLE');
+
+    expect(row($second)->moved_by_transaction_id)->toBeNull();
+});
+
+it('clears the marks however the move is deleted', function (string $which): void {
+    [$user, $subjectId, $generalId, $brokerId] = withDividends(100_00);
+    [$payout] = payouts($brokerId);
+    $ids = halves(move($this, $user, $subjectId, $brokerId, $generalId, 100_00, overrides: ['transaction_ids' => [$payout]]));
+
+    $this->actingAs($user)->deleteJson("/api/v1/subjects/{$subjectId}/wallet/transactions/{$ids[$which]}")->assertNoContent();
+
+    expect(row($payout)->moved_by_transaction_id)->toBeNull();
+})->with(['out_id', 'in_id']);
+
+it('takes no row that is not a payout of that account, and then moves nothing', function (string $case): void {
+    [$user, $subjectId, $generalId, $brokerId] = withDividends(100_00);
+    [, , , $strangerBroker] = withDividends(50_00);
+    $otherBroker = investmentsAccount($subjectId, 'EUR');
+    credit($subjectId, $otherBroker, 20_00, '2026-03-01');
+    $earlier = halves(move($this, $user, $subjectId, $brokerId, $generalId, 10_00));
+
+    $rowId = match ($case) {
+        'another account' => payouts($otherBroker)[0],
+        'another taxpayer' => payouts($strangerBroker)[0],
+        'money out' => $earlier['out_id'],
+        'half of a move' => $earlier['in_id'],
+        default => '',
+    };
+
+    move($this, $user, $subjectId, $brokerId, $generalId, 20_00, overrides: ['transaction_ids' => [$rowId]])
+        ->assertUnprocessable()->assertJsonPath('reason', 'MOVE_NOT_POSSIBLE');
+
+    expect(FinancialTransaction::query()->withoutGlobalScopes()->whereNotNull('paired_transaction_id')->count())->toBe(2)
+        ->and(FinancialTransaction::query()->withoutGlobalScopes()->whereNotNull('moved_by_transaction_id')->count())->toBe(0);
+})->with(['another account', 'another taxpayer', 'money out', 'half of a move']);
+
 it('moves nothing to or from another taxpayer’s accounts', function (): void {
     [$user, $subjectId, $generalId, $brokerId] = withDividends(100_00);
     [, , $strangerGeneral, $strangerBroker] = withDividends(500_00);

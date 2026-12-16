@@ -261,6 +261,33 @@ export interface TransactionSummary {
      * any other row. Such a row is changed only by deleting the move — both halves go together.
      */
     movedWithAccountId: string | null;
+    /** A payout a move took on, or null when it was not. */
+    movedBy: MovedBy | null;
+}
+
+/**
+ * The move a payout went with: its outgoing half — what undoing it deletes, the incoming half with it —
+ * the account the money went to, and the day.
+ */
+export interface MovedBy {
+    transactionId: string;
+    accountId: string;
+    bookedAt: string;
+}
+
+function parseMovedBy(raw: unknown): MovedBy | null {
+    if (typeof raw !== 'object' || raw === null) {
+        return null;
+    }
+
+    const row = raw as Record<string, unknown>;
+    const transactionId = nullableStr(row, 'transaction_id');
+    const accountId = nullableStr(row, 'account_id');
+    const bookedAt = nullableStr(row, 'booked_at');
+
+    return transactionId === null || accountId === null || bookedAt === null
+        ? null
+        : { transactionId, accountId, bookedAt };
 }
 
 /** What the bank's own file said, before anything was made of it. */
@@ -754,6 +781,7 @@ function parseTransactionRow(entry: unknown): TransactionSummary {
         accountKind: str(row, 'account_kind'),
         accountHeldAt: nullableStr(row, 'account_held_at'),
         movedWithAccountId: nullableStr(row, 'moved_with_account_id'),
+        movedBy: parseMovedBy(row.moved_by),
         bookedAt: str(row, 'booked_at'),
         amountMinor: num(row, 'amount_minor'),
         currencyCode: str(row, 'currency_code'),

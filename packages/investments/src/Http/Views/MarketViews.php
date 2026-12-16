@@ -41,6 +41,8 @@ final class MarketViews
             'ratePercent' => $instrument->rate,
             'issueDate' => $instrument->issue_date?->format('Y-m-d'),
             'maturityDate' => $instrument->maturity_date?->format('Y-m-d'),
+            'offerStartsOn' => $instrument->offer_starts_on?->format('Y-m-d'),
+            'offerEndsOn' => $instrument->offer_ends_on?->format('Y-m-d'),
             'market' => $instrument->market?->value,
             'status' => $instrument->status->value,
             'subscribedValueMinor' => $instrument->subscribed_value_minor,
