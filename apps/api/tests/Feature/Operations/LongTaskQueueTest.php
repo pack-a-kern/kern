@@ -25,6 +25,8 @@ it('sends a task that reads history to the long-task queue, with its time', func
     'legislation.sync',
     'legislation.ingest',
     'legislation.reindex',
+    // A due watch searches the portal for minutes: on the default queue it was ended at sixty seconds.
+    'legislation.watch',
 ]);
 
 it('leaves every other task on the default queue', function (): void {

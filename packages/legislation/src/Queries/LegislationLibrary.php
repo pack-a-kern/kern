@@ -53,7 +53,13 @@ final readonly class LegislationLibrary
      */
     public function laws(LawFilter $filter, int $page, int $perPage): array
     {
-        $paginator = $this->matching($filter)->orderBy('act_date')->orderBy('id')->paginate($perPage, ['*'], 'page', $page);
+        // Newest first: what a person comes back for is what was published lately. An act the portal gave
+        // no date sorts last rather than first, where both databases would otherwise put it.
+        $paginator = $this->matching($filter)
+            ->orderByRaw('act_date IS NULL')
+            ->orderByDesc('act_date')
+            ->orderByDesc('id')
+            ->paginate($perPage, ['*'], 'page', $page);
         $documents = $paginator->getCollection();
 
         $stats = DB::table('ext_source_document_versions')

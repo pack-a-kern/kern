@@ -374,9 +374,10 @@ it('drops a version an interrupted read left behind', function (): void {
  * its page is its text, citing other acts, with no consolidated form — and its number shared that
  * year with a council's decision.
  */
-function governmentDecisionPortal(): void
+/** @param  string|null  $referenced  the page the act's own consolidated-form box leads to, if it has one */
+function governmentDecisionPortal(?string $referenced = null): void
 {
-    Http::fake(static function (HttpRequest $request) {
+    Http::fake(static function (HttpRequest $request) use ($referenced) {
         $url = $request->url();
 
         if (str_contains($url, '/apiws/')) {
@@ -392,8 +393,13 @@ function governmentDecisionPortal(): void
             return Http::response(soapEnvelope('<SearchResponse xmlns="http://tempuri.org/"><SearchResult xmlns:a="http://schemas.datacontract.org/2004/07/FreeWebService">' . $acts . '</SearchResult></SearchResponse>'));
         }
 
+        if ($referenced !== null && str_contains($url, '/Public/DetaliiDocumentAfis/236119')) {
+            return Http::response($referenced);
+        }
+
         if (str_contains($url, '/Public/DetaliiDocument/236118')) {
             return Http::response('<html><body><div id="div_Formaconsolidata" class="content_forma_act">'
+                . ($referenced === null ? '' : '<span class="S_REF"><a href="~/../../../Public/DetaliiDocumentAfis/236119">Anexa</a></span>')
                 . '<span class="S_PAR">În temeiul <A href="~/../../../Public/DetaliiDocumentAfis/47355">art. 108 din Constituția României</A>,</span>'
                 . '<span class="S_ART"><span class="S_ART_TTL">Articolul 1</span><span class="S_ART_BDY"><span class="S_PAR">Începând cu data de 14 ianuarie 2021, salariul de bază minim brut pe țară garantat în plată se stabilește la suma de 2.300 lei lunar.</span></span></span>'
                 . '</div></body></html>');
@@ -415,6 +421,24 @@ it('reads an act never amended as its one version, never following the acts it c
         ->and($decision->canonical_url)->toEndWith('/Public/DetaliiDocument/236118')
         ->and([$version->consolidation_ref, $version->effective_from?->format('Y-m-d'), $version->effective_until])->toBe(['236118', '2021-01-13', null])
         ->and($version->sections()->where('citation_label', 'Art. 1')->sole()->text)->toContain('2.300 lei lunar');
+});
+
+it('reads an act as never amended when its form box leads to an annex', function (): void {
+    // The portal links an annex where a consolidated form would be: no list of consolidations at all.
+    governmentDecisionPortal('<html><body><div class="S_ANX">ANEXA</div></body></html>');
+
+    $started = app(SyncLegislationDocument::class)('HOTARARE', 4, 2021, portalId: '236118');
+    $decision = SourceDocument::query()->where('external_identifier', 'HOTARARE 4/2021')->sole();
+
+    expect([$started->listed, $started->toRead])->toBe([1, 1])
+        ->and(SourceDocumentVersion::query()->where('source_document_id', $decision->id)->sole()->consolidation_ref)->toBe('236118');
+});
+
+it('refuses a consolidated form whose list names nothing: the portal\'s page changed', function (): void {
+    governmentDecisionPortal('<html><body><div id="istoric_fa"></div></body></html>');
+
+    expect(fn () => app(SyncLegislationDocument::class)('HOTARARE', 4, 2021, portalId: '236118'))
+        ->toThrow(PortalAnswerException::class, 'lists no consolidations');
 });
 
 it('tells apart acts sharing a number by the portal id, and refuses without one', function (): void {
@@ -848,7 +872,7 @@ it('lists the laws of one type, year or watch, and what may be filtered by — t
     $this->actingAs($reader)->getJson("/api/v1/legislation/laws?watch={$watch->id}")->assertUnprocessable();
 });
 
-it('lists the laws a page at a time, oldest act first, saying how many there are in all', function (): void {
+it('lists the laws a page at a time, newest act first, saying how many there are in all', function (): void {
     portal();
     app(SyncLegislationDocument::class)('LEGE', 227, 2015);
     $law = fiscalCode();
@@ -868,13 +892,15 @@ it('lists the laws a page at a time, oldest act first, saying how many there are
     $this->actingAs($user)->getJson('/api/v1/legislation/laws?per_page=10')
         ->assertOk()
         ->assertJsonCount(10, 'laws')
-        ->assertJsonPath('laws.0.id', $law->id)
+        ->assertJsonPath('laws.0.act_date', '2020-01-11')
         ->assertJsonPath('total', 12)
         ->assertJsonPath('page', 1)
         ->assertJsonPath('per_page', 10);
+    // Newest first: the code, of 2015, closes the last page.
     $this->actingAs($user)->getJson('/api/v1/legislation/laws?per_page=10&page=2')
         ->assertOk()
         ->assertJsonCount(2, 'laws')
+        ->assertJsonPath('laws.1.id', $law->id)
         ->assertJsonPath('total', 12);
     $this->actingAs($user)->getJson('/api/v1/legislation/laws?per_page=7')->assertUnprocessable();
     $this->actingAs($user)->getJson('/api/v1/legislation/laws?page=0')->assertUnprocessable();

@@ -75,8 +75,9 @@ final class TaxOsTasks
             // `wallet.deposit.reminder_days`. After the interest task, so "it matures today" is still said.
             new OperationTask(key: 'wallet.maturity_reminders', command: 'kern:wallet:remind-maturities', schedule: 'tax_romania.schedule.wallet_maturity_reminders'),
             // Every law watch that is due: each new act a watched search finds is read as a law. Each watch runs
-            // on its own clock, so a run with none due does nothing.
-            new OperationTask(key: 'legislation.watch', command: 'kern:legislation:watch', schedule: 'legislation.schedule.watch'),
+            // on its own clock, so a run with none due does nothing. Long: a due watch searches the portal for
+            // minutes, past the default queue's sixty seconds, which ended it part-way.
+            new OperationTask(key: 'legislation.watch', command: 'kern:legislation:watch', schedule: 'legislation.schedule.watch', long: true),
             // Credit holdings the coupons, dividends and repayments their instruments have paid (ADR 0025 §9).
             new OperationTask(key: 'holdings.post_payouts', command: 'kern:wallet:post-holding-payouts', schedule: 'tax_romania.schedule.holdings_post_payouts'),
             // The Ministry of Finance's subscription lists, and any order a law never read for its issues

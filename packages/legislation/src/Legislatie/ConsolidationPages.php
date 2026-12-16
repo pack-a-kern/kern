@@ -60,6 +60,11 @@ final readonly class ConsolidationPages
      * them refers to the code as a document, which the portal shows as it stands today: read that
      * way, 2017's "consolidation" was 2026's text (tried on 2026-09-22, and undone). A date the
      * code's own list does not have is a date whose text the portal does not publish.
+     *
+     * A reference that leads to a page with no list at all is not to a consolidated form: the portal
+     * puts an act's annex there too (a 2024 Fidelis order's, seen 2026-12-16), and such an act is
+     * read as one never amended. A list that is there but names nothing is still refused — that is
+     * the portal's page changing, not an act without versions.
      */
     public function forAct(string $actLink): ?ActConsolidations
     {
@@ -71,7 +76,13 @@ final readonly class ConsolidationPages
         }
 
         $form = $this->portalUrl('/Public/DetaliiDocumentAfis/' . $reference);
-        $listed = $this->listed(new DOMXPath($this->load($this->fetcher->fetch(self::SOURCE, $form)->body)));
+        $xpath = new DOMXPath($this->load($this->fetcher->fetch(self::SOURCE, $form)->body));
+
+        if (! $this->hasList($xpath)) {
+            return null;
+        }
+
+        $listed = $this->listed($xpath);
 
         return $listed === [] ? throw PortalAnswerException::noConsolidations($form) : new ActConsolidations($form, $listed);
     }
@@ -92,6 +103,14 @@ final readonly class ConsolidationPages
         }
 
         return null;
+    }
+
+    /** Whether the page is a consolidated form: it carries the "istoric consolidări" list, if empty. */
+    private function hasList(DOMXPath $xpath): bool
+    {
+        $lists = $xpath->query('//*[@id="istoric_fa"]');
+
+        return $lists !== false && $lists->length > 0;
     }
 
     /**
