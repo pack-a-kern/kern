@@ -12,6 +12,7 @@ use Kern\TaxRomania\Wallet\Enums\ProposalSource;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
 use Kern\TaxRomania\Wallet\Enums\TransactionClassificationStatus;
 use Kern\TaxRomania\Wallet\Enums\WalletAuditEvent;
+use Kern\TaxRomania\Wallet\Exceptions\PartOfAMoveException;
 use Kern\TaxRomania\Wallet\Exceptions\SystemTransactionException;
 use Kern\TaxRomania\Wallet\Exceptions\TransactionSplitMismatchException;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
@@ -67,6 +68,11 @@ final readonly class ClassifyTransaction
         // Produced from a deposit's terms. The change belongs on the deposit, which rewrites it.
         if ($transaction->source === RecordSource::SYSTEM) {
             throw SystemTransactionException::forTransaction($transaction->id);
+        }
+
+        // One half of a move, changed alone, would disagree with the other about the money between them.
+        if ($transaction->paired_transaction_id !== null) {
+            throw PartOfAMoveException::forTransaction($transaction->id);
         }
 
         $this->assertSplitsMatchTotal($transaction->amount_minor, $splits);

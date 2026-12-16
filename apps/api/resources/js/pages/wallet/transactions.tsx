@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type JSX } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState, type JSX } from 'react';
 import { usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
 
@@ -41,6 +41,8 @@ import AmountRangeFilter from '../../components/wallet/AmountRangeFilter';
 import { ANY_AMOUNT, amountRangeLabel, isAnyAmount, isOrderedRange, type AmountRange } from '../../lib/amountRange';
 import BankMark from '../../components/wallet/BankMark';
 import StatementLine from '../../components/wallet/StatementLine';
+import MoveMoneyDialog from '../../components/wallet/MoveMoneyDialog';
+import { isMovable, moveSourceOf, type MoveSource } from '../../lib/moveMoney';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import {
     ActionGroup,
@@ -65,6 +67,7 @@ import {
 import BulkActions from '../../components/BulkActions';
 import BulkTransactionDialog, { type BulkChange } from '../../components/wallet/BulkTransactionDialog';
 import { applyInTurn } from '../../lib/applyInTurn';
+import { ApiError } from '../../lib/http';
 import { PanelDate, PanelDateRange } from '../../components/PanelDatePicker';
 import CounterpartyInput from '../../components/wallet/CounterpartyInput';
 import TagsInput from '../../components/wallet/TagsInput';
@@ -166,6 +169,10 @@ export default function WalletTransactions(): JSX.Element {
 
     /** Keyed by the query it answers, so a page never shows rows fetched for other filters. */
     const [loaded, setLoaded] = useState<{ key: string; subjectId: string; page: TransactionPage } | null>(null);
+    // Every row this screen has shown, by id. A selection outlives the page it was made on, and a bulk
+    // action needs each ticked row's amount, direction and kind — which only the page it was ticked on
+    // had. A row changed since is refused by the server with its reason, not changed blind.
+    const [seenRows, setSeenRows] = useState<ReadonlyMap<string, TransactionSummary>>(() => new Map());
     const [accounts, setAccounts] = useState<AccountSummary[]>([]);
     const [banks, setBanks] = useState<Bank[]>([]);
     const banksById = useMemo(() => new Map(banks.map((bank) => [bank.id, bank])), [banks]);
@@ -213,6 +220,8 @@ export default function WalletTransactions(): JSX.Element {
     const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
     // The change, and the rows it is for — taken when it is chosen, from every row this screen has shown.
     const [bulkChange, setBulkChange] = useState<{ change: BulkChange; rows: TransactionSummary[] } | null>(null);
+    /** The move being made — out of the account of the rows it was started from. */
+    const [moving, setMoving] = useState<{ source: MoveSource; count: number } | null>(null);
     const [accountId, setAccountId] = useRememberedState<string>('wallet.transactions.account', '', {
         perSubject: true,
     });
@@ -574,6 +583,9 @@ export default function WalletTransactions(): JSX.Element {
             (page) => {
                 if (active) {
                     setLoaded({ key: filterKey, subjectId, page });
+                    setSeenRows(
+                        (current) => new Map([...current, ...page.transactions.map((row) => [row.id, row] as const)]),
+                    );
                     setFailed(false);
                 }
             },
@@ -709,30 +721,38 @@ export default function WalletTransactions(): JSX.Element {
     // The rows on this page, as the server selected and ordered them.
     const rows = useMemo(() => page?.transactions ?? [], [page]);
     // A deposit's own rows are never selectable: bulk delete would be refused for them, and a tick
-    // that can only lead to an error is a control that lies about what is possible.
+    // that can only lead to an error is a control that lies about what is possible. The one exception
+    // is money that came into an investments account — a dividend, a coupon — which can be ticked to be
+    // moved on, and is offered nothing else.
     const pageIds = useMemo(
-        () => rows.filter((transaction) => transaction.source !== 'SYSTEM').map((transaction) => transaction.id),
+        () =>
+            rows
+                .filter((transaction) => transaction.source !== 'SYSTEM' || isMovable(transaction))
+                .map((transaction) => transaction.id),
         [rows],
     );
     const selection = useRowSelection(pageIds);
 
-    // Every row this screen has shown, by id. A selection outlives the page it was made on, and a
-    // bulk category needs each ticked row's amount and direction — which only the page it was ticked
-    // on had. A row changed since is refused by the server with its reason, not changed blind.
-    const seenRows = useRef(new Map<string, TransactionSummary>());
+    /** The account the other half of a move is in, by the name every screen gives it. */
+    const movedWithName = (accountId: string): string => {
+        const account = accounts.find((candidate) => candidate.id === accountId);
 
-    useEffect(() => {
-        for (const row of rows) {
-            seenRows.current.set(row.id, row);
-        }
-    }, [rows]);
+        return account === undefined ? '' : accountNames.name(account);
+    };
 
     const selectedRows = (): TransactionSummary[] =>
         [...selection.ids].flatMap((id) => {
-            const row = seenRows.current.get(id);
+            const row = seenRows.get(id);
 
             return row === undefined ? [] : [row];
         });
+    // What the bulk menu offers, read from every ticked row, on whichever page it was ticked: a system row
+    // takes nothing but a move; half of a move is only deleted, with its other half; a move is offered
+    // once something movable is ticked.
+    const ticked = selectedRows();
+    const tickedSystem = ticked.some((transaction) => transaction.source === 'SYSTEM');
+    const tickedMoved = ticked.some((transaction) => transaction.movedWithAccountId !== null);
+    const tickedMovable = ticked.some(isMovable);
 
     if (subjectId === null) {
         return (
@@ -751,7 +771,16 @@ export default function WalletTransactions(): JSX.Element {
 
         // One request each, through the endpoint that deletes one: a bulk endpoint would skip the
         // audit event every single delete writes. In turn, so a refusal leaves a coherent list.
-        const { done, failure } = await applyInTurn([...selection.ids], (id) => deleteTransaction(subjectId, id));
+        // Deleting half of a move deletes the other half too: when both were ticked, the second is
+        // already gone, and its "not found" is what was asked for.
+        const moved = new Set(ticked.filter((row) => row.movedWithAccountId !== null).map((row) => row.id));
+        const { done, failure } = await applyInTurn([...selection.ids], (id) =>
+            deleteTransaction(subjectId, id).catch((cause: unknown) => {
+                if (!(moved.has(id) && cause instanceof ApiError && cause.status === 404)) {
+                    throw cause;
+                }
+            }),
+        );
 
         if (failure === undefined) {
             toast.success(t((d) => d.pages.walletTransactions.deleted));
@@ -967,39 +996,65 @@ export default function WalletTransactions(): JSX.Element {
                                 end={
                                     <>
                                         <BulkActions count={selection.size} disabled={bulkDeleting}>
-                                            <DropdownMenuItem
-                                                onSelect={() => {
-                                                    setBulkChange({ change: 'payee', rows: selectedRows() });
-                                                }}
-                                            >
-                                                <UserRound className="size-4" />
-                                                {t((d) => d.pages.walletTransactions.bulk.changePayee)}
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem
-                                                onSelect={() => {
-                                                    setBulkChange({ change: 'category', rows: selectedRows() });
-                                                }}
-                                            >
-                                                <Shapes className="size-4" />
-                                                {t((d) => d.pages.walletTransactions.bulk.changeCategory)}
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem
-                                                onSelect={() => {
-                                                    setBulkChange({ change: 'tags', rows: selectedRows() });
-                                                }}
-                                            >
-                                                <TagIcon className="size-4" />
-                                                {t((d) => d.pages.walletTransactions.bulk.changeTags)}
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem
-                                                variant="destructive"
-                                                onSelect={() => {
-                                                    setConfirmingBulkDelete(true);
-                                                }}
-                                            >
-                                                <Trash2 className="size-4" />
-                                                {t((d) => d.common.deleteSelected)}
-                                            </DropdownMenuItem>
+                                            {tickedMovable ? (
+                                                <DropdownMenuItem
+                                                    onSelect={() => {
+                                                        const source = moveSourceOf(ticked);
+
+                                                        if (source === null) {
+                                                            toast.error(
+                                                                t((d) => d.pages.walletTransactions.move.notTogether),
+                                                            );
+
+                                                            return;
+                                                        }
+
+                                                        setMoving({ source, count: ticked.length });
+                                                    }}
+                                                >
+                                                    <ArrowLeftRight className="size-4" />
+                                                    {t((d) => d.pages.walletTransactions.move.action)}
+                                                </DropdownMenuItem>
+                                            ) : null}
+                                            {tickedSystem || tickedMoved ? null : (
+                                                <>
+                                                    <DropdownMenuItem
+                                                        onSelect={() => {
+                                                            setBulkChange({ change: 'payee', rows: selectedRows() });
+                                                        }}
+                                                    >
+                                                        <UserRound className="size-4" />
+                                                        {t((d) => d.pages.walletTransactions.bulk.changePayee)}
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem
+                                                        onSelect={() => {
+                                                            setBulkChange({ change: 'category', rows: selectedRows() });
+                                                        }}
+                                                    >
+                                                        <Shapes className="size-4" />
+                                                        {t((d) => d.pages.walletTransactions.bulk.changeCategory)}
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem
+                                                        onSelect={() => {
+                                                            setBulkChange({ change: 'tags', rows: selectedRows() });
+                                                        }}
+                                                    >
+                                                        <TagIcon className="size-4" />
+                                                        {t((d) => d.pages.walletTransactions.bulk.changeTags)}
+                                                    </DropdownMenuItem>
+                                                </>
+                                            )}
+                                            {tickedSystem ? null : (
+                                                <DropdownMenuItem
+                                                    variant="destructive"
+                                                    onSelect={() => {
+                                                        setConfirmingBulkDelete(true);
+                                                    }}
+                                                >
+                                                    <Trash2 className="size-4" />
+                                                    {t((d) => d.common.deleteSelected)}
+                                                </DropdownMenuItem>
+                                            )}
                                         </BulkActions>
 
                                         {/* The breakpoint sits on the wrapper: `.ctl-action` is an
@@ -1368,7 +1423,7 @@ export default function WalletTransactions(): JSX.Element {
                                         once something is. A system row has no box either way — it is
                                         the one kind this list cannot act on. */}
                                     <td className="w-8">
-                                        {transaction.source === 'SYSTEM' ? null : (
+                                        {transaction.source === 'SYSTEM' && !isMovable(transaction) ? null : (
                                             <Checkbox
                                                 checked={selection.has(transaction.id)}
                                                 onCheckedChange={(next) => {
@@ -1450,6 +1505,16 @@ export default function WalletTransactions(): JSX.Element {
                                         {transaction.sourceLine === null ? null : (
                                             <StatementLine line={transaction.sourceLine} />
                                         )}
+                                        {/* Half of a move: where the money went, or came from. */}
+                                        {transaction.movedWithAccountId === null ? null : (
+                                            <div className="note flex items-center gap-1">
+                                                <ArrowLeftRight className="size-3 shrink-0" aria-hidden="true" />
+                                                {(transaction.amountMinor < 0
+                                                    ? t((d) => d.pages.walletTransactions.move.movedTo)
+                                                    : t((d) => d.pages.walletTransactions.move.movedFrom)
+                                                ).replace('{account}', movedWithName(transaction.movedWithAccountId))}
+                                            </div>
+                                        )}
                                         {/* The person's own labels stay here: a tag describes the
                                             payment, not who was paid, and "how much on food" is a
                                             question about this text rather than about the payee. */}
@@ -1522,30 +1587,68 @@ export default function WalletTransactions(): JSX.Element {
                                         <div className="flex justify-end">
                                             <ActionGroup
                                                 actions={[
-                                                    {
-                                                        key: 'edit',
-                                                        label: <Pencil className="size-3.5" aria-hidden="true" />,
-                                                        title: t((d) => d.common.edit),
-                                                        onClick: () => {
-                                                            errors.reset();
-                                                            setForm({
-                                                                account_id: transaction.accountId,
-                                                                direction: transaction.amountMinor < 0 ? 'out' : 'in',
-                                                                amount: String(Math.abs(transaction.amountMinor) / 100),
-                                                                currency_code: transaction.currencyCode,
-                                                                booked_at: transaction.bookedAt.slice(0, 10),
-                                                                description: transaction.description,
-                                                                counterparty: transaction.counterparty ?? '',
-                                                                category_code:
-                                                                    transaction.splits[0]?.categoryCode ?? '',
-                                                                country_code:
-                                                                    transaction.splits[0]?.countryCode ?? 'RO',
-                                                                bank_id: transaction.bankId ?? '',
-                                                                tags: transaction.tags.map((tag) => tag.name),
-                                                            });
-                                                            setEditing(transaction);
-                                                        },
-                                                    },
+                                                    // Money come into an investments account, moved on from
+                                                    // here — this row's amount to start with.
+                                                    ...(isMovable(transaction)
+                                                        ? [
+                                                              {
+                                                                  key: 'move',
+                                                                  label: (
+                                                                      <ArrowLeftRight
+                                                                          className="size-3.5"
+                                                                          aria-hidden="true"
+                                                                      />
+                                                                  ),
+                                                                  title: t(
+                                                                      (d) => d.pages.walletTransactions.move.action,
+                                                                  ),
+                                                                  onClick: () => {
+                                                                      const source = moveSourceOf([transaction]);
+
+                                                                      if (source !== null) {
+                                                                          setMoving({ source, count: 1 });
+                                                                      }
+                                                                  },
+                                                              },
+                                                          ]
+                                                        : []),
+                                                    // Half of a move is changed only by deleting the move.
+                                                    ...(transaction.movedWithAccountId !== null
+                                                        ? []
+                                                        : [
+                                                              {
+                                                                  key: 'edit',
+                                                                  label: (
+                                                                      <Pencil className="size-3.5" aria-hidden="true" />
+                                                                  ),
+                                                                  title: t((d) => d.common.edit),
+                                                                  onClick: () => {
+                                                                      errors.reset();
+                                                                      setForm({
+                                                                          account_id: transaction.accountId,
+                                                                          direction:
+                                                                              transaction.amountMinor < 0
+                                                                                  ? 'out'
+                                                                                  : 'in',
+                                                                          amount: String(
+                                                                              Math.abs(transaction.amountMinor) / 100,
+                                                                          ),
+                                                                          currency_code: transaction.currencyCode,
+                                                                          booked_at: transaction.bookedAt.slice(0, 10),
+                                                                          description: transaction.description,
+                                                                          counterparty: transaction.counterparty ?? '',
+                                                                          category_code:
+                                                                              transaction.splits[0]?.categoryCode ?? '',
+                                                                          country_code:
+                                                                              transaction.splits[0]?.countryCode ??
+                                                                              'RO',
+                                                                          bank_id: transaction.bankId ?? '',
+                                                                          tags: transaction.tags.map((tag) => tag.name),
+                                                                      });
+                                                                      setEditing(transaction);
+                                                                  },
+                                                              },
+                                                          ]),
                                                     // A deposit's own movements are rewritten by the
                                                     // deposit, so there is nothing here to delete.
                                                     ...(transaction.source === 'SYSTEM'
@@ -1645,6 +1748,23 @@ export default function WalletTransactions(): JSX.Element {
                 />
             )}
 
+            {moving === null ? null : (
+                <MoveMoneyDialog
+                    subjectId={subjectId}
+                    source={moving.source}
+                    count={moving.count}
+                    accounts={accounts}
+                    onClose={() => {
+                        setMoving(null);
+                    }}
+                    onMoved={() => {
+                        setMoving(null);
+                        selection.clear();
+                        setReloadKey((current) => current + 1);
+                    }}
+                />
+            )}
+
             {deleting === null ? null : (
                 <ConfirmDialog
                     open
@@ -1654,7 +1774,11 @@ export default function WalletTransactions(): JSX.Element {
                         }
                     }}
                     title={t((d) => d.pages.walletTransactions.deleteTitle)}
-                    description={t((d) => d.pages.walletTransactions.deleteHint)}
+                    description={
+                        deleting.movedWithAccountId === null
+                            ? t((d) => d.pages.walletTransactions.deleteHint)
+                            : t((d) => d.pages.walletTransactions.move.deleteBoth)
+                    }
                     detail={
                         <p className="note">
                             {deleting.description} ·{' '}

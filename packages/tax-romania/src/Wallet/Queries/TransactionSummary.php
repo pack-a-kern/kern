@@ -39,6 +39,8 @@ final readonly class TransactionSummary
         public ?string $importId = null,
         /** Where an automatic investments account keeps its money; the screen names the account from it. */
         public ?string $accountHeldAt = null,
+        /** Half of a move between two of the taxpayer's accounts: the account of the other half. */
+        public ?string $movedWithAccountId = null,
     ) {
     }
 
@@ -64,6 +66,7 @@ final readonly class TransactionSummary
             'bank_name' => $this->bankName,
             'tags' => $this->tags,
             'import_id' => $this->importId,
+            'moved_with_account_id' => $this->movedWithAccountId,
         ];
     }
 }

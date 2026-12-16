@@ -9,6 +9,9 @@ return [
     'holding_account' => ':place · :currency',
     'held_at' => ['TREASURY' => 'Treasury', 'BANK' => 'Bank', 'BROKER' => 'Broker'],
     'source_missing' => 'The selected source does not exist.',
+    // Moving money out of an investments account into another of the taxpayer's own.
+    'move_from_investments' => 'Money is moved out of an investments account.',
+    'move_currency' => 'That account keeps another currency.',
     'deposit_already_matured' => 'A deposit with this start and term has already matured.',
     'deposit_csv' => [
         'not_utf8' => 'The file is not UTF-8. Save it from the spreadsheet as "CSV UTF-8".',

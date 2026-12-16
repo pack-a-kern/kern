@@ -9,8 +9,10 @@ use Kern\TaxRomania\TaxEngine\Services\FinalYearGuard;
 use Kern\TaxRomania\Wallet\Enums\HoldingRefusal;
 use Kern\TaxRomania\Wallet\Enums\WalletAuditEvent;
 use Kern\TaxRomania\Wallet\Exceptions\HoldingRefusedException;
+use Kern\TaxRomania\Wallet\Models\FinancialAccount;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
 use Kern\TaxRomania\Wallet\Models\InvestmentLotPayout;
+use Kern\TaxRomania\Wallet\Services\AccountBalances;
 use Kern\TaxRomania\Wallet\Services\DepositMovements;
 use Kern\TaxRomania\Wallet\Services\Holdings\LotAmounts;
 use Kern\TaxRomania\Wallet\Services\Holdings\LotLocks;
@@ -67,6 +69,8 @@ final readonly class DeleteHolding
                 $this->finalYears->assertYearIsOpen($lot->tax_subject_id, $movement->booked_at);
             }
 
+            $this->assertPayoutsStillHeld($lot->financial_account_id, array_values($paid->all()));
+
             $facts = [
                 'account_id' => $lot->financial_account_id,
                 'instrument_id' => $lot->instrument_id,
@@ -97,5 +101,28 @@ final readonly class DeleteHolding
                 payload: $facts,
             );
         });
+    }
+
+    /**
+     * Refuses when taking the payouts away would leave the investments account below nothing on some day —
+     * because money they brought was moved on from it since. The account is locked first, as a move locks it,
+     * so a move and this delete cannot both spend the same money.
+     *
+     * @param  list<FinancialTransaction>  $paid
+     */
+    private function assertPayoutsStillHeld(string $accountId, array $paid): void
+    {
+        if ($paid === []) {
+            return;
+        }
+
+        $account = FinancialAccount::query()->lockForUpdate()->findOrFail($accountId);
+        $currency = $account->getAttribute('currency_code');
+        $first = min(array_map(static fn (FinancialTransaction $movement): string => $movement->booked_at->toDateString(), $paid));
+        $ids = array_map(DepositMovements::id(...), $paid);
+
+        if (is_string($currency) && AccountBalances::lowestFrom($account->id, $currency, $first, $ids) < 0) {
+            throw HoldingRefusedException::because(HoldingRefusal::PAYOUTS_MOVED_ON);
+        }
     }
 }

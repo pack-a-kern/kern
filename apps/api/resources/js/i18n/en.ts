@@ -824,6 +824,9 @@ export const en = {
             CATEGORY_DIRECTION:
                 'This category does not fit the direction: income only comes in, an expense only goes out.',
             SYSTEM_TRANSACTION: 'This transaction comes from a deposit; change the deposit instead.',
+            PART_OF_A_MOVE: 'This is one half of a move. Delete the move and make it again.',
+            MOVE_EXCEEDS_BALANCE: 'The account does not hold that much on that day, or on a day after it.',
+            MOVE_NOT_POSSIBLE: 'Money cannot be moved between these two accounts.',
             TAG_EXISTS: 'You already have a tag with this name. Merge them instead of renaming.',
             DEPOSIT_CLOSED: 'This deposit matured and closed, and can no longer be changed.',
             DEPOSIT_TERMS_LOCKED:
@@ -1221,6 +1224,8 @@ export const en = {
                     'A sale from this account on or after the purchase day counted it in the average cost, so it can no longer be edited.',
                 FUNDING_MOVEMENT_CHANGED:
                     'The payment for this purchase was changed in Transactions since, so it cannot follow the edit.',
+                PAYOUTS_MOVED_ON:
+                    'Money this purchase was paid has since been moved out of the account. Delete that move in Transactions first.',
             },
             failed: 'The holdings could not be loaded.',
         },
@@ -1776,6 +1781,23 @@ export const en = {
                 counterparty: 'Payee',
                 reference: 'Reference',
                 openDocument: 'Open the statement',
+            },
+            move: {
+                action: 'Move to another account',
+                title: 'Move money',
+                hint: 'Out of {account}, into one of your accounts. Your total stays the same.',
+                to: 'Into',
+                amount: 'Amount',
+                amountTicked: 'The {count} ticked transactions come to this.',
+                date: 'Date',
+                submit: 'Move',
+                moving: 'Moving…',
+                moved: 'Money moved',
+                noDestination: 'None of your accounts takes {currency}.',
+                movedTo: 'Moved to {account}',
+                movedFrom: 'Moved from {account}',
+                deleteBoth: 'This is one half of a move: both halves will be deleted.',
+                notTogether: 'Only money that came into the same investments account can be moved together.',
             },
             tags: {
                 label: 'Tags',

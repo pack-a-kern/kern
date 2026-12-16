@@ -662,8 +662,19 @@ final readonly class WalletQuery
         $banks = $this->bankNames($transactions);
         $tags = $this->tagsByTransaction($ids);
 
+        // Where each half of a move went or came from: the other half's account, which the screen names.
+        // Tenant-scoped like every read here, and one query for the page.
+        $pairIds = array_values(array_filter(array_map(
+            static fn (FinancialTransaction $transaction): ?string => $transaction->paired_transaction_id,
+            $transactions,
+        )));
+        /** @var array<string, string> $pairAccounts */
+        $pairAccounts = $pairIds === []
+            ? []
+            : FinancialTransaction::query()->whereKey($pairIds)->pluck('account_id', 'id')->map(self::str(...))->all();
+
         return array_map(
-            function (FinancialTransaction $transaction) use ($names, $kinds, $places, $splits, $banks, $tags): TransactionSummary {
+            function (FinancialTransaction $transaction) use ($names, $kinds, $places, $splits, $banks, $tags, $pairAccounts): TransactionSummary {
                 $accountId = self::str($transaction->account_id);
 
                 return new TransactionSummary(
@@ -687,6 +698,9 @@ final readonly class WalletQuery
                     bankName: $transaction->bank_id === null ? null : ($banks[$transaction->bank_id] ?? null),
                     tags: $tags[self::str($transaction->getKey())] ?? [],
                     accountHeldAt: $places[$accountId] ?? null,
+                    movedWithAccountId: $transaction->paired_transaction_id === null
+                        ? null
+                        : ($pairAccounts[$transaction->paired_transaction_id] ?? null),
                 );
             },
             $transactions,

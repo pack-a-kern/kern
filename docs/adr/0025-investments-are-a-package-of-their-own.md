@@ -349,6 +349,15 @@ every other kind (ADR 0022). The import raises the event; `kern/tax-romania` sen
   payment in them. The kind is not offered when opening an account and the API refuses it. What they receive — coupons,
   dividends, repayments, sale proceeds — shows in the transactions, and in the overview's totals, as before;
   no manual transaction or statement import may target one (`StreamSource`, as for every holding kind).
+- **Money taken out of one** (decided 2026-12-16): a person moves what arrived — dividends, coupons, a sale's
+  proceeds — into one of their own accounts that takes that currency (`MoveMoney`, `POST
+  wallet/transactions/moves`). Two `TRANSFER` rows, out of one and into the other, each naming the other by
+  `paired_transaction_id` (`cascadeOnDelete` both ways): the two balances change, the total does not, and the
+  reports count the money once, as the payout it was. Refused past the lowest balance from that day on; the
+  halves are deleted together and never edited alone (`PART_OF_A_MOVE`); a duplicate merge keeps the half.
+  A purchase whose payouts were moved on is not deleted while that would leave the account below nought
+  (`PAYOUTS_MOVED_ON`): the move is deleted first. Both ask `AccountBalances::lowestFrom`, under the
+  account's row lock.
 - **Adding** is the deposit's flow: choose the instrument from the active ones, and its terms fill the form
   and cannot be edited — they are the source's. The person enters the units, the price per unit, the date,
   the fees and where it is held.

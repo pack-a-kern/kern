@@ -998,6 +998,31 @@ it('refuses to take back a purchase a sale was computed from', function (): void
     expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->whereIn('id', [$older, $sold[0]])->count())->toBe(2);
 });
 
+it('refuses to take back a purchase whose payouts were moved on, until the move is deleted', function (): void {
+    [$user, $subject] = owner();
+    $bond = fidelis();
+    $credited = lotId(buy($this, $user, $subject, $bond, ['units' => '10', 'bought_on' => '2026-01-10']));
+    creditedCoupon($subject, $bond, $credited);
+    $general = FinancialAccount::create([
+        'tax_subject_id' => $subject->id, 'kind' => AccountKind::GENERAL, 'display_name_ciphertext' => null,
+        'currency_code' => 'RON', 'source' => RecordSource::MANUAL,
+    ])->id;
+
+    // 50 of the coupon's 70 lei taken out to the bank: deleting the purchase would take the 70 back out of
+    // an account that now holds 20.
+    $moved = $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/transactions/moves", [
+        'from_account_id' => heldAccount($subject), 'to_account_id' => $general, 'amount_minor' => 5_000, 'booked_at' => '2026-06-01',
+    ])->assertCreated()->json('in_id');
+    expect($moved)->toBeString();
+    assert(is_string($moved));
+
+    deleteLot($this, $user, $subject, $credited)->assertUnprocessable()->assertJsonPath('reason', 'PAYOUTS_MOVED_ON');
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->whereKey($credited)->exists())->toBeTrue();
+
+    $this->actingAs($user)->deleteJson("/api/v1/subjects/{$subject->id}/wallet/transactions/{$moved}")->assertNoContent();
+    deleteLot($this, $user, $subject, $credited)->assertNoContent();
+});
+
 it('refuses to take back a purchase whose money is in a year assessed final, or whose payment was changed', function (): void {
     [$user, $subject] = owner();
     [$lot, $general] = fundedLot($this, $user, $subject);

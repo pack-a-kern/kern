@@ -8,6 +8,7 @@ import {
     formatNumber,
     formatPercent,
     formatWhen,
+    toISODate,
 } from '../format';
 
 describe('formatBytes', () => {
@@ -133,5 +134,13 @@ describe('formatPercent', () => {
     it('takes how many decimals a screen wants', () => {
         expect(formatPercent(0.1234, 'en-GB')).toBe('12.34%');
         expect(formatPercent(0.1234, 'en-GB', 0)).toBe('12%');
+    });
+});
+
+describe('toISODate', () => {
+    it('reads the day from the local calendar, padded, not from UTC', () => {
+        // Built from local parts: whatever the machine's zone, that is the day the person sees.
+        expect(toISODate(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
+        expect(toISODate(new Date(2026, 11, 31, 0, 5))).toBe('2026-12-31');
     });
 });

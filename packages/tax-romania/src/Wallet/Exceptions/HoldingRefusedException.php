@@ -31,6 +31,7 @@ final class HoldingRefusedException extends InvalidArgumentException
             HoldingRefusal::LOT_CREDITED => 'The purchase was credited a payment counted from its units.',
             HoldingRefusal::LOT_COUNTED_IN_A_SALE => 'A sale from the account on or after the purchase day counted it in the average cost.',
             HoldingRefusal::FUNDING_MOVEMENT_CHANGED => 'The movement that paid for the purchase was changed since; it is no longer the one written for it.',
+            HoldingRefusal::PAYOUTS_MOVED_ON => 'Money the purchase was paid was moved out of the account since; delete that move first.',
         });
     }
 }

@@ -63,3 +63,17 @@ describe('the amount histogram', () => {
         ).toEqual([{ from: 1_000, to: 2_000, count: 3 }]);
     });
 });
+
+describe('a moved transaction', () => {
+    it('names the account of its other half, and nothing for any other row', () => {
+        const rows = parseTransactions({
+            transactions: [
+                { id: 'out', moved_with_account_id: 'general' },
+                { id: 'plain', moved_with_account_id: null },
+                { id: 'old' },
+            ],
+        }).transactions;
+
+        expect(rows.map((row) => row.movedWithAccountId)).toEqual(['general', null, null]);
+    });
+});

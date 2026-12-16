@@ -79,6 +79,17 @@ export function formatWhen(iso: string, locale: string): string {
  * Read and formatted in UTC: a date-only value parsed in the viewer's zone lands on the previous day
  * anywhere west of Greenwich, and a contract's start date is a day, not an instant.
  */
+/**
+ * A day as `YYYY-MM-DD`, in the person's own time zone — the day their calendar shows. `toISOString()`
+ * reads it in UTC, which is already tomorrow on an evening west of Greenwich.
+ */
+export function toISODate(date: Date): string {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${String(y)}-${m}-${d}`;
+}
+
 export function formatDate(isoDate: string, locale: string): string {
     try {
         return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(

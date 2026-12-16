@@ -33,6 +33,7 @@ use RuntimeException;
  * @property string|null $bank_id
  * @property string|null $counterparty_blind_index
  * @property string|null $import_id
+ * @property string|null $paired_transaction_id the other half of a move between two of the taxpayer's accounts
  * @property string|null $external_id_ciphertext
  * @property string|null $external_id_blind_index
  * @property TransactionClassificationStatus $classification_status
@@ -64,6 +65,7 @@ final class FinancialTransaction extends Model implements EncryptsWithSubjectDek
         'document_id',
         'document_extraction_id',
         'import_id',
+        'paired_transaction_id',
     ];
 
     /** @var array<string, string> */

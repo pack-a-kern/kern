@@ -58,6 +58,9 @@ enum WalletAuditEvent: string
     /** A coupon, a dividend or a repayment a lot was owed became a transaction. */
     case HOLDING_PAYOUT_POSTED = 'WalletHoldingPayoutPosted';
 
+    /** Money taken out of an investments account into another of the taxpayer's; the out half is the resource. */
+    case MONEY_MOVED = 'WalletMoneyMoved';
+
     /*
      * Tags are a person's own vocabulary for their spending, and renaming or merging one rewrites
      * what every transaction carrying it says. The name itself never reaches the payload — it is
@@ -114,6 +117,7 @@ enum WalletAuditEvent: string
             self::TRANSACTION_CLASSIFIED,
             self::DEPOSIT_INTEREST_POSTED,
             self::HOLDING_PAYOUT_POSTED,
+            self::MONEY_MOVED,
             self::TRANSACTIONS_MERGED,
             self::DUPLICATES_KEPT => 'FinancialTransaction',
             self::TAG_RENAMED,

@@ -823,6 +823,9 @@ export const ro = {
             CATEGORY_DIRECTION:
                 'Categoria nu se potrivește cu sensul banilor: un venit doar intră, o cheltuială doar iese.',
             SYSTEM_TRANSACTION: 'Tranzacția vine dintr-un depozit și se modifică din depozit.',
+            PART_OF_A_MOVE: 'Este o jumătate a unei mutări. Șterge mutarea și fă-o din nou.',
+            MOVE_EXCEEDS_BALANCE: 'Contul nu are atâția bani în ziua aceea sau într-o zi de după.',
+            MOVE_NOT_POSSIBLE: 'Nu se pot muta bani între aceste două conturi.',
             TAG_EXISTS: 'Ai deja o etichetă cu acest nume. Unește-le în loc să redenumești.',
             DEPOSIT_CLOSED: 'Depozitul s-a închis la scadență și nu se mai poate modifica.',
             DEPOSIT_TERMS_LOCKED:
@@ -1213,6 +1216,8 @@ export const ro = {
                     'O vânzare din acest cont, la sau după data achiziției, a inclus-o în costul mediu, deci nu mai poate fi editată.',
                 FUNDING_MOVEMENT_CHANGED:
                     'Plata acestei achiziții a fost modificată între timp în Tranzacții, deci nu poate urma editarea.',
+                PAYOUTS_MOVED_ON:
+                    'Banii primiți din această achiziție au fost mutați între timp din cont. Șterge întâi mutarea în Tranzacții.',
             },
             failed: 'Deținerile nu au putut fi încărcate.',
         },
@@ -1774,6 +1779,23 @@ export const ro = {
                 counterparty: 'Partener',
                 reference: 'Referință',
                 openDocument: 'Deschide extrasul',
+            },
+            move: {
+                action: 'Mută în alt cont',
+                title: 'Mută bani',
+                hint: 'Din {account}, într-unul din conturile tale. Totalul rămâne același.',
+                to: 'În',
+                amount: 'Suma',
+                amountTicked: 'Cele {count} tranzacții bifate fac această sumă.',
+                date: 'Data',
+                submit: 'Mută',
+                moving: 'Se mută…',
+                moved: 'Bani mutați',
+                noDestination: 'Niciun cont de-al tău nu ține {currency}.',
+                movedTo: 'Mutat în {account}',
+                movedFrom: 'Mutat din {account}',
+                deleteBoth: 'Este o jumătate a unei mutări: se vor șterge ambele.',
+                notTogether: 'Se pot muta împreună doar banii intrați în același cont de investiții.',
             },
             tags: {
                 label: 'Etichete',

@@ -73,6 +73,7 @@ use Kern\TaxRomania\Http\Controllers\Wallet\KeepDuplicateTransactionsController;
 use Kern\TaxRomania\Http\Controllers\Wallet\MergeCounterpartiesController;
 use Kern\TaxRomania\Http\Controllers\Wallet\MergeDuplicateTransactionsController;
 use Kern\TaxRomania\Http\Controllers\Wallet\MergeTagsController;
+use Kern\TaxRomania\Http\Controllers\Wallet\MoveMoneyController;
 use Kern\TaxRomania\Http\Controllers\Wallet\OpenAccountController;
 use Kern\TaxRomania\Http\Controllers\Wallet\OpenDepositsController;
 use Kern\TaxRomania\Http\Controllers\Wallet\ReadDepositCsvController;
@@ -293,6 +294,8 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
     Route::post('wallet/transactions/duplicates/merge', MergeDuplicateTransactionsController::class);
     Route::post('wallet/transactions/duplicates/keep', KeepDuplicateTransactionsController::class);
     Route::post('wallet/transactions', RecordTransactionController::class);
+    // Money taken out of an investments account into another of the taxpayer's — two rows, each naming the other.
+    Route::post('wallet/transactions/moves', MoveMoneyController::class);
     Route::patch('wallet/transactions/{transaction}', UpdateTransactionController::class)->where('transaction', '[0-9a-f-]{36}');
     Route::delete('wallet/transactions/{transaction}', DeleteTransactionController::class)->where('transaction', '[0-9a-f-]{36}');
     // Saying what a transaction *was*. A PUT because it replaces: correcting a label means sending

@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 use Kern\Platform\Money\CurrencyCode;
 use Kern\TaxRomania\Wallet\Actions\UpdateFinancialTransaction;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
+use Kern\TaxRomania\Wallet\Exceptions\PartOfAMoveException;
 use Kern\TaxRomania\Wallet\Exceptions\SystemTransactionException;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
 use Kern\TaxRomania\Wallet\Models\Tag;
@@ -64,6 +65,11 @@ final class UpdateTransactionController
             'tags_remove.*' => ['string', 'max:' . TagDirectory::MAX_LENGTH],
         ]);
 
+        // Every path, the tags-only one included: half of a move is not changed alone.
+        if ($model->paired_transaction_id !== null) {
+            return self::moveRefusal(PartOfAMoveException::forTransaction($model->id));
+        }
+
         if (array_key_exists('tags_add', $validated) || array_key_exists('tags_remove', $validated)) {
             if ($model->source === RecordSource::SYSTEM) {
                 return $this->systemRefusal($model);
@@ -104,9 +110,17 @@ final class UpdateTransactionController
                 'message' => $exception->getMessage(),
                 'reason' => 'SYSTEM_TRANSACTION',
             ], 409);
+        } catch (PartOfAMoveException $exception) {
+            // Paired between the check above and the lock — the backstop, answered the same way.
+            return self::moveRefusal($exception);
         }
 
         return response()->json(['id' => $model->id]);
+    }
+
+    private static function moveRefusal(PartOfAMoveException $exception): JsonResponse
+    {
+        return response()->json(['message' => $exception->getMessage(), 'reason' => PartOfAMoveException::REASON], 409);
     }
 
     /**

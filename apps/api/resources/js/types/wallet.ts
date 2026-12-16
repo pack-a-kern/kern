@@ -256,6 +256,11 @@ export interface TransactionSummary {
      * opens, because it is four short strings and the alternative is a request per row looked at.
      */
     sourceLine: SourceLine | null;
+    /**
+     * Half of a move between two of the taxpayer's accounts: the account of the other half, or null for
+     * any other row. Such a row is changed only by deleting the move — both halves go together.
+     */
+    movedWithAccountId: string | null;
 }
 
 /** What the bank's own file said, before anything was made of it. */
@@ -748,6 +753,7 @@ function parseTransactionRow(entry: unknown): TransactionSummary {
         accountName: str(row, 'account_name'),
         accountKind: str(row, 'account_kind'),
         accountHeldAt: nullableStr(row, 'account_held_at'),
+        movedWithAccountId: nullableStr(row, 'moved_with_account_id'),
         bookedAt: str(row, 'booked_at'),
         amountMinor: num(row, 'amount_minor'),
         currencyCode: str(row, 'currency_code'),

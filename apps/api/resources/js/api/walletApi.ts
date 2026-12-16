@@ -443,6 +443,33 @@ export async function recordTransaction(subjectId: string, body: RecordTransacti
     });
 }
 
+/** What {@link moveMoney} sends: out of an investments account, into another of the taxpayer's. */
+export interface MoveMoneyRequest {
+    fromAccountId: string;
+    toAccountId: string;
+    /** Positive minor units — the direction is out of `fromAccountId`. */
+    amountMinor: number;
+    /** `YYYY-MM-DD`, today or before. */
+    bookedAt: string;
+}
+
+/**
+ * `POST wallet/transactions/moves` — money taken out of an investments account into another of the
+ * taxpayer's: two rows, each naming the other. Refused with `MOVE_EXCEEDS_BALANCE` when the account does
+ * not hold that much from that day on.
+ */
+export async function moveMoney(subjectId: string, move: MoveMoneyRequest): Promise<void> {
+    await apiRequest(`/v1/subjects/${encodeURIComponent(subjectId)}/wallet/transactions/moves`, {
+        method: 'POST',
+        body: {
+            from_account_id: move.fromAccountId,
+            to_account_id: move.toAccountId,
+            amount_minor: move.amountMinor,
+            booked_at: move.bookedAt,
+        },
+    });
+}
+
 /**
  * `GET wallet/counterparties/suggestions?q=` — names already used that hold what is typed: a shortlist
  * the server cuts, the name typed already left out.

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 
-import { formatDate } from '../lib/format';
+import { formatDate, toISODate } from '../lib/format';
 
 export type DatePickerMode = 'single' | 'range';
 /**
@@ -1162,13 +1162,6 @@ function formatRange(value: DateRangeValue, locale: string) {
 function parseISO(value: string): { year: number; month: number; day: number } {
     const [year = 0, month = 1, day = 1] = value.split('-').map(Number);
     return { year, month, day };
-}
-
-function toISODate(date: Date) {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${String(y)}-${m}-${d}`;
 }
 
 function addDays(value: string, amount: number) {

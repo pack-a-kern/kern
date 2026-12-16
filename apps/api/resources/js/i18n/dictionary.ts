@@ -1617,6 +1617,34 @@ export interface Dictionary {
                 reference: string;
                 openDocument: string;
             };
+            /**
+             * Money taken out of an investments account into another of the taxpayer's — dividends
+             * withdrawn from the broker to the bank. Two rows, each naming the other.
+             */
+            move: {
+                /** The row's button and the bulk menu's item. */
+                action: string;
+                title: string;
+                /** Under the title. `{account}` is the account the money leaves. */
+                hint: string;
+                to: string;
+                amount: string;
+                /** Under the amount, when several rows were ticked: what they come to. `{count}` is substituted. */
+                amountTicked: string;
+                date: string;
+                submit: string;
+                moving: string;
+                moved: string;
+                /** No account here takes this currency. `{currency}` is substituted. */
+                noDestination: string;
+                /** On a moved row: where the money went, or came from. `{account}` is substituted. */
+                movedTo: string;
+                movedFrom: string;
+                /** Asked before deleting one half: both go. */
+                deleteBoth: string;
+                /** Ticked rows that cannot be moved together. */
+                notTogether: string;
+            };
             /** A person's own labels — never a tax vocabulary. */
             tags: {
                 label: string;

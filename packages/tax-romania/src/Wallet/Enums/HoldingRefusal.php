@@ -49,4 +49,10 @@ enum HoldingRefusal: string
 
     /** The money that paid for it is no longer the movement written for it: a person split it, or it was merged. */
     case FUNDING_MOVEMENT_CHANGED = 'FUNDING_MOVEMENT_CHANGED';
+
+    /**
+     * Its payouts were moved on out of the investments account (`MoveMoney`): deleted, they would leave the
+     * account holding less than nothing. The move is deleted first, then the purchase.
+     */
+    case PAYOUTS_MOVED_ON = 'PAYOUTS_MOVED_ON';
 }

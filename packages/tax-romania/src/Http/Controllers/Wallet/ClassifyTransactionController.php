@@ -11,6 +11,7 @@ use Kern\TaxRomania\Http\Controllers\Wallet\Concerns\RespondsToCategoryDirection
 use Kern\TaxRomania\Wallet\Actions\ClassifyTransaction;
 use Kern\TaxRomania\Wallet\DataTransferObjects\TransactionSplitInput;
 use Kern\TaxRomania\Wallet\Exceptions\CategoryDirectionException;
+use Kern\TaxRomania\Wallet\Exceptions\PartOfAMoveException;
 use Kern\TaxRomania\Wallet\Exceptions\SystemTransactionException;
 use Kern\TaxRomania\Wallet\Exceptions\TransactionSplitMismatchException;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
@@ -72,6 +73,9 @@ final class ClassifyTransactionController
                 'message' => $exception->getMessage(),
                 'reason' => 'SYSTEM_TRANSACTION',
             ], 409);
+        } catch (PartOfAMoveException $exception) {
+            // A move is a transfer on both sides; recategorising one half would make it income or spending.
+            return response()->json(['message' => $exception->getMessage(), 'reason' => PartOfAMoveException::REASON], 409);
         } catch (TransactionSplitMismatchException $exception) {
             // 422 with the two figures: splits partition a transaction rather than annotate it, and
             // the remedy is arithmetic the person can do once they can see both numbers.

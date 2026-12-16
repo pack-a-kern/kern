@@ -46,29 +46,51 @@ final readonly class DeleteFinancialTransaction
          */
         $this->finalYears->assertYearIsOpen($transaction->tax_subject_id, $transaction->booked_at);
 
-        // Read before deleting: afterwards the audit entry is the only trace left.
-        $subjectId = $transaction->tax_subject_id;
-        $transactionId = $transaction->id;
-        $amountMinor = $transaction->amount_minor;
-        $currency = $transaction->currency_code;
-        $bookedAt = $transaction->booked_at->toDateString();
+        /*
+         * Half of a move goes with its other half: money that left without arriving is a balance wrong by
+         * that much. Both halves are on one day, so the year asked about above is theirs too. Each is
+         * audited as the deletion it is, naming the other.
+         */
+        $halves = [$transaction];
 
-        DB::transaction(function () use ($transaction, $transactionId): void {
-            TransactionSplit::query()->where('transaction_id', $transactionId)->delete();
-            $transaction->delete();
+        if ($transaction->paired_transaction_id !== null) {
+            $pair = FinancialTransaction::query()->find($transaction->paired_transaction_id);
+
+            if ($pair !== null) {
+                $halves[] = $pair;
+            }
+        }
+
+        // Read before deleting: afterwards the audit entries are the only trace left.
+        $facts = array_map(static fn (FinancialTransaction $half): array => [
+            'id' => $half->id,
+            'subject_id' => $half->tax_subject_id,
+            // The same three facts as ever; a half of a move also names the other half.
+            'payload' => [
+                'amount_minor' => $half->amount_minor,
+                'currency_code' => $half->currency_code,
+                'booked_at' => $half->booked_at->toDateString(),
+                ...($half->paired_transaction_id === null ? [] : ['paired_transaction_id' => $half->paired_transaction_id]),
+            ],
+        ], $halves);
+
+        DB::transaction(static function () use ($halves): void {
+            foreach ($halves as $half) {
+                TransactionSplit::query()->where('transaction_id', $half->id)->delete();
+            }
+
+            FinancialTransaction::query()->whereKey(array_map(static fn (FinancialTransaction $half): string => $half->id, $halves))->delete();
         });
 
-        $this->audit->record(
-            subjectId: $subjectId,
-            actorId: $actorId,
-            eventType: WalletAuditEvent::TRANSACTION_DELETED->value,
-            resourceType: WalletAuditEvent::TRANSACTION_DELETED->resourceType(),
-            resourceId: $transactionId,
-            payload: [
-                'amount_minor' => $amountMinor,
-                'currency_code' => $currency,
-                'booked_at' => $bookedAt,
-            ],
-        );
+        foreach ($facts as $fact) {
+            $this->audit->record(
+                subjectId: $fact['subject_id'],
+                actorId: $actorId,
+                eventType: WalletAuditEvent::TRANSACTION_DELETED->value,
+                resourceType: WalletAuditEvent::TRANSACTION_DELETED->resourceType(),
+                resourceId: $fact['id'],
+                payload: $fact['payload'],
+            );
+        }
     }
 }
