@@ -80,7 +80,7 @@ final class TreasuryOrderParser
                 throw ParseFailure::at($where, 'a record date for each coupon, and not as many');
             }
 
-            $periods = self::matched($periods, $payments);
+            $periods = $periods === null ? array_fill(0, count($payments), null) : self::matched($periods, $payments);
 
             $issues[] = new OrderIssue(
                 programme: Programme::FIDELIS,
@@ -315,11 +315,16 @@ final class TreasuryOrderParser
      * The coupon periods a Fidelis annex lists under "Perioada de dobândă", in order: none where it has no
      * such row — an older layout — and a failure where it has one that does not read.
      *
+     * Null where the periods are laid out as periods but one of their days is misprinted — "14 iuie 2029"
+     * in order 848/2026, annex 5, iunie or iulie: the order's own slip, not a layout this misreads. Its
+     * coupons are read without periods, as when the periods do not line up, rather than the whole order
+     * failing over the one day it does not need.
+     *
      * @param list<list<list<string>>> $tables
      *
-     * @return list<array{DateTimeImmutable, DateTimeImmutable}>
+     * @return list<array{DateTimeImmutable, DateTimeImmutable}>|null
      */
-    private static function periods(array $tables, string $where): array
+    private static function periods(array $tables, string $where): ?array
     {
         $periods = [];
         $under = false;
@@ -332,7 +337,7 @@ final class TreasuryOrderParser
                 $below = array_slice(explode("\n", trim($row[1] ?? '')), 1);
 
                 foreach ($under && $below !== [] ? self::periodPairs([implode("\n", $below)]) ?? [] : [] as [$from, $to]) {
-                    $periods[] = [$day($from), $day($to)];
+                    $periods[] = [$from, $to];
                 }
 
                 continue;
@@ -346,7 +351,7 @@ final class TreasuryOrderParser
             }
 
             foreach ($read as [$from, $to]) {
-                $periods[] = [$day($from), $day($to)];
+                $periods[] = [$from, $to];
             }
         }
 
@@ -354,7 +359,11 @@ final class TreasuryOrderParser
             throw ParseFailure::at($where, 'a "Perioada de dobândă" with no period that reads');
         }
 
-        return $periods;
+        try {
+            return array_map(static fn (array $period): array => [$day($period[0]), $day($period[1])], $periods);
+        } catch (ParseFailure) {
+            return null;
+        }
     }
 
     /**
@@ -396,14 +405,52 @@ final class TreasuryOrderParser
     private static function periodPairs(array $cells): ?array
     {
         $lines = array_map(static fn (string $cell): array => array_map(trim(...), explode("\n", $cell)), $cells);
-        $day = static fn (string $text): bool => preg_match('/\A' . self::DAY . '\z/u', $text) === 1;
         $pairs = match (true) {
             count($lines) === 1 => array_map(static fn (string $line): ?array => preg_match('/\A(' . self::DAY . ')\s+(' . self::DAY . ')\z/u', $line, $both) === 1 ? [$both[1], $both[2]] : null, $lines[0]),
-            count($lines) === 2 && count($lines[0]) === count($lines[1]) => array_map(static fn (string $from, string $to): ?array => $day($from) && $day($to) ? [$from, $to] : null, $lines[0], $lines[1]),
+            count($cells) === 2 => self::columnPairs($cells[0], $cells[1]),
             default => [null],
         };
 
         return in_array(null, $pairs, true) ? null : $pairs;
+    }
+
+    /**
+     * Two cells of days, the froms and the tos, as pairs in order: each day on a line of its own, or run
+     * together on one (order 2.961/2020, annex 2, writes its tos so beside froms a line each). Null unless
+     * each cell is days and nothing else, and as many of one as of the other.
+     *
+     * @return non-empty-list<array{string, string}|null>
+     */
+    private static function columnPairs(string $froms, string $tos): array
+    {
+        $from = self::daysOnly($froms);
+        $to = self::daysOnly($tos);
+
+        if ($from === [] || count($from) !== count($to)) {
+            return [null];
+        }
+
+        $pairs = [];
+
+        foreach ($from as $at => $day) {
+            $pairs[] = [$day, $to[$at]];
+        }
+
+        return $pairs;
+    }
+
+    /**
+     * The days a cell holds, in order, when it holds days and nothing else; none otherwise.
+     *
+     * @return list<string>
+     */
+    private static function daysOnly(string $cell): array
+    {
+        if (preg_match('/\A\s*(?:' . self::DAY . '\s*)+\z/u', $cell) !== 1 || preg_match_all('/' . self::DAY . '/u', $cell, $found) < 1) {
+            return [];
+        }
+
+        return $found[0];
     }
 
     /**

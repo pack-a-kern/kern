@@ -108,6 +108,23 @@ it('reads the periods however the 2026 orders print them, and leaves without one
         ->and(periods($september[0]))->toBe(['2026-09-16 – 2027-09-15', '2027-09-16 – 2028-09-15']);
 });
 
+it('reads the tos run together on one line beside froms a line each', function (): void {
+    // Order 2.961/2020, annex 2: "3 decembrie 2021 3 decembrie 2022 3 decembrie 2023" in one line.
+    $together = TreasuryOrderParser::fidelis(order('fidelis-terms', [
+        'id="id_parA1362">13 octombrie 2027 <!----></span><span class="S_PAR" style="display: block; color:black;" id="id_parA1363">13 octombrie 2028' => 'id="id_parA1362">13 octombrie 2027 13 octombrie 2028',
+    ]))[0];
+
+    expect(periods($together))->toBe(['2026-10-14 – 2027-10-13', '2027-10-14 – 2028-10-13']);
+});
+
+it('reads an issue whose period the order misprints, its coupons without periods', function (): void {
+    // Order 848/2026, annex 5: "14 iuie 2029" — iunie or iulie. The bond and its coupons still read.
+    $issue = TreasuryOrderParser::fidelis(order('fidelis-terms', ['id="id_parA1363">13 octombrie 2028' => 'id="id_parA1363">13 octombie 2028']))[0];
+
+    expect(periods($issue))->toBe([' – ', ' – '])
+        ->and(dates($issue, PayoutKind::COUPON))->toBe(['2027-10-14', '2028-10-14']);
+});
+
 it('fails a Fidelis order whose periods do not read', function (): void {
     expect(fn () => TreasuryOrderParser::fidelis(order('fidelis-terms', ['id="id_parA1359">14 octombrie 2026' => 'id="id_parA1359">oricând'])))
         ->toThrow(ParseFailure::class, 'Perioada de dobândă');
