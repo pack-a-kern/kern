@@ -508,13 +508,45 @@ final readonly class WalletQuery
                             ->where('category_code', DepositMovements::TRANSFER);
                     });
             })
-            // Bracketed whole: an `or` left loose would escape every condition before it, the taxpayer's
-            // scope among them.
-            ->whereRaw(
-                '(not exists (select 1 from financial_transactions as taken where taken.moved_by_transaction_id = financial_transactions.id) '
-                . 'or (select sum(taken.amount_minor) from financial_transactions as taken '
-                . 'where taken.moved_by_transaction_id = financial_transactions.id) <> -financial_transactions.amount_minor)',
+            ->when(
+                ($hidden = $this->movesSaidByTheirPayouts()) !== [],
+                static fn ($query) => $query->whereNotIn('financial_transactions.id', $hidden),
             );
+    }
+
+    /**
+     * The outgoing halves of moves whose payouts come to exactly what they moved — the rows the list
+     * leaves to those payouts to say.
+     *
+     * Read first, from the few rows a move took, through their index and inside the taxpayer's scope, and
+     * then left out by id. A condition asked of every listed row read the whole table, every taxpayer's
+     * rows, once per query the list makes: unnoticed on a small ledger, over a second on a full one.
+     *
+     * @return list<string>
+     */
+    private function movesSaidByTheirPayouts(): array
+    {
+        /** @var array<string, int|string> $taken */
+        $taken = FinancialTransaction::query()
+            ->whereNotNull('moved_by_transaction_id')
+            ->groupBy('moved_by_transaction_id')
+            ->selectRaw('moved_by_transaction_id as move_id, sum(amount_minor) as taken')
+            ->pluck('taken', 'move_id')
+            ->all();
+
+        if ($taken === []) {
+            return [];
+        }
+
+        $hidden = [];
+
+        foreach (FinancialTransaction::query()->whereKey(array_keys($taken))->pluck('amount_minor', 'id') as $id => $amount) {
+            if (is_numeric($amount) && -(int) $amount === (int) ($taken[$id] ?? 0)) {
+                $hidden[] = self::str($id);
+            }
+        }
+
+        return $hidden;
     }
 
     /**
