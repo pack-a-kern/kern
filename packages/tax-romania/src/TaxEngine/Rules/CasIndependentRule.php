@@ -63,6 +63,9 @@ final class CasIndependentRule implements TaxRuleContract
         $income = Money::zero(CurrencyCode::BASE);
         $counted = 0;
 
+        $factIds = [];
+
+
         foreach ($input->facts as $fact) {
             if ($fact->categoryCode !== self::CATEGORY) {
                 continue;
@@ -70,6 +73,7 @@ final class CasIndependentRule implements TaxRuleContract
 
             $income = $income->add($fact->grossAmountRon);
             $counted++;
+            $factIds[] = $fact->id;
         }
 
         [$base, $reached, $thresholds] = WageThresholds::reach($income, $minimumWage, $wageMultiples);
@@ -106,6 +110,7 @@ final class CasIndependentRule implements TaxRuleContract
                 ),
             ],
             sourceRefs: $input->ruleVersion->sourceSectionIds,
+            factIds: $factIds,
             result: $contribution->toString(),
         );
 

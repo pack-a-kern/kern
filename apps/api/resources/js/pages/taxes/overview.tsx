@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import type { ChartConfiguration } from 'chart.js';
 import {
+    ArrowRight,
     Calculator,
     CalendarDays,
     ChartPie,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 
 import { Chart } from '../../components/Chart';
+import { IncomeSources } from '../../components/taxes/IncomeSources';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -26,7 +28,7 @@ import {
     DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip';
-import { IconBadge, Kpi, Page, Panel, PanelButton, PanelSelect } from '../../components/panel';
+import { IconBadge, Kpi, Page, Panel, PanelButton, PanelSelect, Pill } from '../../components/panel';
 import { TaxMascotEmpty } from '../../components/TaxMascot';
 import { useRememberedState } from '../../hooks/useRememberedState';
 import { useTranslation } from '../../i18n';
@@ -203,6 +205,113 @@ function taxIcon(taxCode: string): JSX.Element {
         default:
             return <Landmark className="size-4" aria-hidden="true" />;
     }
+}
+
+/**
+ * A line's name under its tax: the category's own, except the health contribution's on other income,
+ * which is not one category but rent, dividends, interest and investments counted together.
+ */
+function componentName(taxCode: string, categoryCode: string, t: ReturnType<typeof useTranslation>['t']): string {
+    if (taxCode === 'CASS' && categoryCode === 'OTHER_INCOME') {
+        return t((d) => d.pages.taxes.componentCassOtherIncome);
+    }
+
+    return t((d) => d.pages.walletTransactions.categories[categoryCode] ?? categoryCode);
+}
+
+/**
+ * One line under its tax, read top to bottom as the rule worked: what it is and what it owes, then the sum —
+ * income, the part taxed, the rate — as small figures, then the rule's own words for why.
+ *
+ * The sum is left out when there is no income: three zeros and a rate say nothing the sentence does not. Below
+ * a threshold only the income is shown, because a base of nothing is the threshold's doing, not a figure.
+ */
+function TaxLineRow({
+    line,
+    subjectId,
+    fiscalYear,
+}: {
+    line: Line;
+    subjectId: string | null;
+    fiscalYear: number;
+}): JSX.Element {
+    const { t, locale } = useTranslation();
+    const ron = (minor: number): string => formatAmount(minor / 100, 'RON', locale);
+    const earned = line.incomeMinor !== null && line.incomeMinor !== 0;
+    const wages = line.baseReached?.threshold_in_wages;
+    const quota = line.baseReached?.quota === undefined ? null : line.baseReached;
+
+    return (
+        <div className="tax-component flex-wrap">
+            <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <p className="text-xs font-semibold">{componentName(line.taxCode, line.categoryCode, t)}</p>
+                    {/* Why the base is not the income — the step people most want to see, and the reason two
+                        different incomes can owe the same. */}
+                    {wages === undefined || wages === 'none' ? null : (
+                        <Pill tone="accent">{t((d) => d.pages.taxes.thresholdReached).replace('{wages}', wages)}</Pill>
+                    )}
+                    {quota === null ? null : (
+                        <Pill>
+                            {t((d) => d.pages.taxes.quotaDeducted).replace(
+                                '{deducted}',
+                                quota.deducted_minor === undefined
+                                    ? (quota.deducted ?? '')
+                                    : ron(Number(quota.deducted_minor)),
+                            )}
+                        </Pill>
+                    )}
+                </div>
+
+                {!earned ? null : (
+                    <div className="tax-figures">
+                        <span className="tax-chip">
+                            <span>{t((d) => d.pages.taxes.componentIncome)}</span>
+                            <b>{ron(line.incomeMinor ?? 0)}</b>
+                        </span>
+                        {line.taxableBaseMinor === 0 ? null : (
+                            <>
+                                <ArrowRight className="tax-op size-3" aria-hidden="true" />
+                                <span className="tax-chip">
+                                    <span>{t((d) => d.pages.taxes.componentBase)}</span>
+                                    <b>{ron(line.taxableBaseMinor)}</b>
+                                </span>
+                                {line.rateDecimal === null ? null : (
+                                    <>
+                                        <span className="tax-op" aria-hidden="true">
+                                            ×
+                                        </span>
+                                        <span className="tax-chip">
+                                            <b>{formatPercent(Number(line.rateDecimal), locale)}</b>
+                                        </span>
+                                    </>
+                                )}
+                            </>
+                        )}
+                    </div>
+                )}
+
+                {/* The rule's own words for what it concluded. A figure arriving with its reasoning is the
+                    point of this engine, so the reasoning stays — below the figures it explains. */}
+                <p className="note mt-1.5">{t((d) => d.taxExplanations)[line.explanationKey] ?? line.explanationKey}</p>
+            </div>
+
+            {/* Quiet beside the section's badge: a component is part of that total, not a second headline. A
+                nil is muted, because a line owing nothing should not draw the eye. */}
+            <span className={line.taxMinor === 0 ? 'money-badge money-badge-nil' : 'money-badge money-badge-quiet'}>
+                {ron(line.taxMinor)}
+            </span>
+
+            {!earned || subjectId === null ? null : (
+                <IncomeSources
+                    subjectId={subjectId}
+                    year={fiscalYear}
+                    taxCode={line.taxCode}
+                    categoryCode={line.categoryCode}
+                />
+            )}
+        </div>
+    );
 }
 
 /** A tax's name in the reader's language, falling back to its code so a new tax is never nameless. */
@@ -767,98 +876,12 @@ export default function TaxesOverview(): JSX.Element {
                                             </div>
 
                                             {group.components.map((line) => (
-                                                <div
-                                                    className="tax-component"
+                                                <TaxLineRow
                                                     key={`${line.taxCode}-${line.categoryCode}`}
-                                                >
-                                                    <div className="min-w-0">
-                                                        <p className="text-xs font-semibold">{line.categoryCode}</p>
-
-                                                        {/* The rule's own words for what it concluded. A figure
-                                                            arriving with its reasoning is the point of this
-                                                            engine, so the reasoning gets a line of its own. */}
-                                                        <p className="note mt-1">
-                                                            {t((d) => d.taxExplanations)[line.explanationKey] ??
-                                                                line.explanationKey}
-                                                        </p>
-
-                                                        <p className="note tax-figures">
-                                                            <span>
-                                                                {t((d) => d.pages.taxes.componentIncome)}{' '}
-                                                                <b>
-                                                                    {line.incomeMinor === null
-                                                                        ? '—'
-                                                                        : formatAmount(
-                                                                              line.incomeMinor / 100,
-                                                                              'RON',
-                                                                              locale,
-                                                                          )}
-                                                                </b>
-                                                            </span>
-                                                            <span>
-                                                                {t((d) => d.pages.taxes.componentBase)}{' '}
-                                                                <b>
-                                                                    {formatAmount(
-                                                                        line.taxableBaseMinor / 100,
-                                                                        'RON',
-                                                                        locale,
-                                                                    )}
-                                                                </b>
-                                                            </span>
-                                                            {line.rateDecimal === null ? null : (
-                                                                <span>
-                                                                    <b>
-                                                                        {formatPercent(
-                                                                            Number(line.rateDecimal),
-                                                                            locale,
-                                                                        )}
-                                                                    </b>
-                                                                </span>
-                                                            )}
-                                                        </p>
-
-                                                        {/* Why the base is not the income — the step people
-                                                            most want to see, and the reason two different
-                                                            incomes can owe the same. */}
-                                                        {line.baseReached?.threshold_in_wages !== undefined &&
-                                                        line.baseReached.threshold_in_wages !== 'none' ? (
-                                                            <p className="note mt-1">
-                                                                {t((d) => d.pages.taxes.thresholdReached).replace(
-                                                                    '{wages}',
-                                                                    line.baseReached.threshold_in_wages,
-                                                                )}
-                                                            </p>
-                                                        ) : null}
-                                                        {line.baseReached?.quota !== undefined ? (
-                                                            <p className="note mt-1">
-                                                                {t((d) => d.pages.taxes.quotaDeducted).replace(
-                                                                    '{deducted}',
-                                                                    line.baseReached.deducted_minor === undefined
-                                                                        ? (line.baseReached.deducted ?? '')
-                                                                        : formatAmount(
-                                                                              Number(line.baseReached.deducted_minor) /
-                                                                                  100,
-                                                                              'RON',
-                                                                              locale,
-                                                                          ),
-                                                                )}
-                                                            </p>
-                                                        ) : null}
-                                                    </div>
-
-                                                    {/* Quiet beside the section's badge: a component is part
-                                                        of that total, not a second headline. A nil is muted,
-                                                        because a line owing nothing should not draw the eye. */}
-                                                    <span
-                                                        className={
-                                                            line.taxMinor === 0
-                                                                ? 'money-badge money-badge-nil'
-                                                                : 'money-badge money-badge-quiet'
-                                                        }
-                                                    >
-                                                        {formatAmount(line.taxMinor / 100, 'RON', locale)}
-                                                    </span>
-                                                </div>
+                                                    line={line}
+                                                    subjectId={subjectId}
+                                                    fiscalYear={assessment.fiscalYear}
+                                                />
                                             ))}
                                         </section>
                                     ))}

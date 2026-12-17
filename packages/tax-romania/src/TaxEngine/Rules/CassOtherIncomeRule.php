@@ -114,6 +114,9 @@ final class CassOtherIncomeRule implements TaxRuleContract
         $counted = 0;
         $publicDebtLeftOut = ($input->parameters->get(self::PUBLIC_DEBT_EXCLUDED)->asJson()['value'] ?? null) === true;
 
+        $factIds = [];
+
+
         foreach ($input->facts as $fact) {
             if ($fact->categoryCode === self::EXCLUDED_CATEGORY || ($publicDebtLeftOut && $fact->categoryCode === self::PUBLIC_DEBT)) {
                 continue;
@@ -121,6 +124,7 @@ final class CassOtherIncomeRule implements TaxRuleContract
 
             $income = $income->add($fact->grossAmountRon);
             $counted++;
+            $factIds[] = $fact->id;
         }
 
         [$base, $reached, $thresholds] = WageThresholds::reach($income, $minimumWage, $wageMultiples);
@@ -160,6 +164,7 @@ final class CassOtherIncomeRule implements TaxRuleContract
                 ),
             ],
             sourceRefs: $input->ruleVersion->sourceSectionIds,
+            factIds: $factIds,
             result: $contribution->toString(),
         );
 

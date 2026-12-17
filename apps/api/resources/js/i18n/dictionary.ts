@@ -1847,6 +1847,21 @@ export interface Dictionary {
             /** A component's own income and base, inside a tax group — "Your income", "Taxed on". */
             componentIncome: string;
             componentBase: string;
+            /** The health contribution's line on everything but independent income, which it counts as one. */
+            componentCassOtherIncome: string;
+            sources: {
+                paidBy: string;
+                kind: string;
+                count: string;
+                amount: string;
+                total: string;
+                payments: string;
+                paymentsOne: string;
+                noPayer: string;
+                notInLedger: string;
+                recalculate: string;
+                failed: string;
+            };
             nothingOwed: string;
             /** A tax's name in the reader's language; the code is the fallback, never the label. */
             taxCasTitle: string;

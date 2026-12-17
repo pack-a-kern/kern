@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toISODate } from '../../../lib/format';
 import type { AccountSummary } from '../../../types/wallet';
 import MoveMoneyDialog from '../MoveMoneyDialog';
 
@@ -76,7 +77,8 @@ describe('moving money out of an investments account', () => {
             fromAccountId: 'broker-ron',
             toAccountId: 'general',
             amountMinor: 8_450,
-            bookedAt: new Date().toISOString().slice(0, 10),
+            // The local day, as the dialog takes it: UTC's is still yesterday for an hour or two after midnight.
+            bookedAt: toISODate(new Date()),
             // The ticked payouts go with the move, to be shown as moved.
             transactionIds: ['tx-a', 'tx-b'],
         });

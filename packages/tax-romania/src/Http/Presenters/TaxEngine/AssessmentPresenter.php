@@ -45,7 +45,9 @@ final class AssessmentPresenter
                  */
                 'income_minor' => $this->summedIncomeMinor($line),
                 'base_reached' => $this->baseStep($line),
-                'trace' => $line->calculation_trace_json,
+                // Without the ids of what it counted: a screen asks for those named, from `sources`, and a year of
+                // dividends is hundreds of ids nobody reads.
+                'trace' => array_diff_key($line->calculation_trace_json, ['fact_ids' => true]),
             ])
             ->all();
 

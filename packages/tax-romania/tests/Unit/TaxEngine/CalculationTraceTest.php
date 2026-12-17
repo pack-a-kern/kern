@@ -13,6 +13,7 @@ it('serialises to the exact shape BLUEPRINT.md §11.4 describes', function (): v
         steps: [new CalculationStep('threshold_select', ['threshold' => '24000.00'], '36000.00')],
         sourceRefs: ['section-abc'],
         result: '1440.00',
+        factIds: ['fact-1', 'fact-2'],
     );
 
     expect($trace->toArray())->toBe([
@@ -24,6 +25,7 @@ it('serialises to the exact shape BLUEPRINT.md §11.4 describes', function (): v
         ],
         'source_refs' => ['section-abc'],
         'result' => '1440.00',
+        'fact_ids' => ['fact-1', 'fact-2'],
     ]);
 });
 

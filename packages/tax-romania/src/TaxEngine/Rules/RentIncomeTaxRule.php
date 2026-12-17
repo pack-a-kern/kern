@@ -76,6 +76,9 @@ final class RentIncomeTaxRule implements TaxRuleContract
         $gross = Money::zero(CurrencyCode::BASE);
         $counted = 0;
 
+        $factIds = [];
+
+
         foreach ($input->facts as $fact) {
             if ($fact->categoryCode !== self::CATEGORY) {
                 continue;
@@ -83,6 +86,7 @@ final class RentIncomeTaxRule implements TaxRuleContract
 
             $gross = $gross->add($fact->grossAmountRon);
             $counted++;
+            $factIds[] = $fact->id;
         }
 
         /*
@@ -127,6 +131,7 @@ final class RentIncomeTaxRule implements TaxRuleContract
                 ),
             ],
             sourceRefs: $input->ruleVersion->sourceSectionIds,
+            factIds: $factIds,
             result: $tax->toString(),
         );
 

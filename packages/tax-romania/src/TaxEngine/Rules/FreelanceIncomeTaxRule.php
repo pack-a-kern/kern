@@ -60,6 +60,9 @@ final class FreelanceIncomeTaxRule implements TaxRuleContract
         $counted = 0;
         $anyDeductible = false;
 
+        $factIds = [];
+
+
         foreach ($input->facts as $fact) {
             if ($fact->categoryCode !== self::CATEGORY) {
                 continue;
@@ -67,6 +70,7 @@ final class FreelanceIncomeTaxRule implements TaxRuleContract
 
             $gross = $gross->add($fact->grossAmountRon);
             $counted++;
+            $factIds[] = $fact->id;
 
             if ($fact->deductibleAmountRon !== null) {
                 $deductible = $deductible->add($fact->deductibleAmountRon);
@@ -115,6 +119,7 @@ final class FreelanceIncomeTaxRule implements TaxRuleContract
                 ),
             ],
             sourceRefs: $input->ruleVersion->sourceSectionIds,
+            factIds: $factIds,
             result: $tax->toString(),
         );
 

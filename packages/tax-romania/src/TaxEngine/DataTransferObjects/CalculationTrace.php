@@ -20,6 +20,9 @@ final readonly class CalculationTrace
      * @param array<string, string> $inputs
      * @param list<CalculationStep> $steps
      * @param list<string> $sourceRefs
+     * @param list<string> $factIds The facts the rule counted — which of the year's amounts this line is
+     *                              made of, so a screen can say where they came from. Ids, never what a fact
+     *                              says, for the reason above.
      */
     public function __construct(
         public string $ruleCode,
@@ -28,6 +31,7 @@ final readonly class CalculationTrace
         public array $steps,
         public array $sourceRefs,
         public string $result,
+        public array $factIds = [],
     ) {
     }
 
@@ -39,6 +43,7 @@ final readonly class CalculationTrace
      *     steps: list<array{operation: string, detail: array<string, string>, result: string}>,
      *     source_refs: list<string>,
      *     result: string,
+     *     fact_ids: list<string>,
      * }
      */
     public function toArray(): array
@@ -50,6 +55,7 @@ final readonly class CalculationTrace
             'steps' => array_map(static fn (CalculationStep $step): array => $step->toArray(), $this->steps),
             'source_refs' => $this->sourceRefs,
             'result' => $this->result,
+            'fact_ids' => $this->factIds,
         ];
     }
 }

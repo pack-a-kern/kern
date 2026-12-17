@@ -4196,14 +4196,75 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
 .tax-figures {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 12px;
-    margin-top: 5px;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
 }
 
-.tax-figures b {
+/* One figure of the sum: a muted label and its value, framed so the three read as steps, not as prose. */
+.tax-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
+    white-space: nowrap;
+}
+
+.tax-chip b {
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--foreground);
+}
+
+/*
+ * Where a tax line's income came from: a small table inside the line, not a listing. Hairlines and a quiet
+ * head rather than `.data-table`'s tinted header and wide padding, which would read as a second card.
+ */
+.income-table-wrap {
+    margin-top: 10px;
+    overflow-x: auto;
+}
+
+.income-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-xs);
+}
+
+.income-table th {
+    padding: 0 10px 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-2xs);
+    font-weight: 500;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    text-align: left;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+}
+
+.income-table td {
+    padding: 7px 10px 7px 0;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.income-table :is(th, td):last-child {
+    padding-right: 0;
+}
+
+.income-table tfoot td {
+    border-bottom: 0;
+}
+
+/* The arrow and the times sign between the figures: there to be read past. */
+.tax-op {
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
 }
 
 /*

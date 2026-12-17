@@ -58,6 +58,9 @@ final class CryptoGainIncomeTaxRule implements TaxRuleContract
         $gains = Money::zero(CurrencyCode::BASE);
         $counted = 0;
 
+        $factIds = [];
+
+
         foreach ($input->facts as $fact) {
             if ($fact->categoryCode !== self::CATEGORY) {
                 continue;
@@ -65,6 +68,7 @@ final class CryptoGainIncomeTaxRule implements TaxRuleContract
 
             $gains = $gains->add($fact->grossAmountRon);
             $counted++;
+            $factIds[] = $fact->id;
         }
 
         /*
@@ -101,6 +105,7 @@ final class CryptoGainIncomeTaxRule implements TaxRuleContract
                 ),
             ],
             sourceRefs: $input->ruleVersion->sourceSectionIds,
+            factIds: $factIds,
             result: $tax->toString(),
         );
 
