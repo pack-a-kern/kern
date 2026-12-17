@@ -62,15 +62,19 @@ export function IncomeSources({ subjectId, year }: { subjectId: string; year: nu
             ? null
             : source.accountName;
 
-    // The year's transactions behind a row: its account and kind, and its payer when the statement named one —
-    // a payer-less row is every such payment into that account, which is what it counted.
-    const linkTo = (source: IncomeSource): TransactionLink => ({
-        from: `${String(year)}-01-01`,
-        to: `${String(year)}-12-31`,
-        ...(source.accountId === null ? {} : { account: source.accountId }),
-        category: source.categoryCode,
-        ...(source.payer === null ? {} : { counterparty: source.payer }),
-    });
+    // The year's transactions behind a row — its account, kind and payer — only where the list can show exactly
+    // those. It cannot narrow to one bond or share, so a row without a payer keeps a plain count: its link
+    // would open every payer-less payment of that kind into the account, not the ones counted here.
+    const linkTo = (source: IncomeSource): TransactionLink | null =>
+        source.accountId === null || source.payer === null
+            ? null
+            : {
+                  from: `${String(year)}-01-01`,
+                  to: `${String(year)}-12-31`,
+                  account: source.accountId,
+                  category: source.categoryCode,
+                  counterparty: source.payer,
+              };
 
     const rows =
         answer === undefined || answer === 'failed' || answer === null
@@ -100,47 +104,51 @@ export function IncomeSources({ subjectId, year }: { subjectId: string; year: nu
                             </tr>
                         </thead>
                         <tbody>
-                            {rows.map((source, index) => (
-                                <tr
-                                    key={`${source.categoryCode}-${source.payer ?? ''}-${source.accountName ?? ''}-${String(index)}`}
-                                >
-                                    <td>
-                                        <span className="font-medium break-words">
-                                            {source.accountName === null ? (
-                                                <span className="text-muted-foreground">{words.notInLedger}</span>
-                                            ) : (
-                                                (source.payer ??
-                                                source.instrument ?? (
-                                                    <span className="text-muted-foreground">{words.noPayer}</span>
-                                                ))
+                            {rows.map((source, index) => {
+                                const link = linkTo(source);
+
+                                return (
+                                    <tr
+                                        key={`${source.categoryCode}-${source.payer ?? ''}-${source.accountName ?? ''}-${String(index)}`}
+                                    >
+                                        <td>
+                                            <span className="font-medium break-words">
+                                                {source.accountName === null ? (
+                                                    <span className="text-muted-foreground">{words.notInLedger}</span>
+                                                ) : (
+                                                    (source.payer ??
+                                                    source.instrument ?? (
+                                                        <span className="text-muted-foreground">{words.noPayer}</span>
+                                                    ))
+                                                )}
+                                            </span>
+                                            {into(source) === null ? null : (
+                                                <span className="note block">{into(source)}</span>
                                             )}
-                                        </span>
-                                        {into(source) === null ? null : (
-                                            <span className="note block">{into(source)}</span>
-                                        )}
-                                        {/* On a phone the kind and the count fold under the name: four columns
+                                            {/* On a phone the kind and the count fold under the name: four columns
                                             do not fit. */}
-                                        <span className="note block sm:hidden">
-                                            {kind(source)} · {payments(source.count)}
-                                        </span>
-                                    </td>
-                                    <td className="max-sm:hidden">
-                                        <span className="income-kind" data-kind={source.categoryCode}>
-                                            {kind(source)}
-                                        </span>
-                                    </td>
-                                    <td className="text-muted-foreground text-right whitespace-nowrap tabular-nums max-sm:hidden">
-                                        {source.accountId === null ? (
-                                            source.count
-                                        ) : (
-                                            <TransactionsCount count={source.count} link={linkTo(source)} />
-                                        )}
-                                    </td>
-                                    <td className="text-right font-semibold whitespace-nowrap tabular-nums">
-                                        {ron(source.ronMinor)}
-                                    </td>
-                                </tr>
-                            ))}
+                                            <span className="note block sm:hidden">
+                                                {kind(source)} · {payments(source.count)}
+                                            </span>
+                                        </td>
+                                        <td className="max-sm:hidden">
+                                            <span className="income-kind" data-kind={source.categoryCode}>
+                                                {kind(source)}
+                                            </span>
+                                        </td>
+                                        <td className="text-muted-foreground text-right whitespace-nowrap tabular-nums max-sm:hidden">
+                                            {link === null ? (
+                                                source.count
+                                            ) : (
+                                                <TransactionsCount count={source.count} link={link} />
+                                            )}
+                                        </td>
+                                        <td className="text-right font-semibold whitespace-nowrap tabular-nums">
+                                            {ron(source.ronMinor)}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
                         </tbody>
                         <tfoot>
                             <tr>
