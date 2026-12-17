@@ -4,6 +4,10 @@ import { nullableStr, num, obj, rows, str } from './json';
 export interface IncomeSource {
     categoryCode: string;
     payer: string | null;
+    /** The bond or share a payout was posted to: names a row whose statement line names no payer. */
+    instrument: string | null;
+    /** The account it was paid into; null, like the name, when the transaction is no longer in the ledger. */
+    accountId: string | null;
     /** Null when the transaction behind it was edited or deleted since: still counted, until the year is recomputed. */
     accountName: string | null;
     /** The account's kind: the general one is named by the screen, not by what is stored. */
@@ -33,6 +37,8 @@ export function parseIncomeSources(body: unknown): IncomeSourcesAnswer {
         sources: rows(row.sources).map((source) => ({
             categoryCode: str(source, 'category_code'),
             payer: nullableStr(source, 'payer'),
+            instrument: nullableStr(source, 'instrument'),
+            accountId: nullableStr(source, 'account_id'),
             accountName: nullableStr(source, 'account_id') === null ? null : str(source, 'account_name'),
             accountKind: nullableStr(source, 'account_kind'),
             count: num(source, 'count'),

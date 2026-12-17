@@ -9,6 +9,8 @@ describe('a link to the transactions list', () => {
             currency: 'RON',
             direction: 'OUT' as const,
             counterparty: 'Mega & Co',
+            account: '01a00000-0000-7000-8000-000000000001',
+            category: 'PUBLIC_DEBT_INCOME',
         };
 
         const href = transactionsHref(link);
@@ -22,6 +24,7 @@ describe('a link to the transactions list', () => {
             readTransactionLink('?from=yesterday&currency=eur&direction=SIDEWAYS&counterparty=%20%20&page=4'),
         ).toBeNull();
         expect(readTransactionLink(`?counterparty=${'x'.repeat(121)}`)).toBeNull();
+        expect(readTransactionLink('?account=../admin&category=rent%3B')).toBeNull();
         expect(readTransactionLink('')).toBeNull();
     });
 

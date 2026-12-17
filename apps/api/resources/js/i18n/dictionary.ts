@@ -219,6 +219,8 @@ export interface Dictionary {
         edit: string;
         deleteFailed: string;
         search: string;
+        /** On a count of transactions: opens the list narrowed to them. */
+        showTransactions: string;
         /** The page the server answers with when a route's permission refuses the account. */
         noAccessTitle: string;
         noAccessMessage: string;
@@ -1056,8 +1058,6 @@ export interface Dictionary {
             tabMonths: string;
             tabLargest: string;
             colTxs: string;
-            /** On a count of transactions that opens the list narrowed to them. */
-            showTransactions: string;
             colTop: string;
             exportReport: string;
             exportMonths: string;

@@ -62,7 +62,7 @@ final class ShowAssessmentIncomeSourcesController
         $splitIds = $facts->where('source_type', BuildTaxFactsFromLedger::SOURCE_TYPE)->pluck('source_id')->values()->all();
         $origins = $ledger->of($splitIds);
 
-        /** @var array<string, array{category_code: string, payer: string|null, account_id: string|null, account_name: string|null, account_kind: string|null, count: int, ron_minor: int}> $groups */
+        /** @var array<string, array{category_code: string, payer: string|null, instrument: string|null, account_id: string|null, account_name: string|null, account_kind: string|null, count: int, ron_minor: int}> $groups */
         $groups = [];
 
         /** @var TaxFact $fact */
@@ -70,16 +70,18 @@ final class ShowAssessmentIncomeSourcesController
             $origin = $fact->source_type === BuildTaxFactsFromLedger::SOURCE_TYPE ? ($origins[$fact->source_id] ?? null) : null;
 
             // One payer however its name was typed on each statement line: the same company in capitals on
-            // one and not on another is still one row.
+            // one and not on another is still one row. With no payer, each bond or share is a row of its own.
             $key = implode("\0", [
                 $fact->category_code,
                 mb_strtolower($origin['payer'] ?? ''),
+                ($origin['payer'] ?? null) === null ? ($origin['instrument'] ?? '') : '',
                 $origin['account_id'] ?? '',
             ]);
 
             $groups[$key] ??= [
                 'category_code' => $fact->category_code,
                 'payer' => $origin['payer'] ?? null,
+                'instrument' => $origin['instrument'] ?? null,
                 'account_id' => $origin['account_id'] ?? null,
                 'account_name' => $origin['account_name'] ?? null,
                 'account_kind' => $origin['account_kind'] ?? null,

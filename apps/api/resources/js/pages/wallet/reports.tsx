@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import type { ChartConfiguration } from 'chart.js';
 import {
     Activity,
@@ -60,7 +60,8 @@ import { useActiveSubjectId } from '../../hooks/useActiveSubjectId';
 import { useRememberedState } from '../../hooks/useRememberedState';
 import { formatCompact, formatDate, formatMinor, formatPercent } from '../../lib/format';
 import { num, obj, str } from '../../lib/json';
-import { monthDates, transactionsHref, type TransactionLink } from '../../lib/transactionLink';
+import { monthDates } from '../../lib/transactionLink';
+import { TransactionsCount } from '../../components/TransactionsCount';
 
 interface BankRow {
     bankId: string | null;
@@ -2541,23 +2542,5 @@ function MonthKpi(props: {
                 </div>
             </div>
         </div>
-    );
-}
-
-/**
- * A count of transactions that opens the list narrowed to exactly those — the month, the currency,
- * the payee, whichever the figure was counted over.
- */
-function TransactionsCount(props: { count: number; link: TransactionLink }): JSX.Element {
-    const { t } = useTranslation();
-
-    return (
-        <Link
-            href={transactionsHref(props.link)}
-            className="hover:text-info tabular-nums underline decoration-dotted underline-offset-4"
-            title={t((d) => d.pages.walletReports.showTransactions)}
-        >
-            {props.count}
-        </Link>
     );
 }

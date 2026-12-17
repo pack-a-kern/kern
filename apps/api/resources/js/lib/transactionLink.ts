@@ -17,11 +17,17 @@ export interface TransactionLink {
     direction?: 'IN' | 'OUT';
     /** Part of a payee's name, as the list's own search box takes it. */
     counterparty?: string;
+    /** One account, by id. */
+    account?: string;
+    /** One category of income or spending, by code; the server checks it against its catalogue. */
+    category?: string;
 }
 
 const PATH = '/wallet/transactions';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CURRENCY = /^[A-Z]{3}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CATEGORY = /^[A-Z][A-Z0-9_]{1,63}$/;
 /** The longest search the server accepts. */
 const COUNTERPARTY_MAX = 120;
 
@@ -50,6 +56,8 @@ export function readTransactionLink(search: string): TransactionLink | null {
     const currency = query.get('currency');
     const direction = query.get('direction');
     const counterparty = query.get('counterparty')?.trim();
+    const account = query.get('account');
+    const category = query.get('category');
 
     if (from !== null && DATE.test(from)) {
         link.from = from;
@@ -69,6 +77,14 @@ export function readTransactionLink(search: string): TransactionLink | null {
 
     if (counterparty !== undefined && counterparty !== '' && counterparty.length <= COUNTERPARTY_MAX) {
         link.counterparty = counterparty;
+    }
+
+    if (account !== null && UUID.test(account)) {
+        link.account = account;
+    }
+
+    if (category !== null && CATEGORY.test(category)) {
+        link.category = category;
     }
 
     return Object.keys(link).length === 0 ? null : link;

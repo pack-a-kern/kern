@@ -10,6 +10,8 @@ import {
     type IncomeSource,
     type IncomeSourcesAnswer,
 } from '../../lib/incomeSources';
+import { TransactionsCount } from '../TransactionsCount';
+import type { TransactionLink } from '../../lib/transactionLink';
 
 /**
  * What the year's assessed income is made of — who paid it, as what, into which account — as one table under
@@ -60,6 +62,16 @@ export function IncomeSources({ subjectId, year }: { subjectId: string; year: nu
             ? null
             : source.accountName;
 
+    // The year's transactions behind a row: its account and kind, and its payer when the statement named one —
+    // a payer-less row is every such payment into that account, which is what it counted.
+    const linkTo = (source: IncomeSource): TransactionLink => ({
+        from: `${String(year)}-01-01`,
+        to: `${String(year)}-12-31`,
+        ...(source.accountId === null ? {} : { account: source.accountId }),
+        category: source.categoryCode,
+        ...(source.payer === null ? {} : { counterparty: source.payer }),
+    });
+
     const rows =
         answer === undefined || answer === 'failed' || answer === null
             ? []
@@ -97,7 +109,8 @@ export function IncomeSources({ subjectId, year }: { subjectId: string; year: nu
                                             {source.accountName === null ? (
                                                 <span className="text-muted-foreground">{words.notInLedger}</span>
                                             ) : (
-                                                (source.payer ?? (
+                                                (source.payer ??
+                                                source.instrument ?? (
                                                     <span className="text-muted-foreground">{words.noPayer}</span>
                                                 ))
                                             )}
@@ -117,7 +130,11 @@ export function IncomeSources({ subjectId, year }: { subjectId: string; year: nu
                                         </span>
                                     </td>
                                     <td className="text-muted-foreground text-right whitespace-nowrap tabular-nums max-sm:hidden">
-                                        {source.count}
+                                        {source.accountId === null ? (
+                                            source.count
+                                        ) : (
+                                            <TransactionsCount count={source.count} link={linkTo(source)} />
+                                        )}
                                     </td>
                                     <td className="text-right font-semibold whitespace-nowrap tabular-nums">
                                         {ron(source.ronMinor)}

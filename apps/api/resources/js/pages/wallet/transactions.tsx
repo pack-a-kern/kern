@@ -514,6 +514,8 @@ export default function WalletTransactions(): JSX.Element {
             setDirection(link.direction ?? '');
             setCounterparty(link.counterparty ?? '');
             setCounterpartyTyped(link.counterparty ?? '');
+            setAccountId(link.account ?? '');
+            setClassification(link.category ?? 'all');
         });
         window.history.replaceState(window.history.state, '', window.location.pathname);
     });

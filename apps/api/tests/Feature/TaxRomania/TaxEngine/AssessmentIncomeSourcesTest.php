@@ -5,14 +5,25 @@ declare(strict_types=1);
 namespace Tests\Feature\TaxRomania\TaxEngine\AssessmentIncomeSourcesTest;
 
 use Illuminate\Support\Facades\Artisan;
+use Kern\Investments\Enums\InstrumentKind;
+use Kern\Investments\Enums\InstrumentStatus;
+use Kern\Investments\Enums\Market;
+use Kern\Investments\Enums\PayoutKind;
+use Kern\Investments\Enums\PayoutSource;
+use Kern\Investments\Enums\PayoutStatus;
+use Kern\Investments\Models\FinancialInstrument;
+use Kern\Investments\Models\InstrumentPayout;
 use Kern\Platform\Identity\Models\User;
 use Kern\TaxRomania\Database\Factories\FinancialAccountFactory;
 use Kern\TaxRomania\TaxEngine\Actions\AssessFiscalYear;
 use Kern\TaxRomania\TaxEngine\Models\TaxAssessmentLine;
+use Kern\TaxRomania\Wallet\Enums\HeldAt;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
 use Kern\TaxRomania\Wallet\Enums\TransactionClassificationStatus;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
+use Kern\TaxRomania\Wallet\Models\InvestmentLot;
+use Kern\TaxRomania\Wallet\Models\InvestmentLotPayout;
 use Kern\TaxRomania\Wallet\Models\TransactionSplit;
 use Kern\TaxRomania\Wallet\Queries\IncomeSources;
 
@@ -168,4 +179,70 @@ it('shows one taxpayer\'s payers to nobody outside that taxpayer', function (): 
 
     expect($response->status())->toBeIn([403, 404])
         ->and($response->getContent())->not->toContain('Exemplu');
+});
+
+it('names the bond a coupon came from when the statement names no payer, one row for each bond', function (): void {
+    $subject = assessableSubject();
+    $broker = FinancialAccountFactory::new()->createOne(['tax_subject_id' => $subject->id, 'display_name_ciphertext' => 'Broker']);
+
+    // A coupon posted to a holding, on a statement line that names no payer.
+    $postedTo = function (string $name, int $amountMinor) use ($broker): void {
+        $instrument = FinancialInstrument::query()->create([
+            'kind' => InstrumentKind::GOVERNMENT_BOND,
+            'name' => $name,
+            'issuer_name' => 'Ministerul Finanțelor',
+            'currency' => 'RON',
+            'market' => Market::BVB,
+            'status' => InstrumentStatus::ACTIVE,
+        ]);
+        $lot = InvestmentLot::query()->create([
+            'tax_subject_id' => $broker->tax_subject_id,
+            'financial_account_id' => $broker->id,
+            'instrument_id' => $instrument->id,
+            'units' => '10',
+            'price_per_unit' => '100',
+            'bought_on' => '2025-01-10',
+            'fees_minor' => 0,
+            'currency' => 'RON',
+            'held_at' => HeldAt::BROKER,
+        ]);
+        $payout = InstrumentPayout::query()->create([
+            'instrument_id' => $instrument->id,
+            'kind' => PayoutKind::COUPON,
+            'payment_date' => '2026-03-10',
+            'status' => PayoutStatus::PAID,
+            'source' => PayoutSource::ORDER,
+        ]);
+        $split = receive($broker, '', 'PUBLIC_DEBT_INCOME', $amountMinor);
+        InvestmentLotPayout::query()->create([
+            'tax_subject_id' => $broker->tax_subject_id,
+            'lot_id' => $lot->id,
+            'payout_id' => $payout->id,
+            'kind' => PayoutKind::COUPON,
+            'paid_on' => '2026-03-10',
+            'currency' => 'RON',
+            'gross_minor' => $amountMinor,
+            'withheld_minor' => 0,
+            'net_minor' => $amountMinor,
+            'transaction_id' => $split->transaction_id,
+            'ron_equivalent_minor' => $amountMinor,
+        ]);
+    };
+
+    $postedTo('Fidelis 2028', 500_000);
+    $postedTo('Tezaur 2027', 200_000);
+    // And one that was never posted to a holding: no payer, no bond, said as such.
+    receive($broker, '', 'PUBLIC_DEBT_INCOME', 100_000);
+
+    app(AssessFiscalYear::class)($subject->id, 2026);
+
+    /** @var array{sources: list<array<string, mixed>>} $answer */
+    $answer = $this->actingAs(subjectOwner())->getJson(sourcesUrl($subject->id))->assertOk()->json();
+    $bonds = collect($answer['sources'])->where('category_code', 'PUBLIC_DEBT_INCOME')->values();
+
+    expect($bonds->map(fn (array $row): array => [$row['payer'], $row['instrument'], $row['ron_minor']])->all())->toBe([
+        [null, 'Fidelis 2028', 500_000],
+        [null, 'Tezaur 2027', 200_000],
+        [null, null, 100_000],
+    ]);
 });

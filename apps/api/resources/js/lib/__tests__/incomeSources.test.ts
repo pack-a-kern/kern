@@ -8,6 +8,7 @@ describe('parseIncomeSources', () => {
                 {
                     category_code: 'DIVIDENDS',
                     payer: 'Exemplu SA',
+                    instrument: 'Exemplu SA (EXMPL)',
                     account_id: '01a00000-0000-7000-8000-000000000001',
                     account_name: 'Broker',
                     account_kind: 'BROKER',
@@ -22,6 +23,8 @@ describe('parseIncomeSources', () => {
                 {
                     categoryCode: 'DIVIDENDS',
                     payer: 'Exemplu SA',
+                    instrument: 'Exemplu SA (EXMPL)',
+                    accountId: '01a00000-0000-7000-8000-000000000001',
                     accountName: 'Broker',
                     accountKind: 'BROKER',
                     count: 4,
@@ -58,6 +61,8 @@ describe('groupIncomeSources', () => {
     const source = (categoryCode: string, payer: string, ronMinor: number): IncomeSource => ({
         categoryCode,
         payer,
+        instrument: null,
+        accountId: null,
         accountName: '',
         accountKind: 'GENERAL',
         count: 1,
