@@ -251,7 +251,7 @@ POSTGRES_MEMORY_LIMIT=1024M
 printf '\nAn update, end to end\n'
 SERVER="$WORK/server"
 mkdir -p "$SERVER/scripts" "$SERVER/apps/api" "$SERVER/packages/companies" "$SERVER/packages/retired" "$WORK/fake-bin"
-cp "$ROOT/scripts/update.sh" "$ROOT/scripts/env-file.sh" "$SERVER/scripts/"
+cp "$ROOT/scripts/update.sh" "$ROOT/scripts/env-file.sh" "$ROOT/scripts/registry.sh" "$SERVER/scripts/"
 printf '#!/bin/sh\nexit 0\n' > "$SERVER/scripts/verify-images.sh"
 printf '#!/bin/sh\nexit 0\n' > "$WORK/fake-bin/docker"
 chmod +x "$SERVER/scripts/verify-images.sh" "$WORK/fake-bin/docker"
