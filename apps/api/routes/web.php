@@ -101,12 +101,14 @@ Route::middleware('auth')->group(function () use ($workspaces): void {
      * the task ledger shared this screen until both turned out to answer it by acting — retrying a
      * job, running a task — which is administration whatever the question that led there.
      *
-     * Each screen still checks its own permission server-side; the navigation hides a row it knows
-     * is refused, which is a courtesy and not the gate.
+     * Each page behind the permission its data is behind, so a refused account gets the access page
+     * before the screen loads (`bootstrap/app.php`); the navigation hides the row as a courtesy.
      */
-    Route::get('/audit', fn () => Inertia::render('audit'))->name('audit');
-    Route::get('/admin/jobs', fn () => Inertia::render('admin/jobs'))->name('admin.jobs');
-    Route::get('/admin/tasks', fn () => Inertia::render('admin/tasks'))->name('admin.tasks');
+    Route::get('/audit', fn () => Inertia::render('audit'))->middleware('permission:audit.view')->name('audit');
+    Route::get('/admin/jobs', fn () => Inertia::render('admin/jobs'))
+        ->middleware('permission:operations.view')->name('admin.jobs');
+    Route::get('/admin/tasks', fn () => Inertia::render('admin/tasks'))
+        ->middleware('permission:operations.view')->name('admin.tasks');
 });
 
 /*
@@ -181,7 +183,8 @@ if ($workspaces->has(Workspace::TaxOs)) {
 
         Route::get('/taxes', fn () => Inertia::render('taxes/overview'))->name('taxes.overview');
         // The values every tax is computed from; the page asks the API, which checks the permission.
-        Route::get('/taxes/rules', fn () => Inertia::render('taxes/rules'))->name('taxes.rules');
+        Route::get('/taxes/rules', fn () => Inertia::render('taxes/rules'))
+            ->middleware('permission:fiscal.parameters.view')->name('taxes.rules');
 
         // The act types a law can be read as and the years one is looked for in, for "Add a law".
         Route::get('/legislation', fn (ImportableTypes $types) => Inertia::render('legislation', [

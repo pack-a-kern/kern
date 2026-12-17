@@ -44,7 +44,7 @@ import { describeApiFailure } from '../../lib/apiErrors';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { ApiError } from '../../lib/http';
 import type { QueueJob, QueueJobsPage } from '../../types/operations';
-import { NoAccess, RequirePermission } from '../../components/NoAccess';
+import { NoAccess } from '../../components/NoAccess';
 
 /** The four lists Horizon maintains. Each is its own Redis index; see `ReadQueueJobs`. */
 const STATUSES = ['all', 'pending', 'completed', 'failed'] as const;
@@ -541,9 +541,7 @@ export default function AdminJobs(): JSX.Element {
     return (
         <>
             <Page title={t((d) => d.pages.adminJobs.title)} lede={t((d) => d.pages.adminJobs.description)}>
-                <RequirePermission permission="operations.view" message={t((d) => d.pages.adminJobs.forbidden)}>
-                    <AdminJobsBody />
-                </RequirePermission>
+                <AdminJobsBody />
             </Page>
         </>
     );

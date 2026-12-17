@@ -237,6 +237,8 @@ export const ro = {
         edit: 'Modifică',
         deleteFailed: 'Ștergerea a eșuat.',
         search: 'Caută…',
+        noAccessTitle: 'Fără acces',
+        noAccessMessage: 'Nu ai acces la această pagină.',
         noAccessHint: 'Contul tău nu are această permisiune. Un super-administrator ți-o poate acorda dacă ai nevoie.',
         backHome: 'Înapoi la pagina de start',
         noResults: 'Niciun rezultat.',

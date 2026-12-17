@@ -46,7 +46,7 @@ import { cn } from '../../lib/utils';
 import { formatBytes, formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { ApiError } from '../../lib/http';
 import type { CompaniesStatus, CompanySourceFiles, CompanySourceRun, CompanySourceState } from '../../types/companies';
-import { NoAccess, RequirePermission } from '../../components/NoAccess';
+import { NoAccess } from '../../components/NoAccess';
 
 /** The four tables a reader comes to count; the rest are reference data listed beside them. */
 const HEADLINE_TABLES = ['companies', 'financials', 'procurement', 'court_cases'] as const;
@@ -622,9 +622,7 @@ export default function CompaniesOverview(): JSX.Element {
 
     return (
         <Page title={t((d) => d.pages.companiesOverview.title)} lede={t((d) => d.pages.companiesOverview.description)}>
-            <RequirePermission permission="companies.view" message={t((d) => d.pages.companiesOverview.forbidden)}>
-                <CompaniesOverviewBody />
-            </RequirePermission>
+            <CompaniesOverviewBody />
         </Page>
     );
 }

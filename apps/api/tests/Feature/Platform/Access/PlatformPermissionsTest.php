@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
+use Inertia\Testing\AssertableInertia;
 use Kern\Platform\Access\Services\AccessCatalogue;
 use Kern\Platform\Identity\Enums\UserStatus;
 use Kern\Platform\Identity\Models\User;
@@ -37,14 +38,24 @@ it('refuses every administrative route to a user with no platform role', functio
     $this->actingAs($user)->getJson('/api/v1/admin/users')->assertForbidden();
 });
 
-it('refuses the administration pages themselves to a user without their permission', function (): void {
+it('refuses the administration pages themselves, with the app\'s access page, to a user without their permission', function (): void {
     $user = User::factory()->create();
     $admin = userWithRole('ADMIN');
 
-    foreach (['/admin/settings', '/admin/users'] as $page) {
-        $this->actingAs($user)->get($page)->assertForbidden();
+    foreach (['/admin/settings', '/admin/users', '/audit', '/admin/jobs', '/admin/tasks'] as $page) {
+        // Refused before the screen loads, and answered inside the app rather than with a bare error page.
+        $this->actingAs($user)->get($page)->assertForbidden()
+            ->assertInertia(fn (AssertableInertia $refusal) => $refusal->component('no-access'));
         $this->actingAs($admin)->get($page)->assertOk();
     }
+
+    // TaxOS's own: the tax rules, behind the permission their values are behind.
+    $this->actingAs($user)->get('/taxes/rules')->assertForbidden()
+        ->assertInertia(fn (AssertableInertia $refusal) => $refusal->component('no-access'));
+    $this->actingAs(userWithRole('SUPER_ADMIN'))->get('/taxes/rules')->assertOk();
+
+    // A call that asks for JSON keeps a JSON refusal: the access page is for a person navigating.
+    $this->actingAs($user)->getJson('/api/v1/audit/summary')->assertForbidden()->assertJsonStructure(['message']);
 });
 
 it('separates reading settings from changing them', function (): void {

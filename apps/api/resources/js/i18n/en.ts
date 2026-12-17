@@ -238,6 +238,8 @@ export const en = {
         deleteFailed: 'The deletion failed.',
         search: 'Search…',
         noResults: 'No results found.',
+        noAccessTitle: 'No access',
+        noAccessMessage: 'You do not have access to this page.',
         noAccessHint: 'Your account does not have this permission. A super administrator can grant it if you need it.',
         backHome: 'Back to the start page',
         actions: 'Actions',

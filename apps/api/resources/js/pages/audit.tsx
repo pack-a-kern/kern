@@ -44,7 +44,7 @@ import { useTranslation } from '../i18n';
 import { describeApiFailure } from '../lib/apiErrors';
 import { ApiError } from '../lib/http';
 import type { AuditEvent, AuditSummary } from '../types/audit';
-import { NoAccess, RequirePermission } from '../components/NoAccess';
+import { NoAccess } from '../components/NoAccess';
 
 /** Time ranges offered by the filter, as hours back from now. `null` is "everything". */
 const RANGES: Array<{ key: string; hours: number | null }> = [
@@ -516,9 +516,7 @@ export default function Audit(): JSX.Element {
     return (
         <>
             <Page title={t((d) => d.pages.adminAudit.title)} lede={t((d) => d.pages.adminAudit.description)}>
-                <RequirePermission permission="audit.view" message={t((d) => d.pages.adminAudit.forbidden)}>
-                    <AdminAuditBody />
-                </RequirePermission>
+                <AdminAuditBody />
             </Page>
         </>
     );

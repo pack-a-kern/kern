@@ -21,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 use Kern\Operations\DataTransferObjects\ScheduledTaskDefinition;
 use Kern\Operations\Enums\TaskRunTrigger;
 use Kern\Operations\Jobs\RunOperationTask;
@@ -43,8 +44,10 @@ use Kern\TaxRomania\TaxEngine\Exceptions\FxRateUnavailableWithinLookbackExceptio
 use Kern\TaxRomania\TaxEngine\Exceptions\NoFiscalParameterVersionInForceException;
 use Kern\TaxRomania\TaxEngine\Exceptions\NoTaxRulesRegisteredException;
 use Kern\TaxRomania\TaxEngine\Exceptions\NoTaxRuleVersionInForceException;
+use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -258,6 +261,15 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(fn (AccountSuspendedException $exception, Request $request) => $request->expectsJson()
             ? response()->json(['message' => $exception->getMessage(), 'reason' => 'ACCOUNT_SUSPENDED'], 403)
             : redirect()->route('login'));
+
+        /*
+         * A page whose route permission refuses the account: the app's own access page, inside its frame, at
+         * once. One answer for every protected screen — instead of Laravel's bare 403 page, or a screen that
+         * drew itself, asked for its data and only then found out. API calls keep their JSON 403.
+         */
+        $exceptions->render(fn (UnauthorizedException $exception, Request $request): ?Response => $request->expectsJson()
+            ? null
+            : Inertia::render('no-access')->toResponse($request)->setStatusCode(403));
 
         $exceptions->render(fn (UnauthorizedTenantAccessException $exception): JsonResponse => response()->json(
             ['message' => 'You do not have access to this tax subject.'],

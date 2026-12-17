@@ -219,6 +219,9 @@ export interface Dictionary {
         edit: string;
         deleteFailed: string;
         search: string;
+        /** The page the server answers with when a route's permission refuses the account. */
+        noAccessTitle: string;
+        noAccessMessage: string;
         /** Under a screen's refusal: why, and who can change it. */
         noAccessHint: string;
         backHome: string;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Setup\RequireBootstrappedTest;
 
+use Illuminate\Support\Facades\Artisan;
 use Kern\Legislation\Requirements\LegislationRequirements;
 use Kern\Platform\Identity\Models\User;
 
@@ -63,6 +64,9 @@ it('lets the setup checklist itself through while not bootstrapped — never a r
 it('lets the screens that make the install ready through while not bootstrapped', function (): void {
     notBootstrapped();
     $person = aPerson();
+    // The one who makes an install ready: the tax-rules page is behind the permission its values are behind.
+    Artisan::call('kern:access:sync');
+    $person->assignRole('SUPER_ADMIN');
 
     // The minimum wage is approved on the tax-rules board; Cod Fiscal is read in on legislation.
     $this->actingAs($person, 'web')->get('/taxes/rules')->assertOk();
