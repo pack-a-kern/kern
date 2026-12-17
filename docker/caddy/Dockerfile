@@ -86,7 +86,11 @@ COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 #
 # `apk upgrade` takes the fixes Alpine publishes between Caddy's base releases — OpenSSL 3.5.10
 # (CVE-2026-107494, CVE-2026-124709) and BusyBox 1.37.0-r31 (CVE-2026-140044), flagged on 2026-12-02.
-RUN apk del --no-cache curl && apk upgrade --no-cache
+# BusyBox 1.37.0-r32 (CVE-2026-38754, HIGH), flagged on 2026-12-17, is required by version below: a
+# cached `apk upgrade` layer kept r31 after the fix was out, and a floor makes the build fail rather
+# than ship the old one. Drop the floor once Caddy's base image ships it.
+RUN apk del --no-cache curl && apk upgrade --no-cache \
+    && apk add --no-cache 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32'
 
 RUN addgroup -g 10001 -S caddy \
     && adduser -u 10001 -S -G caddy -H -D -s /sbin/nologin caddy \
