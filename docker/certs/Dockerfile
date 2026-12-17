@@ -11,8 +11,10 @@ FROM alpine:3.24.4@sha256:93b41ef40b1677fce8fcc64ff4af09daddfacf5040afde618bc46c
 #
 # `apk upgrade` takes the fixes Alpine publishes between base releases: OpenSSL 3.5.10 (CVE-2026-107494,
 # CVE-2026-124709) and BusyBox 1.37.0-r32 (CVE-2026-140044) came out after 3.24.4. Unpinned, so it never
-# names a build the index later drops.
-RUN apk upgrade --no-cache && apk add --no-cache openssl
+# names a build the index later drops. BusyBox 1.37.0-r33 (CVE-2026-38754, HIGH, 2026-12-17) is a floor,
+# not a pin: a cached upgrade layer kept r32 after the fix was out, and the floor fails the build instead.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache openssl 'busybox>=1.37.0-r33' 'busybox-binsh>=1.37.0-r33' 'ssl_client>=1.37.0-r33'
 
 COPY entrypoint.sh /usr/local/bin/kern-certs
 
