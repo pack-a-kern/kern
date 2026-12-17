@@ -27,6 +27,9 @@ ENV_FILE=apps/api/.env
 # set_env KEY VALUE
 # shellcheck source=scripts/env-file.sh
 . scripts/env-file.sh
+# registry_pull IMAGES COMMAND...
+# shellcheck source=scripts/registry.sh
+. scripts/registry.sh
 
 die() {
     printf '%s\n' "$1" >&2
@@ -57,7 +60,7 @@ fi
 if [ "$PHASE" = fetch ]; then
     BUNDLE="$IMAGES/kern-install:$VERSION"
     printf '── Fetching the files of release %s\n' "$VERSION"
-    docker pull --quiet "$BUNDLE" >/dev/null
+    registry_pull "$IMAGES" docker pull --quiet "$BUNDLE" >/dev/null
 
     printf '── Checking they were signed by the CI that built them\n'
     KERN_IMAGES="$IMAGES" KERN_IMAGES_SIGNER="$SIGNER" KERN_VERSION="$VERSION" scripts/verify-images.sh "$BUNDLE"
@@ -98,7 +101,7 @@ fi
 [ "$PHASE" = images ] || die "Unknown step [$PHASE]."
 
 printf '── Pulling the images of release %s\n' "$VERSION"
-KERN_VERSION="$VERSION" docker compose pull
+KERN_VERSION="$VERSION" registry_pull "$IMAGES" docker compose pull
 
 printf '── Checking each image was signed by the CI that built it\n'
 # Before the environment file names the new version: a release that fails leaves the old one running.

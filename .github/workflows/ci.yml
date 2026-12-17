@@ -653,6 +653,10 @@ jobs:
       - name: What a change needs
         run: sh scripts/tests/ci-changes.sh
 
+      # What install and update say when the registry refuses a pull, or has no such release.
+      - name: Registry pull messages
+        run: sh scripts/tests/registry.sh
+
       # The awk Debian and Ubuntu ship by default; the router's tests render with it too when it is there.
       - name: Install mawk
         run: sudo apt-get install -y --no-install-recommends mawk

@@ -11,7 +11,7 @@ include docker/install/Makefile
 # lets at the environment file.
 APP_GID ?= 10001
 
-.PHONY: env pins test-installer test-env-file test-router vendor build test lint fresh
+.PHONY: env pins test-installer test-env-file test-registry test-router vendor build test lint fresh
 
 ## Create apps/api/.env — the one file this installation is configured in.
 ##
@@ -48,6 +48,10 @@ test-installer:
 ## How the server scripts read and write apps/api/.env (scripts/env-file.sh), on scratch files. No Docker.
 test-env-file:
 	@sh scripts/tests/env-file.sh
+
+## What install and update say when a pull fails (scripts/registry.sh), with stand-ins for Docker. No Docker.
+test-registry:
+	@sh scripts/tests/registry.sh
 
 ## The router that shares a server's ports 80 and 443 (ADR 0035): its configuration, then two installations behind
 ## one real router, on their own ports and network. Needs Docker and curl. See scripts/tests/router.sh.

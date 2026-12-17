@@ -44,7 +44,7 @@ COPY docker/caddy/certs/.gitkeep docker/caddy/certs/
 COPY docker/router/compose.yaml docker/router/router.env.example docker/router/
 
 # The installer, the updater and the signature check; the server's Makefile is docker/install/Makefile.
-COPY scripts/install.sh scripts/update.sh scripts/workspace.sh scripts/router.sh scripts/env-file.sh scripts/verify-images.sh scripts/host-addresses.sh scripts/
+COPY scripts/install.sh scripts/update.sh scripts/workspace.sh scripts/router.sh scripts/env-file.sh scripts/registry.sh scripts/verify-images.sh scripts/host-addresses.sh scripts/
 COPY docker/install/Makefile ./
 
 # The environment file's template: the application's, then each package's.

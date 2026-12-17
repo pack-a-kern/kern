@@ -246,6 +246,9 @@ confirm() {
 # set_env KEY VALUE — scripts/env-file.sh, shared with update.sh and workspace.sh.
 # shellcheck source=scripts/env-file.sh
 . scripts/env-file.sh
+# registry_pull IMAGES COMMAND...
+# shellcheck source=scripts/registry.sh
+. scripts/registry.sh
 
 # A key pair for device notifications (VAPID, RFC 8292): a P-256 key, written as browsers and
 # `minishlink/web-push` take it — the private scalar's 32 bytes and the public point's 65, each in URL-safe
@@ -1048,7 +1051,7 @@ migrate() {
 # Reads KERN_IMAGES, KERN_VERSION and KERN_IMAGES_SIGNER from the environment file, written above.
 pull_images() {
     step "Pulling release $(env_value KERN_VERSION) from $(env_value KERN_IMAGES)"
-    docker compose pull
+    registry_pull "$(env_value KERN_IMAGES)" docker compose pull
 
     step 'Checking each image was signed by the CI that built it'
     scripts/verify-images.sh
