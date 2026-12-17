@@ -55,6 +55,12 @@ final readonly class ResolvedParameterSet
         return array_key_exists($parameterCode, $this->parameters);
     }
 
+    /** This set and another, the other's values read on a different day — added, never replacing one of these. */
+    public function with(self $other): self
+    {
+        return new self($this->parameters + $other->parameters, [...$this->statedByNoLaw, ...$other->statedByNoLaw]);
+    }
+
     /**
      * @return list<ResolvedFiscalParameter>
      */

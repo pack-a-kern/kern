@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Kern\TaxRomania\TaxEngine\Services;
 
 use DateTimeImmutable;
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Kern\TaxRomania\TaxEngine\DataTransferObjects\TaxAssessmentLineResult;
 use Kern\TaxRomania\TaxEngine\DataTransferObjects\TaxAssessmentResult;
 use Kern\TaxRomania\TaxEngine\DataTransferObjects\TaxFactSnapshot;
 use Kern\TaxRomania\TaxEngine\DataTransferObjects\TaxObligation;
 use Kern\TaxRomania\TaxEngine\DataTransferObjects\TaxRuleInput;
+use Kern\TaxRomania\TaxEngine\Enums\AssessmentStatus;
+use Kern\TaxRomania\TaxEngine\Exceptions\InvalidParameterValueShapeException;
+use Kern\TaxRomania\TaxEngine\Exceptions\NoFiscalParameterVersionInForceException;
 use Kern\TaxRomania\TaxEngine\TaxContext;
 use Kern\TaxRomania\TaxEngine\ValueObjects\Money;
 
@@ -29,6 +33,7 @@ final readonly class TaxAssessor
         private RuleResolver $ruleResolver,
         private ParameterResolver $parameterResolver,
         private RuleInvoker $ruleInvoker,
+        private ConfigRepository $config,
     ) {
     }
 
@@ -45,6 +50,8 @@ final readonly class TaxAssessor
 
         $lines = [];
         $resolvedVersionIds = [];
+        $declarationDay = null;
+        $wageCode = $this->config->string('fiscal_parameters.minimum_wage.parameter');
 
         foreach ($context->ruleCodes as $ruleCode) {
             $ruleVersion = $this->ruleResolver->resolve($ruleCode, $asOf, $context->status);
@@ -53,7 +60,24 @@ final readonly class TaxAssessor
             /** @var list<string> $parameterCodes */
             $parameterCodes = $ruleVersion->configJson['parameter_references'] ?? [];
 
-            $parameters = $this->parameterResolver->resolve($parameterCodes, $asOf, $context->status);
+            $parameters = $this->parameterResolver->resolve(
+                array_values(array_diff($parameterCodes, [$wageCode])),
+                $asOf,
+                $context->status,
+            );
+
+            /*
+             * The minimum wage is read on the day the year's declaration is due, not on the year's last day: the
+             * law counts contributions in "salarii minime brute pe țară, în vigoare la termenul de depunere a
+             * declarației prevăzute la art. 120" (art. 148, art. 170), and that declaration is due "până la data
+             * de 25 mai, inclusiv a fiecărui an". A wage raised in July is not the one the year was counted in:
+             * 2024 is 3.300 lei, not the 3.700 that held from 1 July.
+             */
+            if (in_array($wageCode, $parameterCodes, true)) {
+                $declarationDay ??= $this->declarationDay($fiscalYear, $asOf, $context->status, $resolvedVersionIds);
+                $parameters = $parameters->with($this->parameterResolver->resolve([$wageCode], $declarationDay, $context->status));
+            }
+
             foreach ($parameters->all() as $parameter) {
                 $resolvedVersionIds[] = $parameter->parameterVersionId;
             }
@@ -98,6 +122,42 @@ final readonly class TaxAssessor
             obligations: $obligations,
             totals: $totals,
         );
+    }
+
+    /**
+     * The day `$fiscalYear`'s declaration is due, as the year's approved deadline sets it (a day and a month) —
+     * or `asOf`, when the assessment is asked as of an earlier day.
+     *
+     * The deadline value is the one the year's return is filed under; art. 120 and art. 122 name the same day of
+     * the month, one for the year being estimated and one for the year after. Its version counts towards the
+     * snapshot, since moving the day can move the wage.
+     *
+     * @param list<string> $resolvedVersionIds
+     */
+    private function declarationDay(int $fiscalYear, DateTimeImmutable $asOf, AssessmentStatus $status, array &$resolvedVersionIds): DateTimeImmutable
+    {
+        $code = $this->config->string('fiscal_parameters.filing_deadline');
+        $resolved = $this->parameterResolver->resolve([$code], $asOf, $status);
+
+        // A year read and found to state no deadline is still a year without one: the wage has no day to be read on.
+        if (! $resolved->has($code)) {
+            throw NoFiscalParameterVersionInForceException::forDate($code, $asOf);
+        }
+
+        $deadline = $resolved->get($code);
+        $resolvedVersionIds[] = $deadline->parameterVersionId;
+
+        $day = $deadline->asJson()['day'] ?? null;
+        $month = $deadline->asJson()['month'] ?? null;
+
+        if (! is_int($day) || ! is_int($month) || ! checkdate($month, $day, $fiscalYear)) {
+            throw InvalidParameterValueShapeException::forParameter($code, 'value_json must hold an integer "day" and "month" that make a date');
+        }
+
+        $due = new DateTimeImmutable(sprintf('%04d-%02d-%02d', $fiscalYear, $month, $day));
+
+        // Asked as of a day before it was due, the wage is the one known that day — nothing later than `asOf`.
+        return min($due, $asOf);
     }
 
     /**

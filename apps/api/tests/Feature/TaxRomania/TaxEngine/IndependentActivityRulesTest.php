@@ -26,7 +26,8 @@ use Kern\TaxRomania\TaxEngine\ValueObjects\Money;
  * A minimum wage of 1,000 throughout, so a reader can check every figure: thresholds at 12,000 and 24,000, a
  * floor of 6,000 and a cap of 72,000.
  */
-function independentParameters(int $minimumWageMinor = 100000, int $capWages = 72): ResolvedParameterSet
+/** @param array<string, mixed>|null $cassBase the year's base as stored; a floor of 6 and `$capWages` when null */
+function independentParameters(int $minimumWageMinor = 100000, int $capWages = 72, ?array $cassBase = null): ResolvedParameterSet
 {
     $validFrom = new DateTimeImmutable('2026-01-01');
 
@@ -47,13 +48,17 @@ function independentParameters(int $minimumWageMinor = 100000, int $capWages = 7
         'RO.CAS.RATE' => $parameter('RO.CAS.RATE', FiscalParameterValueType::DECIMAL, ['value' => '0.25']),
         'RO.CAS.BASE_MIN_WAGES' => $parameter('RO.CAS.BASE_MIN_WAGES', FiscalParameterValueType::JSON, ['wages' => [12, 24]]),
         'RO.CASS.RATE' => $parameter('RO.CASS.RATE', FiscalParameterValueType::DECIMAL, ['value' => '0.10']),
-        'RO.CASS.INDEPENDENT_BASE_WAGES' => $parameter('RO.CASS.INDEPENDENT_BASE_WAGES', FiscalParameterValueType::JSON, ['floor' => 6, 'cap' => $capWages]),
+        'RO.CASS.INDEPENDENT_BASE_WAGES' => $parameter('RO.CASS.INDEPENDENT_BASE_WAGES', FiscalParameterValueType::JSON, $cassBase ?? ['floor' => 6, 'cap' => $capWages]),
         'RO.INCOME_TAX.RATE' => $parameter('RO.INCOME_TAX.RATE', FiscalParameterValueType::DECIMAL, ['value' => '0.10']),
     ]);
 }
 
 /** @param list<array{0: int, 1: int|null}> $amounts gross and, where recorded, deductible expenses */
-function independentInput(array $amounts, string $category = 'FREELANCE', int $capWages = 72): TaxRuleInput
+/**
+ * @param  list<array{0: int, 1: int|null}>  $amounts
+ * @param  array<string, mixed>|null  $cassBase
+ */
+function independentInput(array $amounts, string $category = 'FREELANCE', int $capWages = 72, ?array $cassBase = null): TaxRuleInput
 {
     $facts = [];
 
@@ -81,7 +86,7 @@ function independentInput(array $amounts, string $category = 'FREELANCE', int $c
         fiscalYear: 2026,
         asOf: new DateTimeImmutable('2026-06-01'),
         facts: $facts,
-        parameters: independentParameters(capWages: $capWages),
+        parameters: independentParameters(capWages: $capWages, cassBase: $cassBase),
         ruleVersion: new ResolvedTaxRuleVersion(
             id: 'version-1',
             ruleCode: 'RO.PF.TEST',
@@ -146,6 +151,37 @@ it('owes no health contribution without independent income, rather than charging
     expect($outcome->tax->isZero())->toBeTrue()
         ->and($outcome->taxableBase->isZero())->toBeTrue()
         ->and($outcome->explanationKey)->toBe('tax.ro.pf.cass.independent.no_income');
+});
+
+it('reads 2023 as the law set it: the level the income reached, 6, 12 or 24 wages', function (): void {
+    $steps = ['wages' => [6, 12, 24]];
+    $rule = new CassIndependentRule();
+
+    // 15 minimum wages reaches the 12-wage level: the base is 12,000 whatever was earned above it.
+    $reached = $rule->evaluate(independentInput([[1500000, null]], cassBase: $steps));
+    // 30 reaches the top level, and the top level is as far as it goes.
+    $top = $rule->evaluate(independentInput([[3000000, null]], cassBase: $steps));
+    // 4 reaches none: below the first level, nothing is owed — unlike a floor, which would raise it to 6.
+    $below = $rule->evaluate(independentInput([[400000, null]], cassBase: $steps));
+
+    expect([$reached->taxableBase->toString(), $reached->tax->toString(), $reached->explanationKey])
+        ->toBe(['12000.00 RON', '1200.00 RON', 'tax.ro.pf.cass.independent.threshold_reached'])
+        ->and($top->taxableBase->toString())->toBe('24000.00 RON')
+        ->and([$below->tax->isZero(), $below->explanationKey])->toBe([true, 'tax.ro.pf.cass.independent.below_threshold'])
+        ->and($reached->trace->toArray()['steps'][1]['operation'])->toBe('reach_threshold');
+});
+
+it('owes nothing in a stepped year without independent income', function (): void {
+    $outcome = (new CassIndependentRule())->evaluate(independentInput([], cassBase: ['wages' => [6, 12, 24]]));
+
+    expect([$outcome->tax->isZero(), $outcome->explanationKey])->toBe([true, 'tax.ro.pf.cass.independent.no_income']);
+});
+
+it('refuses a stepped year that lists no level it can read', function (): void {
+    $input = independentInput([[2000000, null]], cassBase: ['wages' => [0, 'six']]);
+
+    expect(fn () => (new CassIndependentRule())->evaluate($input))
+        ->toThrow(InvalidParameterValueShapeException::class);
 });
 
 it('refuses a cap below its floor rather than picking one of them', function (): void {

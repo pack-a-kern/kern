@@ -6,8 +6,13 @@ namespace Tests\Feature\TaxRomania\TaxEngine\AssessFiscalYearTest;
 
 use DateTimeImmutable;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Kern\Legislation\Models\SourceSection;
 use Kern\Platform\Identity\Enums\MfaMethodType;
 use Kern\Platform\Identity\Models\UserMfaMethod;
+use Kern\TaxRomania\FiscalParameters\Models\FiscalParameter;
+use Kern\TaxRomania\FiscalParameters\Models\FiscalParameterRead;
+use Kern\TaxRomania\FiscalParameters\ParameterReadOutcome;
 use Kern\TaxRomania\TaxEngine\Actions\AssessFiscalYear;
 use Kern\TaxRomania\TaxEngine\Actions\BuildTaxFactsFromLedger;
 use Kern\TaxRomania\TaxEngine\DataTransferObjects\LedgerIncomeEntry;
@@ -412,4 +417,108 @@ it('keeps one row per year, whether it is a draft or final', function (): void {
         ->and($final->status)->toBe(AssessmentStatus::FINAL)
         // The replaced draft's lines went with it; nothing points at an assessment that is gone.
         ->and(TaxAssessmentLine::query()->whereNotIn('assessment_id', [$final->id])->count())->toBe(0);
+});
+
+it('answers a year it holds no rules for with the reason, not a server error', function (): void {
+    $subject = assessableSubject();
+    seedRuleParameters();
+    Artisan::call('kern:tax:register-rules');
+    fakeLedger([]);
+    verifySession();
+
+    $this->actingAs(subjectOwner(), 'web')
+        ->postJson("/api/v1/subjects/{$subject->id}/tax/assessments", ['fiscal_year' => 2023])
+        ->assertStatus(409)
+        ->assertJsonPath('reason', 'NO_RULES_FOR_YEAR');
+});
+
+/** The year's parameters, with the minimum wage raised from 1 July — after the declaration was due on 25 May. */
+function raiseMinimumWageInJuly(): void
+{
+    $wage = FiscalParameter::query()->withoutGlobalScopes()->where('code', 'RO.MIN_WAGE')->firstOrFail();
+    DB::table('fiscal_parameter_versions')->where('fiscal_parameter_id', $wage->id)->update(['valid_until' => '2026-06-30']);
+    insertApprovedFiscalParameterVersion($wage->id, SourceSection::factory()->create()->id, [
+        'valid_from' => '2026-07-01',
+        'value_json' => json_encode(['amount_minor' => 200000, 'currency' => 'RON'], JSON_THROW_ON_ERROR),
+    ]);
+}
+
+it('counts the contribution in the minimum wage in force when the declaration was due, not at the year end', function (): void {
+    // 7,000 reaches 6 wages of 1,000 — the wage on 25 May — and would reach none of the 2,000 that held from July.
+    $subject = assessableSubject();
+    seedRuleParameters();
+    raiseMinimumWageInJuly();
+    Artisan::call('kern:tax:register-rules');
+    fakeLedger([
+        new LedgerIncomeEntry('01a0ec10-0000-7000-8000-000000000001', 'DIVIDENDS_INTEREST', 700000, 'RON', new DateTimeImmutable('2026-03-01')),
+    ]);
+    verifySession();
+
+    /** @var list<array<string, mixed>> $lines */
+    $lines = $this->actingAs(subjectOwner(), 'web')
+        ->postJson("/api/v1/subjects/{$subject->id}/tax/assessments", ['fiscal_year' => 2026])
+        ->assertCreated()
+        ->json('lines');
+    $cass = array_values(array_filter($lines, static fn (array $line): bool => ($line['tax_code'] ?? null) === 'CASS' && ($line['category_code'] ?? null) === 'OTHER_INCOME'))[0] ?? null;
+
+    expect(cassThreshold($cass))->toBe('6');
+});
+
+it('says which value is missing when the year has no declaration deadline to read the wage on', function (): void {
+    $subject = assessableSubject();
+    seedRuleParameters();
+    Artisan::call('kern:tax:register-rules');
+    DB::table('fiscal_parameter_versions')
+        ->whereIn('fiscal_parameter_id', FiscalParameter::query()->withoutGlobalScopes()->where('code', 'RO.INCOME_TAX.FILING_DEADLINE')->select('id'))
+        ->delete();
+    fakeLedger([]);
+    verifySession();
+
+    $this->actingAs(subjectOwner(), 'web')
+        ->postJson("/api/v1/subjects/{$subject->id}/tax/assessments", ['fiscal_year' => 2026])
+        ->assertStatus(409)
+        ->assertJsonPath('reason', 'FISCAL_PARAMETER_MISSING');
+});
+
+it('reads no wage later than the day an assessment is asked as of', function (): void {
+    // Asked as of March, before the declaration was due: the wage known then (1,000), not April's 2,000.
+    $subject = assessableSubject();
+    seedRuleParameters();
+    $wage = FiscalParameter::query()->withoutGlobalScopes()->where('code', 'RO.MIN_WAGE')->firstOrFail();
+    DB::table('fiscal_parameter_versions')->where('fiscal_parameter_id', $wage->id)->update(['valid_until' => '2026-03-31']);
+    insertApprovedFiscalParameterVersion($wage->id, SourceSection::factory()->create()->id, [
+        'valid_from' => '2026-04-01',
+        'value_json' => json_encode(['amount_minor' => 200000, 'currency' => 'RON'], JSON_THROW_ON_ERROR),
+    ]);
+    Artisan::call('kern:tax:register-rules');
+    fakeLedger([
+        new LedgerIncomeEntry('01a0ec10-0000-7000-8000-000000000001', 'DIVIDENDS_INTEREST', 700000, 'RON', new DateTimeImmutable('2026-03-01')),
+    ]);
+
+    $assessment = app(AssessFiscalYear::class)($subject->id, 2026, new DateTimeImmutable('2026-03-15'));
+    $cass = TaxAssessmentLine::query()->where('assessment_id', $assessment->id)->where('category_code', 'OTHER_INCOME')->firstOrFail();
+
+    $inputs = $cass->calculation_trace_json['inputs'] ?? null;
+
+    expect(is_array($inputs) ? ($inputs['minimum_wage'] ?? null) : null)->toBe('1000.00 RON');
+});
+
+it('says the deadline is missing when the year was read and its law states none', function (): void {
+    $subject = assessableSubject();
+    seedRuleParameters();
+    Artisan::call('kern:tax:register-rules');
+    $deadline = FiscalParameter::query()->withoutGlobalScopes()->where('code', 'RO.INCOME_TAX.FILING_DEADLINE')->firstOrFail();
+    FiscalParameterRead::query()->create([
+        'fiscal_parameter_id' => $deadline->id,
+        'year' => 2026,
+        'outcome' => ParameterReadOutcome::NOT_IN_LAW,
+        'read_at' => now('UTC'),
+    ]);
+    fakeLedger([]);
+    verifySession();
+
+    $this->actingAs(subjectOwner(), 'web')
+        ->postJson("/api/v1/subjects/{$subject->id}/tax/assessments", ['fiscal_year' => 2026])
+        ->assertStatus(409)
+        ->assertJsonPath('reason', 'FISCAL_PARAMETER_MISSING');
 });

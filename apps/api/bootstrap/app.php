@@ -41,6 +41,7 @@ use Kern\TaxRomania\TaxEngine\Exceptions\AmbiguousTaxRuleVersionException;
 use Kern\TaxRomania\TaxEngine\Exceptions\FiscalYearIsFinalException;
 use Kern\TaxRomania\TaxEngine\Exceptions\FiscalYearNotClosedException;
 use Kern\TaxRomania\TaxEngine\Exceptions\FxRateUnavailableWithinLookbackException;
+use Kern\TaxRomania\TaxEngine\Exceptions\InvalidParameterValueShapeException;
 use Kern\TaxRomania\TaxEngine\Exceptions\NoFiscalParameterVersionInForceException;
 use Kern\TaxRomania\TaxEngine\Exceptions\NoTaxRulesRegisteredException;
 use Kern\TaxRomania\TaxEngine\Exceptions\NoTaxRuleVersionInForceException;
@@ -341,6 +342,13 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $exceptions->render(fn (NoFiscalParameterVersionInForceException $exception): JsonResponse => response()->json(
             ['message' => $exception->getMessage(), 'reason' => 'FISCAL_PARAMETER_MISSING'],
+            409,
+        ));
+
+        // A parameter whose approved value is not in a shape its rule reads. Refused for the same reason as a
+        // missing one, and answered the same way: the message names the parameter, a 500 named nothing.
+        $exceptions->render(fn (InvalidParameterValueShapeException $exception): JsonResponse => response()->json(
+            ['message' => $exception->getMessage(), 'reason' => 'FISCAL_PARAMETER_INVALID'],
             409,
         ));
 

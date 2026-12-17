@@ -36,6 +36,7 @@ function makeTaxAssessor(): TaxAssessor
         new RuleResolver(new EloquentTaxRuleVersionProvider()),
         new ParameterResolver(new EloquentFiscalParameterProvider()),
         new RuleInvoker(),
+        app('config'),
     );
 }
 

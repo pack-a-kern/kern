@@ -868,6 +868,10 @@ export const ro = {
             'Venitul din activități independente a fost sub baza minimă anuală, deci contribuția se calculează la acea bază minimă.',
         'tax.ro.pf.cass.independent.at_cap':
             'Venitul din activități independente a fost peste baza maximă anuală, deci contribuția este plafonată acolo.',
+        'tax.ro.pf.cass.independent.threshold_reached':
+            'Venitul din activități independente a atins un plafon de contribuție, deci contribuția este un procent din acel plafon — nu din cât ai câștigat.',
+        'tax.ro.pf.cass.independent.below_threshold':
+            'Venitul din activități independente a rămas sub primul plafon de contribuție, deci nu datorezi contribuție de sănătate.',
         'tax.ro.pf.cass.independent.no_income':
             'Nu există venit din activități independente, deci nu datorezi contribuție de sănătate.',
         'tax.ro.pf.income_tax.freelance':
@@ -1999,6 +2003,7 @@ export const ro = {
             breakdownHint: 'Fiecare regulă aplicată și venitul pe care l-a citit',
             quotaDeducted: 'Cotă de cheltuieli −{deducted}',
             assess: 'Calculează anul',
+            assessing: 'Se calculează…',
             computedAt: 'calculată {when}',
             loadingSaved: 'Se caută anul…',
             emptyTitle: 'Niciun calcul pentru {year}',

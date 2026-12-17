@@ -18,13 +18,22 @@ import { COUNTERPARTY_MAX, type TransactionLink } from '../../lib/transactionLin
  * the breakdown. Once for the year rather than under each line: rent feeds both the income tax and the health
  * contribution, and a table per line named the same payer twice.
  */
-export function IncomeSources({ subjectId, year }: { subjectId: string; year: number }): JSX.Element {
+export function IncomeSources({
+    subjectId,
+    year,
+    assessmentId,
+}: {
+    subjectId: string;
+    year: number;
+    /** The calculation the table belongs to: a new one asks again, since the sources are read from it. */
+    assessmentId: string;
+}): JSX.Element {
     const { t, locale } = useTranslation();
     const words = t((d) => d.pages.taxes.sources);
     const categories = t((d) => d.pages.walletTransactions.categories);
-    // Kept with the question it answers, so another year's table is never shown under this year's figures
-    // while the new one loads.
-    const asked = `${subjectId}/${String(year)}`;
+    // Kept with the question it answers, so another year's table — or the last calculation's — is never shown
+    // under this one's figures while the new one loads.
+    const asked = `${subjectId}/${String(year)}/${assessmentId}`;
     const [loaded, setLoaded] = useState<{ asked: string; answer: IncomeSourcesAnswer | 'failed' } | null>(null);
     const answer = loaded?.asked === asked ? loaded.answer : undefined;
 

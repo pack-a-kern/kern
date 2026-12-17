@@ -882,6 +882,10 @@ export const en = {
             'Your independent income was below the yearly minimum base, so the contribution is calculated on that minimum.',
         'tax.ro.pf.cass.independent.at_cap':
             'Your independent income was above the yearly maximum base, so the contribution is capped there.',
+        'tax.ro.pf.cass.independent.threshold_reached':
+            'Your independent income reached a contribution level, so the contribution is a percentage of that level — not of what you earned.',
+        'tax.ro.pf.cass.independent.below_threshold':
+            'Your independent income stayed below the first contribution level, so no health contribution is owed.',
         'tax.ro.pf.cass.independent.no_income':
             'No income from independent activity, so no health contribution is owed.',
         'tax.ro.pf.income_tax.freelance':
@@ -2000,6 +2004,7 @@ export const en = {
             breakdownHint: 'Every rule that applied, and the income it read',
             quotaDeducted: 'Expense allowance −{deducted}',
             assess: 'Assess the year',
+            assessing: 'Calculating…',
             computedAt: 'computed {when}',
             loadingSaved: 'Looking for this year…',
             emptyTitle: 'No calculation for {year} yet',

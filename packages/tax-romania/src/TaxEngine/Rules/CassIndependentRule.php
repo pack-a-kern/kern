@@ -32,6 +32,12 @@ use Kern\TaxRomania\TaxEngine\ValueObjects\WageThresholds;
  *
  * The cap moves: 60 wages in 2025, 72 in 2026. Which is the point of it being a parameter.
  *
+ * ## 2023 was a step
+ *
+ * For 2023 the law set this base the other way — the level the income reached, 6, 12 or 24 minimum wages — and
+ * the parameter holds that year as `{"wages": [6, 12, 24]}`. The shape stored for the year decides which
+ * mechanism reads it; refusing 2023 for not being a floor and a cap was refusing the law of that year.
+ *
  * ## The floor applies to income, not to its absence
  *
  * No independent income at all owes nothing — the floor is a minimum base for somebody who had income, not a
@@ -63,23 +69,9 @@ final class CassIndependentRule implements TaxRuleContract
         $rate = $input->parameters->get(self::RATE)->asDecimalRate();
         $bounds = $input->parameters->get(self::BOUNDS)->asJson();
 
-        $floorWages = $bounds['floor'] ?? null;
-        $capWages = $bounds['cap'] ?? null;
-
-        if (! is_int($floorWages) || ! is_int($capWages) || $floorWages > $capWages) {
-            // Refused rather than guessed: a cap below its floor describes no regime, and picking one of them
-            // would invent the taxpayer's base.
-            throw InvalidParameterValueShapeException::forParameter(
-                self::BOUNDS,
-                'value_json must hold integer "floor" and "cap" wage multiples, with floor <= cap',
-            );
-        }
-
         $income = Money::zero(CurrencyCode::BASE);
         $counted = 0;
-
         $factIds = [];
-
 
         foreach ($input->facts as $fact) {
             if ($fact->categoryCode !== self::CATEGORY) {
@@ -91,11 +83,12 @@ final class CassIndependentRule implements TaxRuleContract
             $factIds[] = $fact->id;
         }
 
-        $floor = WageThresholds::wagesToMoney($minimumWage, $floorWages);
-        $cap = WageThresholds::wagesToMoney($minimumWage, $capWages);
+        // The year's shape decides the mechanism: a list of levels is 2023's steps, a floor and a cap every
+        // year since.
+        [$base, $inputs, $holdStep, $explanation] = array_key_exists('wages', $bounds)
+            ? $this->stepped($income, $minimumWage, $bounds)
+            : $this->held($income, $minimumWage, $bounds);
 
-        // No independent income is not income below the floor. The floor raises a base; it does not create one.
-        $base = $income->isPositive() ? $income->max($floor)->min($cap) : Money::zero(CurrencyCode::BASE);
         $contribution = $base->multipliedByDecimal($rate, RoundingMode::HALF_UP);
 
         $trace = new CalculationTrace(
@@ -105,10 +98,7 @@ final class CassIndependentRule implements TaxRuleContract
                 'independent_income' => $income->toString(),
                 'minimum_wage' => $minimumWage->toString(),
                 'rate' => $rate->toString(),
-                'floor_wages' => (string) $floorWages,
-                'cap_wages' => (string) $capWages,
-                'floor' => $floor->toString(),
-                'cap' => $cap->toString(),
+                ...$inputs,
             ],
             steps: [
                 new CalculationStep(
@@ -116,15 +106,7 @@ final class CassIndependentRule implements TaxRuleContract
                     detail: ['fact_count' => (string) $counted],
                     result: $income->toString(),
                 ),
-                new CalculationStep(
-                    operation: 'hold_between_floor_and_cap',
-                    detail: [
-                        'floor' => $floor->toString(),
-                        'cap' => $cap->toString(),
-                        'held_at' => $this->describeHold($income, $floor, $cap),
-                    ],
-                    result: $base->toString(),
-                ),
+                $holdStep,
                 new CalculationStep(
                     operation: 'multiply_base_by_rate',
                     detail: ['rate' => $rate->toString()],
@@ -142,9 +124,95 @@ final class CassIndependentRule implements TaxRuleContract
             taxableBase: $base,
             rate: $rate,
             tax: $contribution,
-            explanationKey: $this->explanationFor($income, $floor, $cap),
+            explanationKey: $explanation,
             trace: $trace,
         );
+    }
+
+    /**
+     * The income itself, held between a floor and a cap.
+     *
+     * @param  array<string, mixed>  $bounds
+     * @return array{0: Money, 1: array<string, string>, 2: CalculationStep, 3: string}
+     */
+    private function held(Money $income, Money $minimumWage, array $bounds): array
+    {
+        $floorWages = $bounds['floor'] ?? null;
+        $capWages = $bounds['cap'] ?? null;
+
+        if (! is_int($floorWages) || ! is_int($capWages) || $floorWages > $capWages) {
+            // Refused rather than guessed: a cap below its floor describes no regime, and picking one of them
+            // would invent the taxpayer's base.
+            throw InvalidParameterValueShapeException::forParameter(
+                self::BOUNDS,
+                'value_json must hold integer "floor" and "cap" wage multiples with floor <= cap, or a "wages" list of steps',
+            );
+        }
+
+        $floor = WageThresholds::wagesToMoney($minimumWage, $floorWages);
+        $cap = WageThresholds::wagesToMoney($minimumWage, $capWages);
+
+        // No independent income is not income below the floor. The floor raises a base; it does not create one.
+        $base = $income->isPositive() ? $income->max($floor)->min($cap) : Money::zero(CurrencyCode::BASE);
+
+        return [
+            $base,
+            [
+                'floor_wages' => (string) $floorWages,
+                'cap_wages' => (string) $capWages,
+                'floor' => $floor->toString(),
+                'cap' => $cap->toString(),
+            ],
+            new CalculationStep(
+                operation: 'hold_between_floor_and_cap',
+                detail: [
+                    'floor' => $floor->toString(),
+                    'cap' => $cap->toString(),
+                    'held_at' => $this->describeHold($income, $floor, $cap),
+                ],
+                result: $base->toString(),
+            ),
+            $this->explanationFor($income, $floor, $cap),
+        ];
+    }
+
+    /**
+     * The level the income reached, as 2023 set it: 6, 12 or 24 minimum wages, nothing below the first — the
+     * mechanism {@see CassOtherIncomeRule} applies to the other income, read through the same thresholds.
+     *
+     * @param  array<string, mixed>  $bounds
+     * @return array{0: Money, 1: array<string, string>, 2: CalculationStep, 3: string}
+     */
+    private function stepped(Money $income, Money $minimumWage, array $bounds): array
+    {
+        $multiples = WageThresholds::ascendingFrom($bounds);
+
+        if ($multiples === []) {
+            throw InvalidParameterValueShapeException::forParameter(
+                self::BOUNDS,
+                'value_json "wages" must list positive integer wage multiples',
+            );
+        }
+
+        [$base, $reached, $thresholds] = WageThresholds::reach($income, $minimumWage, $multiples);
+
+        return [
+            $base,
+            $thresholds,
+            new CalculationStep(
+                operation: 'reach_threshold',
+                detail: [
+                    'threshold_in_wages' => $reached === null ? 'none' : (string) $reached,
+                    ...$thresholds,
+                ],
+                result: $base->toString(),
+            ),
+            match (true) {
+                ! $income->isPositive() => 'tax.ro.pf.cass.independent.no_income',
+                $reached === null => 'tax.ro.pf.cass.independent.below_threshold',
+                default => 'tax.ro.pf.cass.independent.threshold_reached',
+            },
+        ];
     }
 
     /** Which of the three the base came from, so an explanation can say why it is not the income. */

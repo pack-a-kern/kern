@@ -11,6 +11,7 @@ import {
     Info,
     Landmark,
     Layers,
+    Loader2,
     Lock,
     LockOpen,
     PiggyBank,
@@ -66,6 +67,8 @@ interface Line {
 }
 
 interface Assessment {
+    /** A new one for every calculation: the old draft is replaced, not changed. */
+    id: string;
     fiscalYear: number;
     status: string;
     /** When it was computed. A draft read back a week later is only worth reading with its date on it. */
@@ -105,6 +108,7 @@ function parse(payload: unknown): Assessment {
     }
 
     return {
+        id: str(body, 'id'),
         fiscalYear: int(body, 'fiscal_year'),
         status: str(body, 'status'),
         computedAt: typeof body.computed_at === 'string' ? body.computed_at : null,
@@ -417,7 +421,13 @@ export default function TaxesOverview(): JSX.Element {
                 body: { fiscal_year: Number(year) },
             });
 
-            setLoaded({ year, assessment: parse(JSON.parse(text)), years: loaded?.years ?? [] });
+            const assessment = parse(JSON.parse(text));
+
+            // Applied to what is held now, not to what was held at the click: another year chosen and loaded
+            // meanwhile is kept, rather than replaced by an answer for a year no longer on screen.
+            setLoaded((held) =>
+                held !== null && held.year !== year ? held : { year, assessment, years: held?.years ?? [] },
+            );
         } catch (cause: unknown) {
             reportApiFailure(cause, t);
         } finally {
@@ -451,26 +461,21 @@ export default function TaxesOverview(): JSX.Element {
         }
     };
 
-    const assess = async (): Promise<void> => {
-        if (subjectId === null) {
-            return;
-        }
+    // A new calculation is the same request as the other two, at the collection itself.
+    const assess = (): Promise<void> => run('');
 
-        setWorking(true);
-
-        try {
-            const text = await apiRequest(`/v1/subjects/${encodeURIComponent(subjectId)}/tax/assessments`, {
-                method: 'POST',
-                body: { fiscal_year: Number(year) },
-            });
-
-            setLoaded({ year, assessment: parse(JSON.parse(text)), years: loaded?.years ?? [] });
-        } catch (cause: unknown) {
-            reportApiFailure(cause, t);
-        } finally {
-            setWorking(false);
-        }
-    };
+    // While the server works the action says so, in every place it is offered.
+    const assessLabel = working ? (
+        <>
+            <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {t((d) => d.pages.taxes.assessing)}
+        </>
+    ) : (
+        <>
+            <Calculator className="size-3.5" aria-hidden="true" />
+            {t((d) => d.pages.taxes.assess)}
+        </>
+    );
 
     return (
         <>
@@ -538,8 +543,7 @@ export default function TaxesOverview(): JSX.Element {
                                     void assess();
                                 }}
                             >
-                                <Calculator className="size-3.5" aria-hidden="true" />
-                                {t((d) => d.pages.taxes.assess)}
+                                {assessLabel}
                             </PanelButton>
                         </div>
 
@@ -568,8 +572,7 @@ export default function TaxesOverview(): JSX.Element {
                                             void assess();
                                         }}
                                     >
-                                        <Calculator className="size-3.5" aria-hidden="true" />
-                                        {t((d) => d.pages.taxes.assess)}
+                                        {assessLabel}
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
                                         disabled={loading || assessment === null}
@@ -595,324 +598,345 @@ export default function TaxesOverview(): JSX.Element {
                     </>
                 }
             >
-                {loading ? (
-                    <p className="note">{t((d) => d.pages.taxes.loadingSaved)}</p>
-                ) : assessment === null ? (
-                    /* The action is inside the empty state, not only in the page's head: somebody who has
+                {/* What is on screen stays readable but plainly stale while a new figure is being worked out, so a
+                    click visibly did something; `aria-busy` says the same to a screen reader. */}
+                {/* Said once to a screen reader, which does not see the dimming or the button's new words. */}
+                <span className="sr-only" role="status">
+                    {working ? t((d) => d.pages.taxes.assessing) : ''}
+                </span>
+                <div
+                    aria-busy={working}
+                    className={`transition-[opacity,filter] duration-200 motion-reduce:transition-none ${working ? 'pointer-events-none opacity-60 blur-[1px]' : ''}`}
+                >
+                    {loading ? (
+                        <p className="note">{t((d) => d.pages.taxes.loadingSaved)}</p>
+                    ) : assessment === null ? (
+                        /* The action is inside the empty state, not only in the page's head: somebody who has
                        nothing on screen should not have to find the one control that changes that. */
-                    <Panel title={t((d) => d.pages.taxes.breakdownTitle)} icon={<Receipt className="size-4" />}>
-                        <TaxMascotEmpty
-                            kicker={t((d) => d.pages.taxes.mascotKicker).replace('{year}', year)}
-                            title={t((d) => d.pages.taxes.emptyTitle).replace('{year}', year)}
-                            description={t((d) => d.pages.taxes.emptyHint)}
-                            idleLines={[
-                                t((d) => d.pages.taxes.mascotBubbleOne),
-                                t((d) => d.pages.taxes.mascotBubbleTwo),
-                                t((d) => d.pages.taxes.mascotBubbleThree),
-                            ]}
-                            hoverLine={t((d) => d.pages.taxes.mascotHover)}
-                            action={
-                                <PanelButton
-                                    primary
-                                    disabled={working || subjectId === null}
-                                    onClick={() => {
-                                        void assess();
-                                    }}
-                                >
-                                    <Calculator className="size-3.5" aria-hidden="true" />
-                                    {t((d) => d.pages.taxes.assess)}
-                                </PanelButton>
-                            }
-                        />
-                    </Panel>
-                ) : (
-                    <>
-                        {/*
+                        <Panel title={t((d) => d.pages.taxes.breakdownTitle)} icon={<Receipt className="size-4" />}>
+                            <TaxMascotEmpty
+                                kicker={t((d) => d.pages.taxes.mascotKicker).replace('{year}', year)}
+                                title={t((d) => d.pages.taxes.emptyTitle).replace('{year}', year)}
+                                description={t((d) => d.pages.taxes.emptyHint)}
+                                idleLines={[
+                                    t((d) => d.pages.taxes.mascotBubbleOne),
+                                    t((d) => d.pages.taxes.mascotBubbleTwo),
+                                    t((d) => d.pages.taxes.mascotBubbleThree),
+                                ]}
+                                hoverLine={t((d) => d.pages.taxes.mascotHover)}
+                                action={
+                                    <PanelButton
+                                        primary
+                                        disabled={working || subjectId === null}
+                                        onClick={() => {
+                                            void assess();
+                                        }}
+                                    >
+                                        {assessLabel}
+                                    </PanelButton>
+                                }
+                            />
+                        </Panel>
+                    ) : (
+                        <>
+                            {/*
                             Three figures in one row, the bill first and widest. Auto-fit below that width, so
                             the tiles choose their own columns rather than meeting a breakpoint I guessed.
                         */}
-                        <div className="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-3 lg:grid-cols-[1.45fr_1fr_1fr]">
-                            <section className="stat-primary shadow-float rounded-xl border p-5">
-                                <div className="flex items-center gap-2.5 text-xs">
-                                    <IconBadge tone="brand">
-                                        <Receipt className="size-4" />
-                                    </IconBadge>
-                                    {t((d) => d.pages.taxes.totalOwedLabel)}
-                                </div>
-                                {/*
+                            <div className="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-3 lg:grid-cols-[1.45fr_1fr_1fr]">
+                                <section className="stat-primary shadow-float rounded-xl border p-5">
+                                    <div className="flex items-center gap-2.5 text-xs">
+                                        <IconBadge tone="brand">
+                                            <Receipt className="size-4" />
+                                        </IconBadge>
+                                        {t((d) => d.pages.taxes.totalOwedLabel)}
+                                    </div>
+                                    {/*
                                     Shortened, with the exact figure in the app's own tooltip rather than a
                                     `title`: a native tooltip is unstyled, takes a second to appear and never
                                     shows on a touch screen, which is three ways for the real number to be
                                     unreachable. The one place here an amount owed is abbreviated — it is the
                                     headline, and the breakdown below states it exactly.
                                 */}
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <div
-                                            className="stat-value-lead mt-4 w-fit cursor-default"
-                                            aria-label={formatAmount(assessment.totalOwedMinor / 100, 'RON', locale)}
-                                        >
-                                            {formatCompact(assessment.totalOwedMinor / 100, locale)} RON
-                                        </div>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="bottom">
-                                        {formatAmount(assessment.totalOwedMinor / 100, 'RON', locale)}
-                                    </TooltipContent>
-                                </Tooltip>
-                                <div className="note mt-1">
-                                    {assessment.status === 'FINAL'
-                                        ? t((d) => d.pages.taxes.statusFinal)
-                                        : t((d) => d.pages.taxes.statusDraft)}
-                                    {assessment.computedAt === null
-                                        ? null
-                                        : ` · ${t((d) => d.pages.taxes.computedAt).replace(
-                                              '{when}',
-                                              formatDateTime(assessment.computedAt, locale),
-                                          )}`}
-                                </div>
-                            </section>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <div
+                                                className="stat-value-lead mt-4 w-fit cursor-default"
+                                                aria-label={formatAmount(
+                                                    assessment.totalOwedMinor / 100,
+                                                    'RON',
+                                                    locale,
+                                                )}
+                                            >
+                                                {formatCompact(assessment.totalOwedMinor / 100, locale)} RON
+                                            </div>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom">
+                                            {formatAmount(assessment.totalOwedMinor / 100, 'RON', locale)}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                    <div className="note mt-1">
+                                        {assessment.status === 'FINAL'
+                                            ? t((d) => d.pages.taxes.statusFinal)
+                                            : t((d) => d.pages.taxes.statusDraft)}
+                                        {assessment.computedAt === null
+                                            ? null
+                                            : ` · ${t((d) => d.pages.taxes.computedAt).replace(
+                                                  '{when}',
+                                                  formatDateTime(assessment.computedAt, locale),
+                                              )}`}
+                                    </div>
+                                </section>
 
-                            <Kpi
-                                tone="info"
-                                icon={<Wallet className="size-4" />}
-                                label={t((d) => d.pages.taxes.incomeAssessed)}
-                                value={`${formatCompact(assessment.incomeAssessedMinor / 100, locale)} RON`}
-                                sub={`${String(assessment.fiscalYear)} · ${String(assessment.lines.length)} ${t((d) => d.pages.taxes.rulesApplied)}`}
-                            />
-                            {/*
+                                <Kpi
+                                    tone="info"
+                                    icon={<Wallet className="size-4" />}
+                                    label={t((d) => d.pages.taxes.incomeAssessed)}
+                                    value={`${formatCompact(assessment.incomeAssessedMinor / 100, locale)} RON`}
+                                    sub={`${String(assessment.fiscalYear)} · ${String(assessment.lines.length)} ${t((d) => d.pages.taxes.rulesApplied)}`}
+                                />
+                                {/*
                                 The status, and the one act its state allows. A draft on a closed year can be
                                 made final; a final can be unlocked; a draft on a year still running can be
                                 neither, and says why rather than showing a button that refuses.
                             */}
-                            <section className="border-border bg-card shadow-hair flex flex-col rounded-xl border p-4">
-                                {/* The act sits on the label's line, where a reader is already looking at
+                                <section className="border-border bg-card shadow-hair flex flex-col rounded-xl border p-4">
+                                    {/* The act sits on the label's line, where a reader is already looking at
                                     what the year's state is — not under a paragraph explaining it. */}
-                                <div className="flex items-center gap-2.5">
-                                    <IconBadge tone={assessment.status === 'FINAL' ? 'success' : 'amber'}>
-                                        <FileText className="size-4" />
-                                    </IconBadge>
-                                    <span className="text-muted-foreground text-xs">
-                                        {t((d) => d.pages.taxes.assessmentStatus)}
-                                    </span>
+                                    <div className="flex items-center gap-2.5">
+                                        <IconBadge tone={assessment.status === 'FINAL' ? 'success' : 'amber'}>
+                                            <FileText className="size-4" />
+                                        </IconBadge>
+                                        <span className="text-muted-foreground text-xs">
+                                            {t((d) => d.pages.taxes.assessmentStatus)}
+                                        </span>
 
-                                    {assessment.status === 'FINAL' ? (
-                                        <PanelButton
-                                            className="ml-auto"
-                                            disabled={working}
-                                            onClick={() => {
-                                                void run('/unlock');
-                                            }}
-                                        >
-                                            <LockOpen className="size-3.5" aria-hidden="true" />
-                                            {t((d) => d.pages.taxes.unlock)}
-                                        </PanelButton>
-                                    ) : yearHasClosed ? (
-                                        <PanelButton
-                                            className="ml-auto"
-                                            disabled={working}
-                                            onClick={() => {
-                                                void run('/final');
-                                            }}
-                                        >
-                                            <Lock className="size-3.5" aria-hidden="true" />
-                                            {t((d) => d.pages.taxes.markFinal)}
-                                        </PanelButton>
-                                    ) : null}
-                                </div>
+                                        {assessment.status === 'FINAL' ? (
+                                            <PanelButton
+                                                className="ml-auto"
+                                                disabled={working}
+                                                onClick={() => {
+                                                    void run('/unlock');
+                                                }}
+                                            >
+                                                <LockOpen className="size-3.5" aria-hidden="true" />
+                                                {t((d) => d.pages.taxes.unlock)}
+                                            </PanelButton>
+                                        ) : yearHasClosed ? (
+                                            <PanelButton
+                                                className="ml-auto"
+                                                disabled={working}
+                                                onClick={() => {
+                                                    void run('/final');
+                                                }}
+                                            >
+                                                <Lock className="size-3.5" aria-hidden="true" />
+                                                {t((d) => d.pages.taxes.markFinal)}
+                                            </PanelButton>
+                                        ) : null}
+                                    </div>
 
-                                <div className="mt-3 text-xl font-bold tracking-tight">
-                                    {assessment.status === 'FINAL'
-                                        ? t((d) => d.pages.taxes.statusFinal)
-                                        : t((d) => d.pages.taxes.statusDraft)}
-                                </div>
+                                    <div className="mt-3 text-xl font-bold tracking-tight">
+                                        {assessment.status === 'FINAL'
+                                            ? t((d) => d.pages.taxes.statusFinal)
+                                            : t((d) => d.pages.taxes.statusDraft)}
+                                    </div>
 
-                                <p className="note mt-1">
-                                    {assessment.status === 'FINAL'
-                                        ? t((d) => d.pages.taxes.finalHint)
-                                        : yearHasClosed
-                                          ? t((d) => d.pages.taxes.draftHint)
-                                          : t((d) => d.pages.taxes.yearStillOpen).replace('{year}', year)}
-                                </p>
-                            </section>
-                        </div>
+                                    <p className="note mt-1">
+                                        {assessment.status === 'FINAL'
+                                            ? t((d) => d.pages.taxes.finalHint)
+                                            : yearHasClosed
+                                              ? t((d) => d.pages.taxes.draftHint)
+                                              : t((d) => d.pages.taxes.yearStillOpen).replace('{year}', year)}
+                                    </p>
+                                </section>
+                            </div>
 
-                        {/* A year with no assessable income would otherwise render three cards of zeroes,
+                            {/* A year with no assessable income would otherwise render three cards of zeroes,
                             which reads as a failure rather than as an answer. */}
-                        {assessment.totalOwedMinor === 0 && assessment.incomeAssessedMinor === 0 ? (
-                            <p className="note">{t((d) => d.pages.taxes.nothingOwed)}</p>
-                        ) : null}
+                            {assessment.totalOwedMinor === 0 && assessment.incomeAssessedMinor === 0 ? (
+                                <p className="note">{t((d) => d.pages.taxes.nothingOwed)}</p>
+                            ) : null}
 
-                        {/*
+                            {/*
                             The figures left, what explains them right. Siblings in a grid rather than nested —
                             a card inside a card draws three borders around one fact — and one column below the
                             width where a sidebar would be narrower than the sentences in it.
                         */}
-                        <div className="grid items-start gap-4 xl:grid-cols-[1.7fr_1fr]">
-                            <div className="flex min-w-0 flex-col gap-4">
-                                {/*
+                            <div className="grid items-start gap-4 xl:grid-cols-[1.7fr_1fr]">
+                                <div className="flex min-w-0 flex-col gap-4">
+                                    {/*
                                     The bill first, one row a tax with its share, then only the lines that read
                                     some income or owe something, each as a card. Lines that checked and found
                                     nothing fold away at the end: they are still worth knowing were checked,
                                     not worth a row of zeros each.
                                 */}
-                                <Panel
-                                    title={t((d) => d.pages.taxes.breakdownTitle)}
-                                    description={t((d) => d.pages.taxes.breakdownHint)}
-                                    icon={<Receipt className="size-4" />}
-                                    aside={
-                                        assessment.totalOwedMinor === 0 ? (
-                                            <Status tone="ok">{t((d) => d.pages.taxes.nothingDue)}</Status>
-                                        ) : (
-                                            <Status tone="warn">
-                                                {t((d) => d.pages.taxes.amountDue).replace(
-                                                    '{amount}',
-                                                    formatAmount(assessment.totalOwedMinor / 100, 'RON', locale),
-                                                )}
-                                            </Status>
-                                        )
-                                    }
-                                >
-                                    <div className="tax-summary">
-                                        {taxesInOrder(assessment.lines, assessment.totals).map((group) => {
-                                            const share = assessment.composition.find(
-                                                (slice) => slice.taxCode === group.taxCode,
-                                            )?.share;
-
-                                            return (
-                                                <div className="tax-summary-row" key={group.taxCode}>
-                                                    <span
-                                                        className="tax-group-mark"
-                                                        style={taxMarkStyle(group.taxCode)}
-                                                        aria-hidden="true"
-                                                    >
-                                                        {taxIcon(group.taxCode)}
-                                                    </span>
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="text-xs font-semibold">
-                                                            {taxName(group.taxCode, t)}
-                                                        </p>
-                                                        {/* Its part of the bill, drawn: what the ring used
-                                                            to show, without a chart for three numbers. */}
-                                                        <div className="tax-share" aria-hidden="true">
-                                                            <span
-                                                                style={{
-                                                                    width: `${String(Number(share ?? '0') * 100)}%`,
-                                                                    background: shareTint(group.taxCode),
-                                                                }}
-                                                            />
-                                                        </div>
-                                                    </div>
-                                                    {share === undefined ? null : (
-                                                        <span className="note tabular-nums">
-                                                            {formatPercent(Number(share), locale)}
-                                                        </span>
+                                    <Panel
+                                        title={t((d) => d.pages.taxes.breakdownTitle)}
+                                        description={t((d) => d.pages.taxes.breakdownHint)}
+                                        icon={<Receipt className="size-4" />}
+                                        aside={
+                                            assessment.totalOwedMinor === 0 ? (
+                                                <Status tone="ok">{t((d) => d.pages.taxes.nothingDue)}</Status>
+                                            ) : (
+                                                <Status tone="warn">
+                                                    {t((d) => d.pages.taxes.amountDue).replace(
+                                                        '{amount}',
+                                                        formatAmount(assessment.totalOwedMinor / 100, 'RON', locale),
                                                     )}
-                                                    <span
-                                                        className={
-                                                            group.totalMinor === 0
-                                                                ? 'money-badge money-badge-nil'
-                                                                : 'money-badge'
-                                                        }
-                                                        style={
-                                                            group.totalMinor === 0
-                                                                ? undefined
-                                                                : taxBadgeStyle(group.taxCode)
-                                                        }
-                                                    >
-                                                        {formatAmount(group.totalMinor / 100, 'RON', locale)}
-                                                    </span>
-                                                </div>
-                                            );
-                                        })}
-                                        <div className="tax-summary-total">
-                                            <span>{t((d) => d.pages.taxes.totalOwedLabel)}</span>
-                                            <span className="tabular-nums">
-                                                {formatAmount(assessment.totalOwedMinor / 100, 'RON', locale)}
-                                            </span>
-                                        </div>
-                                    </div>
+                                                </Status>
+                                            )
+                                        }
+                                    >
+                                        <div className="tax-summary">
+                                            {taxesInOrder(assessment.lines, assessment.totals).map((group) => {
+                                                const share = assessment.composition.find(
+                                                    (slice) => slice.taxCode === group.taxCode,
+                                                )?.share;
 
-                                    {lines.counting.map((line) => (
-                                        <TaxLineCard key={`${line.taxCode}-${line.categoryCode}`} line={line} />
-                                    ))}
-
-                                    {lines.quiet.length > 0 ? (
-                                        <details className="tax-quiet">
-                                            <summary>
-                                                <Layers className="size-3.5" aria-hidden="true" />
-                                                {t((d) => d.pages.taxes.otherRules)}
-                                                <span className="tax-quiet-count">{lines.quiet.length}</span>
-                                                <ChevronDown
-                                                    className="tax-quiet-chevron size-3.5"
-                                                    aria-hidden="true"
-                                                />
-                                            </summary>
-                                            <ul>
-                                                {lines.quiet.map((line) => (
-                                                    <li key={`${line.taxCode}-${line.categoryCode}`}>
-                                                        <div className="min-w-0">
-                                                            <p className="text-xs font-medium">
-                                                                {componentName(line.taxCode, line.categoryCode, t)}
-                                                            </p>
-                                                            <p className="note">{taxName(line.taxCode, t)}</p>
-                                                        </div>
-                                                        <span className="money-badge money-badge-nil">
-                                                            {formatAmount(line.taxMinor / 100, 'RON', locale)}
+                                                return (
+                                                    <div className="tax-summary-row" key={group.taxCode}>
+                                                        <span
+                                                            className="tax-group-mark"
+                                                            style={taxMarkStyle(group.taxCode)}
+                                                            aria-hidden="true"
+                                                        >
+                                                            {taxIcon(group.taxCode)}
                                                         </span>
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        </details>
-                                    ) : null}
-                                </Panel>
-                            </div>
-
-                            <div className="flex min-w-0 flex-col gap-4">
-                                <PaymentDue year={assessment.fiscalYear} totalOwedMinor={assessment.totalOwedMinor} />
-
-                                {/* What a figure here does not yet account for. Each is a heading and the
-                                    reason it matters, because "no deductible expenses are recorded" is not a
-                                    caveat somebody acts on without being told what it means for them. */}
-                                <Panel
-                                    title={t((d) => d.pages.taxes.beforeFinalising)}
-                                    icon={<TriangleAlert className="size-4" />}
-                                >
-                                    {[
-                                        {
-                                            icon: <Wallet className="size-3.5" aria-hidden="true" />,
-                                            title: t((d) => d.pages.taxes.checkExpensesTitle),
-                                            body: t((d) => d.pages.taxes.caveatExpenses),
-                                        },
-                                        {
-                                            icon: <Tags className="size-3.5" aria-hidden="true" />,
-                                            title: t((d) => d.pages.taxes.checkCategoriesTitle),
-                                            body: t((d) => d.pages.taxes.caveatCategorisation),
-                                        },
-                                        {
-                                            icon: <FileText className="size-3.5" aria-hidden="true" />,
-                                            title: t((d) => d.pages.taxes.checkFilingTitle),
-                                            body: t((d) => d.pages.taxes.caveatNotFiling),
-                                        },
-                                    ].map((check) => (
-                                        <div className="tax-check" key={check.title}>
-                                            <span className="tax-check-mark">{check.icon}</span>
-                                            <div className="min-w-0">
-                                                <p className="text-xs font-semibold">{check.title}</p>
-                                                <p className="note mt-0.5">{check.body}</p>
+                                                        <div className="min-w-0 flex-1">
+                                                            <p className="text-xs font-semibold">
+                                                                {taxName(group.taxCode, t)}
+                                                            </p>
+                                                            {/* Its part of the bill, drawn: what the ring used
+                                                            to show, without a chart for three numbers. */}
+                                                            <div className="tax-share" aria-hidden="true">
+                                                                <span
+                                                                    style={{
+                                                                        width: `${String(Number(share ?? '0') * 100)}%`,
+                                                                        background: shareTint(group.taxCode),
+                                                                    }}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                        {share === undefined ? null : (
+                                                            <span className="note tabular-nums">
+                                                                {formatPercent(Number(share), locale)}
+                                                            </span>
+                                                        )}
+                                                        <span
+                                                            className={
+                                                                group.totalMinor === 0
+                                                                    ? 'money-badge money-badge-nil'
+                                                                    : 'money-badge'
+                                                            }
+                                                            style={
+                                                                group.totalMinor === 0
+                                                                    ? undefined
+                                                                    : taxBadgeStyle(group.taxCode)
+                                                            }
+                                                        >
+                                                            {formatAmount(group.totalMinor / 100, 'RON', locale)}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                            <div className="tax-summary-total">
+                                                <span>{t((d) => d.pages.taxes.totalOwedLabel)}</span>
+                                                <span className="tabular-nums">
+                                                    {formatAmount(assessment.totalOwedMinor / 100, 'RON', locale)}
+                                                </span>
                                             </div>
                                         </div>
-                                    ))}
-                                </Panel>
-                            </div>
-                        </div>
 
-                        {/* The whole year's income by who paid it, once for every line above — one table
+                                        {lines.counting.map((line) => (
+                                            <TaxLineCard key={`${line.taxCode}-${line.categoryCode}`} line={line} />
+                                        ))}
+
+                                        {lines.quiet.length > 0 ? (
+                                            <details className="tax-quiet">
+                                                <summary>
+                                                    <Layers className="size-3.5" aria-hidden="true" />
+                                                    {t((d) => d.pages.taxes.otherRules)}
+                                                    <span className="tax-quiet-count">{lines.quiet.length}</span>
+                                                    <ChevronDown
+                                                        className="tax-quiet-chevron size-3.5"
+                                                        aria-hidden="true"
+                                                    />
+                                                </summary>
+                                                <ul>
+                                                    {lines.quiet.map((line) => (
+                                                        <li key={`${line.taxCode}-${line.categoryCode}`}>
+                                                            <div className="min-w-0">
+                                                                <p className="text-xs font-medium">
+                                                                    {componentName(line.taxCode, line.categoryCode, t)}
+                                                                </p>
+                                                                <p className="note">{taxName(line.taxCode, t)}</p>
+                                                            </div>
+                                                            <span className="money-badge money-badge-nil">
+                                                                {formatAmount(line.taxMinor / 100, 'RON', locale)}
+                                                            </span>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </details>
+                                        ) : null}
+                                    </Panel>
+                                </div>
+
+                                <div className="flex min-w-0 flex-col gap-4">
+                                    <PaymentDue
+                                        year={assessment.fiscalYear}
+                                        totalOwedMinor={assessment.totalOwedMinor}
+                                    />
+
+                                    {/* What a figure here does not yet account for. Each is a heading and the
+                                    reason it matters, because "no deductible expenses are recorded" is not a
+                                    caveat somebody acts on without being told what it means for them. */}
+                                    <Panel
+                                        title={t((d) => d.pages.taxes.beforeFinalising)}
+                                        icon={<TriangleAlert className="size-4" />}
+                                    >
+                                        {[
+                                            {
+                                                icon: <Wallet className="size-3.5" aria-hidden="true" />,
+                                                title: t((d) => d.pages.taxes.checkExpensesTitle),
+                                                body: t((d) => d.pages.taxes.caveatExpenses),
+                                            },
+                                            {
+                                                icon: <Tags className="size-3.5" aria-hidden="true" />,
+                                                title: t((d) => d.pages.taxes.checkCategoriesTitle),
+                                                body: t((d) => d.pages.taxes.caveatCategorisation),
+                                            },
+                                            {
+                                                icon: <FileText className="size-3.5" aria-hidden="true" />,
+                                                title: t((d) => d.pages.taxes.checkFilingTitle),
+                                                body: t((d) => d.pages.taxes.caveatNotFiling),
+                                            },
+                                        ].map((check) => (
+                                            <div className="tax-check" key={check.title}>
+                                                <span className="tax-check-mark">{check.icon}</span>
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-semibold">{check.title}</p>
+                                                    <p className="note mt-0.5">{check.body}</p>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </Panel>
+                                </div>
+                            </div>
+
+                            {/* The whole year's income by who paid it, once for every line above — one table
                             rather than one under each line, which repeated a payer under every tax it fed. */}
-                        {subjectId === null || assessment.incomeAssessedMinor === 0 ? null : (
-                            <IncomeSources subjectId={subjectId} year={assessment.fiscalYear} />
-                        )}
-                    </>
-                )}
+                            {subjectId === null || assessment.incomeAssessedMinor === 0 ? null : (
+                                <IncomeSources
+                                    subjectId={subjectId}
+                                    year={assessment.fiscalYear}
+                                    assessmentId={assessment.id}
+                                />
+                            )}
+                        </>
+                    )}
+                </div>
             </Page>
         </>
     );

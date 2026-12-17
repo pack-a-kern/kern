@@ -488,6 +488,8 @@ function seedRuleParameters(): void
         // Public debt left out of the CASS ceiling and not taxed, as the law says (art. 170 (5), art. 93 (1) a)).
         'RO.CASS.PUBLIC_DEBT_EXCLUDED' => [FiscalParameterValueType::JSON, ['value' => true]],
         'RO.INVESTMENTS.PUBLIC_DEBT_EXEMPT' => [FiscalParameterValueType::JSON, ['value' => true]],
+        // The day the minimum wage is read on: the year's declaration deadline (art. 120, art. 170).
+        'RO.INCOME_TAX.FILING_DEADLINE' => [FiscalParameterValueType::JSON, ['day' => 25, 'month' => 5]],
     ];
 
     foreach ($values as $code => [$valueType, $valueJson]) {
