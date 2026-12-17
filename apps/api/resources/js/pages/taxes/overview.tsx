@@ -599,14 +599,15 @@ export default function TaxesOverview(): JSX.Element {
                 }
             >
                 {/* What is on screen stays readable but plainly stale while a new figure is being worked out, so a
-                    click visibly did something; `aria-busy` says the same to a screen reader. */}
+                    click visibly did something; `aria-busy` says the same to a screen reader. The cards inside keep
+                    the page's own stacking, which spaces only its direct children. */}
                 {/* Said once to a screen reader, which does not see the dimming or the button's new words. */}
                 <span className="sr-only" role="status">
                     {working ? t((d) => d.pages.taxes.assessing) : ''}
                 </span>
                 <div
                     aria-busy={working}
-                    className={`transition-[opacity,filter] duration-200 motion-reduce:transition-none ${working ? 'pointer-events-none opacity-60 blur-[1px]' : ''}`}
+                    className={`page-stack transition-[opacity,filter] duration-200 motion-reduce:transition-none ${working ? 'pointer-events-none opacity-60 blur-[1px]' : ''}`}
                 >
                     {loading ? (
                         <p className="note">{t((d) => d.pages.taxes.loadingSaved)}</p>
