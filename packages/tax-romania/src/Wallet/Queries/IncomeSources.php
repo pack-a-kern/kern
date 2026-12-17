@@ -93,6 +93,7 @@ final readonly class IncomeSources
                 ->whereColumn("{$payouts}.transaction_id", "{$table}.id")
                 ->whereColumn("{$lots}.tax_subject_id", "{$table}.tax_subject_id")
                 ->select("{$lots}.instrument_id")
+                ->orderBy("{$payouts}.id")
                 ->limit(1)])
             ->get()
             ->keyBy('id')

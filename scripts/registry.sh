@@ -7,43 +7,45 @@
 # their own Docker sign-in, so `sudo make` and `make` differ), or with a token that has expired.
 #
 # registry_pull IMAGES COMMAND...
-#   Runs COMMAND (a `docker pull` or `docker compose pull`), shows its output as it comes, and on
-#   failure says why and what to do, then exits 1. IMAGES is the release's registry path
-#   (ghcr.io/<owner>), as RELEASE and the environment file name it.
+#   Runs COMMAND (a `docker pull` or `docker compose pull`) exactly as it would run on its own — its
+#   progress on the terminal, its warnings, its own redirections — and on failure says why and what to
+#   do, then exits 1. IMAGES is the release's registry path (ghcr.io/<owner>), as RELEASE and the
+#   environment file name it. A variable COMMAND needs goes inside it (`env KERN_VERSION=… docker …`):
+#   an assignment written before a shell function does not reach the commands it runs under every sh.
 registry_pull() {
     registry_images="$1"
     shift
-    registry_log="$(mktemp)"
-    registry_status="$(mktemp)"
 
-    # Output shown as it arrives and kept to read afterwards. The command's own status goes through
-    # a file, because a pipeline's status is the last command's — `tee`'s, here — and inside an `if`,
-    # so `set -e` does not end the group before the status is written.
-    { if "$@" 2>&1; then registry_code=0; else registry_code=$?; fi; printf '%s' "$registry_code" >"$registry_status"; } \
-        | tee "$registry_log"
-    registry_code="$(cat "$registry_status")"
-    registry_why="$(registry_reason "$registry_log")"
-    # Docker's own last word, quoted: a caller may have sent the output itself to /dev/null.
-    registry_said="$(grep -v '^[[:space:]]*$' "$registry_log" | tail -n 1)"
-    rm -f "$registry_log" "$registry_status"
-    [ "$registry_code" -eq 0 ] && return 0
+    if "$@"; then
+        return 0
+    fi
+
+    # Asked again for the reason, kept this time: the first try kept nothing, so that it could run as it
+    # always has. A refusal, a missing release or a stopped Docker answers at once, so the second ask is
+    # quick. Nothing is written to disk.
+    registry_log="$("$@" 2>&1 || true)"
+    # Docker's last line, quoted — with anything that is not printable taken out: it is a registry's (or
+    # a proxy's) words, and a terminal acts on escape sequences.
+    registry_said="$(printf '%s\n' "$registry_log" | grep -v '^[[:space:]]*$' | tail -n 1 | tr -cd '[:print:]')"
 
     {
         printf '\nDocker: %s\n' "$registry_said"
-        registry_explain "$registry_why" "${registry_images%%/*}" "$registry_images"
+        registry_explain "$(printf '%s\n' "$registry_log" | registry_reason)" "${registry_images%%/*}" "$registry_images"
     } >&2
     exit 1
 }
 
-# registry_reason LOG — daemon, refused, missing or other, from Docker's own words for each. The
-# daemon first: its "permission denied" is this machine's Docker socket, not the registry.
+# registry_reason < LOG — daemon, missing, refused or other, from Docker's own words for each. The daemon
+# first: its "permission denied" is this machine's Docker socket, not the registry. A missing release only
+# in the registry's own words for it, so a stray "not found" from elsewhere is not taken for one.
 registry_reason() {
-    if grep -Eiq 'docker daemon socket|docker\.sock|cannot connect to the docker daemon' "$1"; then
+    registry_text="$(cat)"
+    if printf '%s' "$registry_text" | grep -Eiq 'docker daemon socket|docker\.sock|cannot connect to the docker daemon'; then
         printf 'daemon'
-    elif grep -Eiq 'denied|unauthorized|authentication required|403 forbidden' "$1"; then
-        printf 'refused'
-    elif grep -Eiq 'manifest unknown|not found|no such manifest' "$1"; then
+    elif printf '%s' "$registry_text" | grep -Eiq 'manifest unknown|no such manifest|manifest for [^ ]+ not found'; then
         printf 'missing'
+    elif printf '%s' "$registry_text" | grep -Eiq 'denied|unauthorized|authentication required|403 forbidden'; then
+        printf 'refused'
     else
         printf 'other'
     fi

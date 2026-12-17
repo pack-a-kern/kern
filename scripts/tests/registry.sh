@@ -40,4 +40,20 @@ expect "this machine's Docker socket is not the registry's refusal" 1 'Docker it
 expect "anything else quotes Docker's own words" 1 'Docker: dial tcp: lookup ghcr.io: no such host' \
     docker_says 'dial tcp: lookup ghcr.io: no such host'
 
+expect "a stray 'not found' is not taken for a missing release" 1 'Pulling from ghcr.io failed' \
+    docker_says 'mirror lookup: not found'
+# shellcheck disable=SC2016 # expanded by the inner sh, from the variable env passed it
+expect 'a variable passed with env reaches the command' 0 'version 1.4.0' \
+    env KERN_VERSION=1.4.0 sh -c 'printf "version %s\n" "$KERN_VERSION"'
+
+# Docker's words are quoted with what a terminal would act on taken out. (The pull's own output is Docker's,
+# shown as it always was; the line quoted under it is ours.)
+escaped="$(registry_pull ghcr.io/owner docker_says "$(printf 'denied\033]0;owned\007')" 2>&1 | grep '^Docker: ')" || true
+if [ -z "$escaped" ] || printf '%s' "$escaped" | grep -q "$(printf '\033')"; then
+    printf '  FAIL  an escape sequence in Docker'"'"'s words reached the terminal\n'
+    FAILED=1
+else
+    printf '  ok    Docker'"'"'s words are quoted without escape sequences\n'
+fi
+
 [ "$FAILED" -eq 0 ] || exit 1

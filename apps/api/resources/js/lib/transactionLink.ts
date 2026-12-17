@@ -29,7 +29,7 @@ const CURRENCY = /^[A-Z]{3}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CATEGORY = /^[A-Z][A-Z0-9_]{1,63}$/;
 /** The longest search the server accepts. */
-const COUNTERPARTY_MAX = 120;
+export const COUNTERPARTY_MAX = 120;
 
 /** The address of the list narrowed to `link`. */
 export function transactionsHref(link: TransactionLink): string {

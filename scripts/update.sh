@@ -101,7 +101,7 @@ fi
 [ "$PHASE" = images ] || die "Unknown step [$PHASE]."
 
 printf '── Pulling the images of release %s\n' "$VERSION"
-KERN_VERSION="$VERSION" registry_pull "$IMAGES" docker compose pull
+registry_pull "$IMAGES" env KERN_VERSION="$VERSION" docker compose pull
 
 printf '── Checking each image was signed by the CI that built it\n'
 # Before the environment file names the new version: a release that fails leaves the old one running.

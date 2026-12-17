@@ -11,7 +11,7 @@ import {
     type IncomeSourcesAnswer,
 } from '../../lib/incomeSources';
 import { TransactionsCount } from '../TransactionsCount';
-import type { TransactionLink } from '../../lib/transactionLink';
+import { COUNTERPARTY_MAX, type TransactionLink } from '../../lib/transactionLink';
 
 /**
  * What the year's assessed income is made of — who paid it, as what, into which account — as one table under
@@ -64,9 +64,10 @@ export function IncomeSources({ subjectId, year }: { subjectId: string; year: nu
 
     // The year's transactions behind a row — its account, kind and payer — only where the list can show exactly
     // those. It cannot narrow to one bond or share, so a row without a payer keeps a plain count: its link
-    // would open every payer-less payment of that kind into the account, not the ones counted here.
+    // would open every payer-less payment of that kind into the account, not the ones counted here. Nor a payer
+    // longer than the list's search takes: the link would arrive without it.
     const linkTo = (source: IncomeSource): TransactionLink | null =>
-        source.accountId === null || source.payer === null
+        source.accountId === null || source.payer === null || source.payer.length > COUNTERPARTY_MAX
             ? null
             : {
                   from: `${String(year)}-01-01`,
