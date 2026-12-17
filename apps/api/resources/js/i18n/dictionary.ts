@@ -1266,6 +1266,13 @@ export interface Dictionary {
                 /** Beside the bank when it was guessed, by where the guess came from. */
                 bankFromIban: string;
                 bankFromAi: string;
+                bankFromLayout: string;
+                /** Above the form when the file's layout is a known one, which filled the form in. */
+                layoutRecognised: string;
+                /** The own-money box: what it is about, and `{lines}` — the layout's own words for those lines. */
+                ownMoney: string;
+                ownMoneyImport: string;
+                ownMoneyHint: string;
                 description: string;
                 counterparty: string;
                 /** Asked per direction: a statement names the two sides of a payment differently. */
@@ -1352,6 +1359,8 @@ export interface Dictionary {
                 duplicate: string;
                 fromRule: string;
                 fromAi: string;
+                /** A line the statement's layout already answered — a top-up from the taxpayer's own card. */
+                fromLayout: string;
                 /** `{count}` is substituted. */
                 selected: string;
                 setCategory: string;

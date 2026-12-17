@@ -60,7 +60,7 @@ return [
         'instruction' => env('STATEMENT_PROMPT_MAPPING_INSTRUCTION', <<<'PROMPT'
 Decide:
 - layout: is each transaction one line ("row"), or a first line with detail lines beneath it ("block")?
-- date: which column, and which format — one of DD.MM.YYYY, DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD, YYYY/MM/DD, DD.MM.YY, D MONTH YYYY (month written as a word, any language).
+- date: which column, and which format — one of DD.MM.YYYY, DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD, YYYY/MM/DD, DD.MM.YY, D MONTH YYYY (month written as a word, any language), MONTH D, YYYY (the same, month first: "Feb 12, 2026").
 - amounts: mode "signed" (one column carrying a sign) or "debit_credit" (separate money-out and money-in columns); which character separates decimals and which separates thousands. A running balance column is not an amount.
 - description, counterparty, reference: which column or label holds each. Counterparty and reference are answered SEPARATELY for money out (debit) and money in (credit), because a statement usually labels them differently. Use labels_by_amount_column to see which labels appear on which side.
 - non_transaction_lines: the text that headings, footers and account-detail lines start with, as plain strings.

@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementField;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementForm;
+use Kern\TaxRomania\Wallet\Services\TaxCategoryCatalogue;
 
 /**
  * The shape of a statement form, as two endpoints must agree on it.
@@ -128,6 +129,13 @@ trait ValidatesStatementForm
                 'non_transaction_lines.*' => ['string', 'max:120'],
                 'identity_labels' => ['sometimes', 'array', 'max:20'],
                 'identity_labels.*' => ['string', 'max:60'],
+
+                // The taxpayer's own money moving, as a known layout names it, and whether it is imported.
+                'own_money' => ['sometimes', 'nullable', 'array'],
+                'own_money.lines' => ['required_with:own_money', 'array', 'min:1', 'max:20'],
+                'own_money.lines.*' => ['string', 'max:120'],
+                'own_money.category' => ['required_with:own_money', Rule::in(app(TaxCategoryCatalogue::class)->codes())],
+                'own_money.imported' => ['sometimes', 'boolean'],
             ],
             $field('amounts.amount', columnsOnly: true),
             $field('amounts.debit', columnsOnly: true),

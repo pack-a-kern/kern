@@ -81,6 +81,7 @@ import { categoriesFor, isStreamKind, type Bank, type Tag } from '../../types/wa
 import { useImportsChannel } from '../../hooks/useImportsChannel';
 import {
     DATE_FORMATS,
+    type BankSource,
     type ClassificationMode,
     type StatementClassification,
     type StatementConversion,
@@ -1156,6 +1157,11 @@ export default function WalletImport(): JSX.Element {
                                                     {t((d) => d.pages.walletImports.review.fromAi)}
                                                 </Pill>
                                             ) : null}
+                                            {row.proposalSource === 'LAYOUT' ? (
+                                                <Pill tone="accent">
+                                                    {t((d) => d.pages.walletImports.review.fromLayout)}
+                                                </Pill>
+                                            ) : null}
                                             {row.tags.map((tag) => (
                                                 <Pill key={tag}>{tag}</Pill>
                                             ))}
@@ -1709,6 +1715,8 @@ function suggestForm(detail: StatementImportDetail): StatementForm {
         reference: { debit: [], credit: [] },
         non_transaction_lines: [],
         identity_labels: [],
+        // Only a known layout names a statement's own-money lines, and it comes with its own form.
+        own_money: null,
     };
 }
 
@@ -2465,6 +2473,42 @@ function FormSummary({ detail, form }: { detail: StatementImportDetail; form: St
     );
 }
 
+/**
+ * Whether the taxpayer's own money moving — a top-up from their own card — is imported.
+ *
+ * Ticked, those lines come in as the layout's category, settled, so no suggestion calls a top-up
+ * income. Unticked, they are staged left out, like a duplicate, and a person can still tick one in.
+ * The lines are the layout's own words, shown so a person knows what the box is about.
+ */
+function OwnMoneyField({
+    ownMoney,
+    onChange,
+}: {
+    ownMoney: NonNullable<StatementForm['own_money']>;
+    onChange: (next: NonNullable<StatementForm['own_money']>) => void;
+}): JSX.Element {
+    const { t } = useTranslation();
+    const label = t((d) => d.pages.walletImports.columns.ownMoneyImport);
+
+    return (
+        <Field
+            label={t((d) => d.pages.walletImports.columns.ownMoney)}
+            hint={t((d) => d.pages.walletImports.columns.ownMoneyHint).replace('{lines}', ownMoney.lines.join(', '))}
+        >
+            <label className="inline-flex items-center gap-2 text-sm">
+                <Checkbox
+                    checked={ownMoney.imported}
+                    onCheckedChange={(imported) => {
+                        onChange({ ...ownMoney, imported });
+                    }}
+                    aria-label={label}
+                />
+                {label}
+            </label>
+        </Field>
+    );
+}
+
 /** A field as one string, so a single select can carry a column, a label or a fixed code. */
 function encodeField(field: StatementField | null): string {
     return field === null ? '' : `${field.type}:${String(field.value)}`;
@@ -2509,7 +2553,7 @@ function MappingFields({
     bank: {
         options: BankSelectOption[];
         value: string;
-        source: 'IBAN' | 'AI' | null;
+        source: BankSource | null;
         onChange: (bankId: string | null) => void;
     };
 }): JSX.Element {
@@ -2612,14 +2656,6 @@ function MappingFields({
     };
 
     /**
-     * A field that may be in several places: the places in order, and a way to name another.
-     *
-     * One select where the field takes a single answer — which is most of them, and which the server
-     * decides (`statement_import.multi_source_fields`). Where several are allowed, each place is a
-     * row numbered with the order it is tried in, and an empty row is offered until the ceiling the
-     * validator holds, so the screen never offers a place the server would refuse.
-     */
-    /**
      * A field that may name several places: the places as chips, in the order they are tried.
      *
      * One control rather than a column of selects. A field allowed only one place still renders a
@@ -2700,6 +2736,13 @@ function MappingFields({
 
     return (
         <>
+            {/* A known layout filled the form in, and nothing went to a model: said once, so a person
+                checks the preview rather than wondering where the answers came from. */}
+            {detail.preview.layout === null ? null : (
+                <p className="mb-4 text-sm text-muted-foreground">
+                    {t((d) => d.pages.walletImports.columns.layoutRecognised)}
+                </p>
+            )}
             {suggestionNote === null ? null : <p className="mb-4 text-sm text-muted-foreground">{suggestionNote}</p>}
 
             <FieldGrid>
@@ -2865,13 +2908,15 @@ function MappingFields({
                     read in. */}
                 <Field
                     label={t((d) => d.pages.walletImports.columns.bank)}
-                    help={
+                    help={t((d) =>
                         bank.source === 'IBAN'
-                            ? t((d) => d.pages.walletImports.columns.bankFromIban)
+                            ? d.pages.walletImports.columns.bankFromIban
                             : bank.source === 'AI'
-                              ? t((d) => d.pages.walletImports.columns.bankFromAi)
-                              : t((d) => d.pages.walletImports.columns.bankHint)
-                    }
+                              ? d.pages.walletImports.columns.bankFromAi
+                              : bank.source === 'LAYOUT'
+                                ? d.pages.walletImports.columns.bankFromLayout
+                                : d.pages.walletImports.columns.bankHint,
+                    )}
                     error={bank.value === '' ? t((d) => d.pages.walletImports.columns.bankRequired) : undefined}
                     htmlFor="import-bank"
                 >
@@ -2890,9 +2935,9 @@ function MappingFields({
                     />
                 </Field>
 
-                {/* A currency, not a place to read one from: a statement prints it once at the top
-                    or nowhere at all, never in a column, so offering columns here only invited the
-                    wrong answer. */}
+                {/* A fixed code for a statement in one currency, which prints it once at the top or
+                    nowhere at all — or a column, for one that holds several accounts and says on
+                    each line which. */}
                 <Field
                     label={t((d) => d.pages.walletImports.columns.currency)}
                     help={t((d) => d.pages.walletImports.columns.currencyHint)}
@@ -2905,13 +2950,19 @@ function MappingFields({
                         icon={<Coins className="size-3.5" aria-hidden="true" />}
                         searchable
                         id="import-currency"
-                        value={mapping.currency?.type === 'code' ? String(mapping.currency.value) : ''}
+                        value={encodeField(mapping.currency)}
                         placeholder={t((d) => d.pages.walletImports.columns.none)}
                         emptyLabel={t((d) => d.pages.walletImports.columns.none)}
                         onValueChange={(next) => {
-                            set({ currency: next === '' ? null : { type: 'code', value: next } });
+                            set({ currency: decodeField(next) });
                         }}
-                        options={currencies.map((code) => ({ value: code, label: code }))}
+                        options={[
+                            ...columnOptions,
+                            ...currencies.map((code) => ({
+                                value: encodeField({ type: 'code', value: code }),
+                                label: code,
+                            })),
+                        ]}
                     />
                 </Field>
 
@@ -2926,6 +2977,15 @@ function MappingFields({
                             });
                         })}
                     </Field>
+                )}
+
+                {mapping.own_money === null ? null : (
+                    <OwnMoneyField
+                        ownMoney={mapping.own_money}
+                        onChange={(next) => {
+                            set({ own_money: next });
+                        }}
+                    />
                 )}
 
                 {mapping.identity_labels.length === 0 ? null : (

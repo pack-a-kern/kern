@@ -28,6 +28,7 @@ use Kern\TaxRomania\StatementImport\Services\GuessStatementBank;
 use Kern\TaxRomania\StatementImport\Services\NotifyImportOwner;
 use Kern\TaxRomania\StatementImport\Services\StatementConverter;
 use Kern\TaxRomania\StatementImport\Services\StatementFileContents;
+use Kern\TaxRomania\StatementImport\Services\StatementLayouts;
 use Kern\TaxRomania\StatementImport\Services\SuggestColumnMapping;
 use Kern\TaxRomania\Wallet\Enums\WalletAuditEvent;
 use Throwable;
@@ -97,6 +98,7 @@ final class ReadStatementFile implements ShouldQueue
         SuggestColumnMapping $suggest,
         GuessStatementBank $banks,
         AuditChainService $audit,
+        StatementLayouts $layouts,
     ): void {
         // Without the tenant scope: a queue worker acts for no one, and the import's own row carries
         // the subject every read below is bounded by.
@@ -135,6 +137,7 @@ final class ReadStatementFile implements ShouldQueue
         // Converted on an earlier reading: read what that reading read, and say how it was made.
         $contents = $files->converted($document);
         $conversion = $contents === null ? null : $import->preview()['conversion'];
+        $layout = null;
 
         try {
             if ($contents === null) {
@@ -147,13 +150,18 @@ final class ReadStatementFile implements ShouldQueue
                 }
 
                 /*
-                 * A PDF goes to the provider to become CSV, where it can and may.
+                 * Checked first, so a scan, a password or too many pages is refused exactly as it
+                 * always was — the converter would read a scan, and a statement import does not take
+                 * one.
                  *
-                 * Checked here first, so a scan, a password or too many pages is refused exactly as
-                 * it always was — the converter would read a scan, and a statement import does not
-                 * take one. Anything else is read here as it always was.
+                 * A PDF printed in a known layout is read here, by that layout, and never sent
+                 * anywhere. Any other PDF goes to the provider to become CSV, where it can and may;
+                 * anything else is read here as it always was.
                  */
-                if ($converter->isAvailable($import->tax_subject_id) && $parser->check($contents) === StatementFormat::PDF) {
+                $checked = $parser->check($contents, $layouts->readings());
+                $layout = $layouts->find($checked->layout);
+
+                if ($layout === null && $checked->format === StatementFormat::PDF && $converter->isAvailable($import->tax_subject_id)) {
                     $converted = $converter->convert($contents);
                     $this->recordSend($audit, $import, $converted);
 
@@ -171,7 +179,7 @@ final class ReadStatementFile implements ShouldQueue
                 }
             }
 
-            $parsed = $parser->parse($contents, $import->sheet);
+            $parsed = $parser->parse($contents, $import->sheet, $layout?->reading);
         } catch (StatementRejectedException $exception) {
             $this->fail($import, $exception->reason);
 
@@ -196,13 +204,22 @@ final class ReadStatementFile implements ShouldQueue
          * otherwise from the model, which is then shown the heading to answer from. A bank a person
          * already chose is theirs and is not guessed over.
          */
-        $bank = $import->bank_id === null ? $banks->fromIban($parsed->preamble) : null;
-        $bankSource = $bank === null ? null : 'IBAN';
-        $suggestion = $suggest($import->tax_subject_id, $parsed, askBank: $import->bank_id === null && $bank === null);
+        // A known layout says everything a model would be asked — which bank, and how the file is
+        // built — so for one nobody is asked anything.
+        $suggestion = null;
 
-        if ($import->bank_id === null && $bank === null) {
-            $bank = $banks->fromAnswer($suggestion->raw['bank'] ?? null);
-            $bankSource = $bank === null ? null : 'AI';
+        if ($layout !== null) {
+            $bank = $import->bank_id === null ? $banks->fromAnswer($layout->bank) : null;
+            $bankSource = $bank === null ? null : 'LAYOUT';
+        } else {
+            $bank = $import->bank_id === null ? $banks->fromIban($parsed->preamble) : null;
+            $bankSource = $bank === null ? null : 'IBAN';
+            $suggestion = $suggest($import->tax_subject_id, $parsed, askBank: $import->bank_id === null && $bank === null);
+
+            if ($import->bank_id === null && $bank === null) {
+                $bank = $banks->fromAnswer($suggestion->raw['bank'] ?? null);
+                $bankSource = $bank === null ? null : 'AI';
+            }
         }
 
         // The format of what was uploaded: a converted PDF is read as CSV, but it is still a PDF.
@@ -230,13 +247,15 @@ final class ReadStatementFile implements ShouldQueue
             ),
             // Structure only — column numbers, labels, separators — and encrypted with the rest of
             // the preview, because it describes a person's own statement.
-            'ai_answer' => $suggestion->raw,
+            'ai_answer' => $suggestion?->raw,
             // How the PDF became the table below, when it was converted: the converter's own
             // pipeline, time and warning — null when the file was read here.
             'conversion' => $conversion,
             // Where the bank came from, so the screen can say "found from the IBAN" or "suggested
             // by the AI" beside it — or keep what an earlier reading said, when nothing was guessed.
             'bank_source' => $bankSource ?? $import->preview()['bank_source'],
+            // The known layout it was read by, so the rows are read again by it once the form is confirmed.
+            'layout' => $layout?->key,
             // Only the first rows: the mapping screen shows a sample, and keeping the whole
             // statement here would be a second copy of the file in the database.
             'rows' => array_slice($parsed->rows, 0, config()->integer('statement_import.limits.preview_rows')),
@@ -244,14 +263,17 @@ final class ReadStatementFile implements ShouldQueue
 
         // Null when the model was unavailable or its answer did not describe this file, and the
         // screen then falls back to its own guess from the column shapes.
-        if ($suggestion->form !== null) {
+        if ($layout !== null) {
+            $import->column_mapping = $layout->form->toArray();
+            $import->mapping_source = MappingSource::LAYOUT;
+        } elseif ($suggestion->form !== null) {
             $import->column_mapping = $suggestion->form->toArray();
             $import->mapping_source = MappingSource::AI;
         }
 
         // Kept even though the screen works without it: "the model ran out of room" and "nobody was
         // asked" both show as an empty form, and only one of them is a setting somebody can change.
-        $import->ai_failure_reason = $suggestion->failure;
+        $import->ai_failure_reason = $suggestion?->failure;
 
         $import->status = StatementImportStatus::MAPPING;
         $import->failure_reason = null;

@@ -26,12 +26,20 @@ _DATE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # list of names: the shape is the same in Romanian, English or Hungarian, and a reader that only
     # knew one language would read the same column as text for every other bank.
     ("D MONTH YYYY", re.compile(r"^\d{1,2}\s+[^\W\d_]{3,12}\.?\s+\d{4}$", re.UNICODE)),
+    # "Feb 12, 2026": the month first, as an English-language statement writes it.
+    ("MONTH D, YYYY", re.compile(r"^[^\W\d_]{3,12}\.?\s+\d{1,2},?\s+\d{4}$", re.UNICODE)),
     # A date with a time after it is still a date column; the time is noise a parser drops.
     ("DD.MM.YYYY HH:MM", re.compile(r"^\d{1,2}\.\d{1,2}\.\d{4}[ T]\d{1,2}:\d{2}")),
     ("YYYY-MM-DD HH:MM", re.compile(r"^\d{4}-\d{1,2}-\d{1,2}[ T]\d{1,2}:\d{2}")),
 )
 
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
+
+
+def is_date(value: str) -> bool:
+    """Whether a cell holds a date in any of the shapes above — what opens a transaction."""
+    return any(pattern.match(value.strip()) for _, pattern in _DATE_PATTERNS)
+
 
 # A number as a statement writes it: an optional sign, digits with optional group separators, and an
 # optional fractional part. Both European (1.234,56) and English (1,234.56) conventions, plus the

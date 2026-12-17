@@ -24,8 +24,14 @@ final readonly class StatementValueParser
     {
     }
 
-    /** "12 septembrie 2026": a day, a month written as a word, a year. */
-    private const string WORDED_DATE = '/^(\d{1,2})\s+([^\W\d_]{3,12})\.?\s+(\d{4})$/u';
+    /**
+     * Dates whose month is written as a word, by format: the pattern, and which of its groups is the
+     * day, the month and the year — "12 septembrie 2026", and "Feb 12, 2026" the other way round.
+     */
+    private const array WORDED_DATES = [
+        'D MONTH YYYY' => ['/^(\d{1,2})\s+([^\W\d_]{3,12})\.?\s+(\d{4})$/u', 1, 2, 3],
+        'MONTH D, YYYY' => ['/^([^\W\d_]{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})$/u', 2, 1, 3],
+    ];
 
     /** How the reader names a date's shape, and what each part means. */
     private const array DATE_FORMATS = [
@@ -52,8 +58,10 @@ final readonly class StatementValueParser
             return null;
         }
 
-        if ($format === 'D MONTH YYYY') {
-            return $this->wordedDate($value);
+        if (array_key_exists($format, self::WORDED_DATES)) {
+            [$pattern, $day, $month, $year] = self::WORDED_DATES[$format];
+
+            return $this->wordedDate($value, $pattern, $day, $month, $year);
         }
 
         $pattern = self::DATE_FORMATS[$format] ?? null;
@@ -84,15 +92,15 @@ final readonly class StatementValueParser
      * The month is matched without diacritics and in lower case: an export may write "Septembrie",
      * "septembrie" or "SEPTEMBRIE", and none of those is a different month.
      */
-    private function wordedDate(string $value): ?string
+    private function wordedDate(string $value, string $pattern, int $dayGroup, int $monthGroup, int $yearGroup): ?string
     {
-        if (preg_match(self::WORDED_DATE, $value, $matches) !== 1) {
+        if (preg_match($pattern, $value, $matches) !== 1) {
             return null;
         }
 
         /** @var array<string, int> $months */
         $months = $this->config->array('reference.months');
-        $name = LabelKey::for($matches[2]);
+        $name = LabelKey::for($matches[$monthGroup]);
         $month = null;
 
         foreach ($months as $candidate => $number) {
@@ -107,8 +115,8 @@ final readonly class StatementValueParser
             return null;
         }
 
-        $day = (int) $matches[1];
-        $year = (int) $matches[3];
+        $day = (int) $matches[$dayGroup];
+        $year = (int) $matches[$yearGroup];
 
         if (! checkdate($month, $day, $year)) {
             return null;

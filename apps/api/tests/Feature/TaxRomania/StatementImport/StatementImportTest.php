@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\TaxRomania\StatementImport\StatementImportTest;
 
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,7 @@ use Kern\Documents\Consent\DocumentAiConsentGate;
 use Kern\Documents\Enums\DocumentSource;
 use Kern\Documents\Enums\DocumentStatus;
 use Kern\Documents\Models\Document;
+use Kern\Platform\Http\StackService;
 use Kern\Platform\Identity\Models\User;
 use Kern\Platform\KeyManagement\SubjectDekService;
 use Kern\Platform\Tenancy\TenantContext;
@@ -23,13 +25,19 @@ use Kern\Platform\Testing\InMemoryKeyManagementService;
 use Kern\TaxRomania\Banks\Models\Bank;
 use Kern\TaxRomania\StatementImport\Actions\RequestColumnSuggestion;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\ParsedStatementFile;
+use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementCheck;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementColumn;
+use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementForm;
 use Kern\TaxRomania\StatementImport\Enums\ClassificationMode;
+use Kern\TaxRomania\StatementImport\Enums\MappingSource;
+use Kern\TaxRomania\StatementImport\Enums\RowProposalSource;
 use Kern\TaxRomania\StatementImport\Enums\StatementFormat;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
 use Kern\TaxRomania\StatementImport\Exceptions\ImportNotOpenException;
+use Kern\TaxRomania\StatementImport\Exceptions\InvalidStatementLayoutException;
 use Kern\TaxRomania\StatementImport\Exceptions\StatementParseUnavailableException;
 use Kern\TaxRomania\StatementImport\Exceptions\StatementRejectedException;
+use Kern\TaxRomania\StatementImport\Gateways\HttpStatementParseGateway;
 use Kern\TaxRomania\StatementImport\Gateways\StatementParseGateway;
 use Kern\TaxRomania\StatementImport\Jobs\ProposeRowCategories;
 use Kern\TaxRomania\StatementImport\Jobs\ReadStatementFile;
@@ -37,6 +45,7 @@ use Kern\TaxRomania\StatementImport\Jobs\WriteStatementRows;
 use Kern\TaxRomania\StatementImport\Models\StatementImport;
 use Kern\TaxRomania\StatementImport\Models\StatementImportRow;
 use Kern\TaxRomania\StatementImport\Services\ClassifyCounterparties;
+use Kern\TaxRomania\StatementImport\Services\StatementLayouts;
 use Kern\TaxRomania\Subjects\Enums\MembershipRole;
 use Kern\TaxRomania\Subjects\Models\SubjectMembership;
 use Kern\TaxRomania\Subjects\Models\TaxSubject;
@@ -100,24 +109,36 @@ final class FakeParseGateway implements StatementParseGateway
     /** What `check` answers — a test of a PDF sets it to PDF. */
     public StatementFormat $format = StatementFormat::CSV;
 
+    /** The known layout `check` recognises the file as — a test of one sets its key. */
+    public ?string $layout = null;
+
+    /** @var list<list<array<string, mixed>>> the layouts each `check` was told to look for */
+    public array $lookedFor = [];
+
+    /** @var list<array<string, mixed>|null> the layout each `parse` read by */
+    public array $readBy = [];
+
     /** @var list<string> every file handed to `parse`, so a test can tell which bytes were read */
     public array $parsed = [];
 
     /** Set to refuse the file at the check, as a scan is refused. */
     public ?StatementRejectedException $refusal = null;
 
-    public function check(string $contents): StatementFormat
+    public function check(string $contents, array $layouts = []): StatementCheck
     {
         if ($this->refusal !== null) {
             throw $this->refusal;
         }
 
-        return $this->format;
+        $this->lookedFor[] = $layouts;
+
+        return new StatementCheck($this->format, $this->layout);
     }
 
-    public function parse(string $contents, ?string $sheet = null): ParsedStatementFile
+    public function parse(string $contents, ?string $sheet = null, ?array $layout = null): ParsedStatementFile
     {
         $this->parsed[] = $contents;
+        $this->readBy[] = $layout;
 
         return new ParsedStatementFile(
             format: StatementFormat::CSV,
@@ -1598,4 +1619,251 @@ it('refreshes the payee default from the last line the normal way', function ():
 
     // The payee way is unchanged: last-wins, so the last row's category stands as the default.
     expect($payee->category_code)->toBe('DIVIDENDS');
+});
+
+/*
+ * A PDF in a known layout (`config/statement_layouts.php`): recognised by the reader, read by that
+ * layout, and given the layout's own form — the bank and the columns come from the file, not a model.
+ */
+
+/** A reader that recognises the file as the shipped `revolut` layout and hands back its rows. */
+function layoutReader(): FakeParseGateway
+{
+    $gateway = fakeReader();
+    $gateway->format = StatementFormat::PDF;
+    $gateway->layout = 'revolut';
+    $gateway->columns = [
+        new StatementColumn(0, 'Date', 'date MONTH D, YYYY', 0.4),
+        new StatementColumn(1, 'Description', 'text ~20 chars', 1.0),
+        new StatementColumn(2, 'Money out', 'text ~9 chars', 0.3),
+        new StatementColumn(3, 'Money in', 'text ~9 chars', 0.3),
+        new StatementColumn(4, 'Balance', 'text ~10 chars', 0.4),
+        new StatementColumn(5, 'Currency', 'currency code', 1.0),
+    ];
+    // Made up throughout: a card payment, a top-up from the taxpayer's own card, a transfer in euro.
+    $gateway->rows = [
+        ['Feb 3, 2026', 'Card payment', '12.50 RON', '', '87.50 RON', 'RON'],
+        ['', 'To: Example Shop', '', '', '', 'RON'],
+        ['', 'Card: 000000******0000', '', '', '', 'RON'],
+        ['', 'Transaction Id: 00000000-aaaa-0000-aaaa-000000000001', '', '', '', 'RON'],
+        ['Feb 4, 2026', 'Apple Pay deposit by *0000', '', '1,100.00 RON', '1,187.50 RON', 'RON'],
+        ['', 'From: *0000', '', '', '', 'RON'],
+        ['', 'Transaction Id: 00000000-aaaa-0000-aaaa-000000000002', '', '', '', 'RON'],
+        ['Feb 5, 2026', 'Transfer from Example Payee', '', '50.00 EUR', '50.00 EUR', 'EUR'],
+        ['', 'From: Example Payee', '', '', '', 'EUR'],
+        ['', 'Transaction Id: 00000000-aaaa-0000-aaaa-000000000003', '', '', '', 'EUR'],
+    ];
+
+    return $gateway;
+}
+
+/**
+ * The layout's form as the mapping screen sends it back, with the own-money box as the person left it.
+ *
+ * @return array<string, mixed>
+ */
+function layoutForm(bool $ownMoneyImported): array
+{
+    $form = app(StatementLayouts::class)->find('revolut')?->form;
+    $ownMoney = $form?->ownMoney;
+
+    expect($ownMoney)->not->toBeNull();
+
+    return [...$form?->toArray() ?? [], 'own_money' => [...$ownMoney?->toArray() ?? [], 'imported' => $ownMoneyImported]];
+}
+
+/** @return array<int, StatementImportRow> the import's staged rows, by row number */
+function stagedRows(StatementImport $import): array
+{
+    return StatementImportRow::query()->where('import_id', $import->id)->get()->keyBy('row_number')->all();
+}
+
+it('reads a PDF in a known layout by that layout, with its form and its bank, and asks no model', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    $bank = Bank::factory()->create(['bic' => 'REVOROBBXXX', 'name' => 'Example Bank']);
+    // A provider that would convert and suggest, and a taxpayer who consented: still never asked.
+    convertingProvider($subjectId);
+    $gateway = layoutReader();
+
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout.csv');
+    $layout = app(StatementLayouts::class)->find('revolut');
+
+    expect($import->status)->toBe(StatementImportStatus::MAPPING)
+        ->and($import->mapping_source)->toBe(MappingSource::LAYOUT)
+        // Compared as a map: Postgres keeps a JSON column's keys in its own order.
+        ->and($import->column_mapping)->toEqual($layout?->form->toArray())
+        ->and($import->bank_id)->toBe($bank->id)
+        ->and($import->preview()['bank_source'])->toBe('LAYOUT')
+        ->and($import->preview()['layout'])->toBe('revolut')
+        ->and($import->ai_failure_reason)->toBeNull()
+        // The reader was told what to look for, and read the file by what it found.
+        ->and($gateway->lookedFor[0])->toBe(app(StatementLayouts::class)->readings())
+        ->and($gateway->readBy[0]['key'] ?? null)->toBe('revolut');
+
+    Http::assertNothingSent();
+});
+
+it('stages a known layout with each currency kept, no card number, and own money as a settled transfer', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    layoutReader();
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-stage.csv');
+
+    $this->actingAs($user)
+        ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", layoutForm(ownMoneyImported: true))
+        ->assertOk();
+
+    $rows = stagedRows($import);
+    $payment = $rows[1];
+    $topUp = $rows[5];
+    $transfer = $rows[8];
+
+    expect([$payment->booked_at?->toDateString(), $payment->amount_minor, $payment->currency_code, $payment->counterparty_ciphertext])
+        ->toBe(['2026-02-03', -1250, 'RON', 'Example Shop'])
+        ->and($payment->reference_ciphertext)->toBe('00000000-aaaa-0000-aaaa-000000000001')
+        ->and((string) $payment->fields_ciphertext)->not->toContain('000000******0000')
+        ->and([$transfer->amount_minor, $transfer->currency_code, $transfer->counterparty_ciphertext])->toBe([5000, 'EUR', 'Example Payee'])
+        ->and([$topUp->amount_minor, $topUp->category_code, $topUp->proposal_source, $topUp->included])
+        ->toBe([110000, 'TRANSFER', RowProposalSource::LAYOUT, true])
+        // The second reading went by the layout too.
+        ->and(end(fakeReader()->readBy)['key'] ?? null)->toBe('revolut');
+
+    // No round of suggestions may call the top-up anything else.
+    expect(ClassifyCounterparties::answerable([$topUp->id], byLine: true))->toBe([])
+        ->and(ClassifyCounterparties::answerable([$payment->id], byLine: true))->toHaveCount(1);
+});
+
+it('leaves own money out, counted, when the person unticks it', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    layoutReader();
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-fara.csv');
+
+    $this->actingAs($user)
+        ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", layoutForm(ownMoneyImported: false))
+        ->assertOk();
+
+    $rows = stagedRows($import);
+
+    expect($rows[5]->included)->toBeFalse()
+        ->and($rows[1]->included)->toBeTrue()
+        ->and($import->refresh()->excluded_count)->toBe(1)
+        ->and(StatementForm::fromArray($import->column_mapping ?? [])->ownMoney?->imported)->toBeFalse();
+});
+
+it('treats an own-money line as an ordinary one where its category does not fit the direction', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    layoutReader();
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-directie.csv');
+    $form = layoutForm(ownMoneyImported: true);
+    // An income category only fits money coming in, and a card payment goes out.
+    $form['own_money'] = ['lines' => ['Card payment'], 'category' => 'SALARY_PENSION', 'imported' => true];
+
+    $this->actingAs($user)
+        ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", $form)
+        ->assertOk();
+
+    $payment = stagedRows($import)[1];
+
+    expect($payment->amount_minor)->toBeLessThan(0)
+        ->and($payment->category_code)->not->toBe('SALARY_PENSION')
+        ->and($payment->proposal_source)->not->toBe(RowProposalSource::LAYOUT)
+        ->and($payment->included)->toBeTrue();
+});
+
+it('builds only the layout it is asked for, so a broken neighbour holds up no import', function (): void {
+    config(['statement_layouts' => [
+        ...config()->array('statement_layouts'),
+        'broken' => ['reading' => ['header' => ['Date', 'Amount']], 'form' => []],
+    ]]);
+    $layouts = app(StatementLayouts::class);
+
+    expect($layouts->find('revolut')?->key)->toBe('revolut')
+        ->and($layouts->find(null))->toBeNull()
+        ->and($layouts->find('unknown'))->toBeNull()
+        ->and(static fn () => $layouts->find('broken'))->toThrow(InvalidStatementLayoutException::class);
+});
+
+it('refuses own-money lines under a category that does not exist', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    layoutReader();
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-categorie.csv');
+    $form = layoutForm(ownMoneyImported: true);
+    $form['own_money'] = ['lines' => ['Example top-up'], 'category' => 'NOT_A_CATEGORY'];
+
+    $this->actingAs($user)
+        ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", $form)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('own_money.category');
+});
+
+it('fails a known layout whose balance does not add up, with the reason the screen translates', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    layoutReader()->refusal = StatementRejectedException::withReason('BALANCE_MISMATCH', 'Does not add up.');
+
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-sold.csv');
+
+    expect($import->status)->toBe(StatementImportStatus::FAILED)
+        ->and($import->failure_reason)->toBe('BALANCE_MISMATCH');
+});
+
+it('reads a PDF in no known layout as it always did', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    $gateway = fakeReader();
+    $gateway->format = StatementFormat::PDF;
+
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-alt-pdf.csv');
+
+    expect($import->preview()['layout'])->toBeNull()
+        ->and($import->mapping_source)->not->toBe(MappingSource::LAYOUT)
+        ->and($gateway->readBy)->toBe([null]);
+});
+
+it('ships only layouts whose form the mapping screen would accept', function (): void {
+    $layouts = app(StatementLayouts::class);
+
+    foreach (array_keys(config()->array('statement_layouts')) as $key) {
+        $form = $layouts->find((string) $key)?->form;
+
+        expect($form)->not->toBeNull()
+            ->and(StatementForm::fromArray($form?->toArray() ?? [])->toArray())->toBe($form?->toArray());
+    }
+});
+
+it('refuses a layout entry that does not describe a statement', function (array $entry): void {
+    config(['statement_layouts' => ['broken' => $entry]]);
+
+    app(StatementLayouts::class)->readings();
+})->with([
+    'no bank' => [['reading' => ['header' => ['Date', 'Amount']], 'form' => []]],
+    'no header' => [['bank' => 'EXAMPLEX', 'reading' => [], 'form' => []]],
+    'unknown own-money category' => [[
+        'bank' => 'EXAMPLEX',
+        'reading' => ['header' => ['Date', 'Amount']],
+        'form' => ['date' => ['type' => 'index', 'value' => 0, 'format' => 'DD.MM.YYYY']],
+        'own_money' => ['lines' => ['Top-up'], 'category' => 'NOT_A_CATEGORY'],
+    ]],
+    'unknown date format' => [[
+        'bank' => 'EXAMPLEX',
+        'reading' => ['header' => ['Date', 'Amount']],
+        'form' => ['date' => ['type' => 'index', 'value' => 0, 'format' => 'D/M']],
+    ]],
+])->throws(InvalidStatementLayoutException::class);
+
+it('sends the reader the layouts to look for, and the one to read by', function (): void {
+    config(['services.processing.base_url' => 'https://processing.test', 'services.processing.auth_token' => 'test-shared-secret']);
+    Http::fake([
+        '*/v1/statements/check' => Http::response(['format' => 'PDF', 'layout' => 'revolut']),
+        '*/v1/statements/parse' => Http::response(['format' => 'PDF', 'columns' => [], 'rows' => []]),
+    ]);
+    // The real gateway, not the fake every other test reads through.
+    $gateway = new HttpStatementParseGateway(app(HttpFactory::class), StackService::processing(config()), 5);
+    $layouts = app(StatementLayouts::class);
+
+    $checked = $gateway->check('%PDF-', $layouts->readings());
+    $gateway->parse('%PDF-', null, $layouts->find($checked->layout)?->reading);
+
+    expect($checked->layout)->toBe('revolut');
+    Http::assertSent(static fn (HttpRequest $request): bool => str_ends_with($request->url(), '/check')
+        && str_contains($request->body(), json_encode($layouts->readings(), JSON_THROW_ON_ERROR)));
+    Http::assertSent(static fn (HttpRequest $request): bool => str_ends_with($request->url(), '/parse')
+        && str_contains($request->body(), '"key":"revolut"'));
 });

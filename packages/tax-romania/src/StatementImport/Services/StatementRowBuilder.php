@@ -153,7 +153,7 @@ final readonly class StatementRowBuilder
      * @param  list<string>  $cells
      * @param  list<list<string>>  $details
      * @param  list<string>  $headers
-     * @return array{row_number: int, booked_at: ?string, amount_minor: ?int, currency_code: ?string, text: string, counterparty: string, reference: string, fields: array<string, string>}
+     * @return array{row_number: int, booked_at: ?string, amount_minor: ?int, currency_code: ?string, text: string, counterparty: string, reference: string, fields: array<string, string>, own_money: bool}
      */
     private function transaction(array $cells, array $details, int $rowNumber, StatementForm $form, ?string $accountCurrency, array $headers): array
     {
@@ -169,16 +169,19 @@ final readonly class StatementRowBuilder
          * counterparty of a card payment and of an incoming transfer differently.
          */
         $counterparty = $this->firstOf($form->counterpartyFor($amount ?? 0), $cells, $labels);
+        $text = $this->firstUnlike($form->description, $counterparty, $cells, $labels);
 
         return [
             'row_number' => $rowNumber,
             'booked_at' => $this->values->date($cells[$form->dateColumn] ?? '', $form->dateFormat),
             'amount_minor' => $amount,
             'currency_code' => $this->currency($cells, $labels, $form, $accountCurrency),
-            'text' => $this->firstUnlike($form->description, $counterparty, $cells, $labels),
+            'text' => $text,
             'counterparty' => $counterparty,
             'reference' => $this->firstUnlike($form->referenceFor($amount ?? 0), $counterparty, $cells, $labels),
             'fields' => self::fields($cells, $labels, $headers, $form),
+            // The taxpayer's own money moving, as the statement's layout names it — by what the bank wrote.
+            'own_money' => $form->ownMoney?->matches($text) === true,
         ];
     }
 
@@ -321,16 +324,6 @@ final readonly class StatementRowBuilder
     }
 
     /**
-     * What one field holds: a cell of this line, a label from beneath it, or a fixed value.
-     *
-     * The third case is the one a statement needs most and writes least: a file in a single currency
-     * states it nowhere at all, so the only place it can come from is the form. Leaving it out here
-     * meant a person could pick `RON` and watch every row come out with no currency anyway.
-     *
-     * @param  list<string>  $cells
-     * @param  array<string, string>  $labels
-     */
-    /**
      * The first of a field's places that this row actually has something in.
      *
      * A statement is not written by one machine: a card payment names its payee in a column and a
@@ -390,6 +383,12 @@ final readonly class StatementRowBuilder
     }
 
     /**
+     * What one field holds: a cell of this line, a label from beneath it, or a fixed value.
+     *
+     * The third case is the one a statement needs most and writes least: a file in a single currency
+     * states it nowhere at all, so the only place it can come from is the form. Leaving it out here
+     * meant a person could pick `RON` and watch every row come out with no currency anyway.
+     *
      * @param  list<string>  $cells
      * @param  array<string, string>  $labels
      */

@@ -8,6 +8,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Kern\Platform\Http\StackService;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\ParsedStatementFile;
+use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementCheck;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementColumn;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementLabelGroup;
 use Kern\TaxRomania\StatementImport\Enums\StatementFormat;
@@ -38,26 +39,37 @@ final readonly class HttpStatementParseGateway implements StatementParseGateway
     ) {
     }
 
-    public function parse(string $contents, ?string $sheet = null): ParsedStatementFile
+    public function parse(string $contents, ?string $sheet = null, ?array $layout = null): ParsedStatementFile
     {
-        return $this->toParsedFile($this->send('parse', $contents, $sheet));
+        return $this->toParsedFile($this->send('parse', $contents, [
+            'sheet' => $sheet === '' ? null : $sheet,
+            'layout' => $layout === null ? null : json_encode($layout, JSON_THROW_ON_ERROR),
+        ]));
     }
 
-    public function check(string $contents): StatementFormat
+    public function check(string $contents, array $layouts = []): StatementCheck
     {
-        $body = $this->send('check', $contents, null);
+        $body = $this->send('check', $contents, [
+            'layouts' => $layouts === [] ? null : json_encode($layouts, JSON_THROW_ON_ERROR),
+        ]);
 
-        return StatementFormat::tryFrom(is_string($body['format'] ?? null) ? $body['format'] : '')
-            ?? throw StatementParseUnavailableException::malformedResponse();
+        return new StatementCheck(
+            StatementFormat::tryFrom(is_string($body['format'] ?? null) ? $body['format'] : '')
+                ?? throw StatementParseUnavailableException::malformedResponse(),
+            is_string($body['layout'] ?? null) ? $body['layout'] : null,
+        );
     }
 
     /**
      * One request to the reader, its refusals and its outages told apart.
      *
+     * @param  array<string, string|null>  $fields  the form fields beside the file; a null one is not sent
      * @return array<string, mixed>
      */
-    private function send(string $action, string $contents, ?string $sheet): array
+    private function send(string $action, string $contents, array $fields): array
     {
+        $fields = array_filter($fields, static fn (?string $value): bool => $value !== null);
+
         if (! $this->service->hasToken()) {
             throw StatementParseUnavailableException::authenticationNotConfigured();
         }
@@ -70,9 +82,7 @@ final readonly class HttpStatementParseGateway implements StatementParseGateway
                 // bytes, and the real name is a person's own and has no business in a request body.
                 ->attach('file', $contents, 'statement');
 
-            $response = $sheet === null || $sheet === ''
-                ? $request->post($endpoint)
-                : $request->post($endpoint, ['sheet' => $sheet]);
+            $response = $fields === [] ? $request->post($endpoint) : $request->post($endpoint, $fields);
         } catch (ConnectionException $exception) {
             throw StatementParseUnavailableException::requestFailed($exception);
         } catch (Throwable $exception) {

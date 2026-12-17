@@ -96,7 +96,7 @@ def test_a_refusal_raised_in_the_worker_arrives_as_itself() -> None:
 
 
 def test_checks_a_file_in_its_own_process_too() -> None:
-    assert check_statement_isolated(b"Data;Suma\n", StatementParseSettings()) == "CSV"
+    assert check_statement_isolated(b"Data;Suma\n", StatementParseSettings()).file_format == "CSV"
 
 
 def test_stops_reading_at_one_past_the_row_limit() -> None:

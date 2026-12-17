@@ -61,6 +61,27 @@ class StatementParseSettings(BaseSettings):
         "past this, the file is a decompression bomb or not a statement, and is refused at once "
         "instead of costing a worker process its memory and its budget first.",
     )
+    layout_line_tolerance_pt: float = Field(
+        default=2.0,
+        gt=0,
+        description="How far apart, in points, two words' tops may be and still sit on one line "
+        "of a statement read by its known layout. A bank's own PDF prints a line's words on one "
+        "baseline; an amount in another font sits a fraction of a point off it, never a line.",
+    )
+    layout_alignment_tolerance_pt: float = Field(
+        default=1.5,
+        gt=0,
+        description="How far, in points, a line's first word may start from a column's left edge "
+        "and still be part of the table. A transaction starts at the date column and its detail "
+        "lines at the description's; a page footer starts at neither, and is where the table ends.",
+    )
+    max_layouts: int = Field(
+        default=50,
+        gt=0,
+        description="How many known layouts one check may be asked to look for. The list comes "
+        "from the caller's configuration, and a ceiling keeps a broken one from turning a check "
+        "into a search through thousands.",
+    )
     parse_timeout_seconds: float = Field(
         default=60.0,
         gt=0,

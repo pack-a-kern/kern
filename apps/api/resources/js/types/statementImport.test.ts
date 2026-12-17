@@ -62,4 +62,28 @@ describe('parseStatementImportDetail', () => {
         expect(parsed.mapping?.reference.debit).toEqual([{ type: 'index', value: 4 }]);
         expect(parsed.mapping?.reference.credit).toEqual([]);
     });
+
+    it('keeps the own-money choice a known layout comes with, and whether it is imported', () => {
+        const ownMoney = { lines: ['Example top-up'], category: 'TRANSFER', imported: false };
+        const parsed = parseStatementImportDetail(JSON.parse(body({ ...form, own_money: ownMoney })));
+
+        expect(parsed.mapping?.own_money).toEqual(ownMoney);
+        expect(parseStatementImportDetail(JSON.parse(body(form))).mapping?.own_money).toBeNull();
+    });
+
+    it('reads a currency taken from a column, not only a fixed code', () => {
+        const parsed = parseStatementImportDetail(JSON.parse(body({ ...form, currency: { type: 'index', value: 5 } })));
+
+        expect(parsed.mapping?.currency).toEqual({ type: 'index', value: 5 });
+    });
+
+    it('reads the known layout and a bank found by it, and nothing it does not know', () => {
+        const read = (preview: unknown) => parseStatementImportDetail({ ...JSON.parse(body(form)), preview }).preview;
+
+        expect(read({ layout: 'example', bank_source: 'LAYOUT' })).toMatchObject({
+            layout: 'example',
+            bankSource: 'LAYOUT',
+        });
+        expect(read({ bank_source: 'ELSEWHERE' })).toMatchObject({ layout: null, bankSource: null });
+    });
 });

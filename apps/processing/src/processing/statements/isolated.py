@@ -11,16 +11,20 @@ from processing.isolation import IsolatedTimeoutError, IsolatedWorkerDiedError, 
 from processing.statements._worker import read_worker
 from processing.statements.config import StatementParseSettings
 from processing.statements.errors import FileTooLargeError, StatementParseError
-from processing.statements.parse import Grid, ParsedStatement
+from processing.statements.layout import StatementLayout
+from processing.statements.parse import Grid, ParsedStatement, StatementCheck
 
 _TOO_LARGE = "The file is too large to read."
 
 
 def parse_statement_isolated(
-    content: bytes, sheet: str | None, settings: StatementParseSettings
+    content: bytes,
+    sheet: str | None,
+    settings: StatementParseSettings,
+    layout: StatementLayout | None = None,
 ) -> ParsedStatement:
     """`parse_statement`, in its own process."""
-    result = _read("parse", content, sheet, settings)
+    result = _read("parse", content, sheet, settings, (layout,) if layout else ())
 
     if not isinstance(result, ParsedStatement):
         raise StatementParseError(f"worker returned an unexpected result: {type(result).__name__}")
@@ -30,7 +34,7 @@ def parse_statement_isolated(
 
 def read_grid_isolated(content: bytes, sheet: str | None, settings: StatementParseSettings) -> Grid:
     """`read_grid`, in its own process."""
-    result = _read("grid", content, sheet, settings)
+    result = _read("grid", content, sheet, settings, ())
 
     if not isinstance(result, Grid):
         raise StatementParseError(f"worker returned an unexpected result: {type(result).__name__}")
@@ -38,23 +42,29 @@ def read_grid_isolated(content: bytes, sheet: str | None, settings: StatementPar
     return result
 
 
-def check_statement_isolated(content: bytes, settings: StatementParseSettings) -> str:
+def check_statement_isolated(
+    content: bytes, settings: StatementParseSettings, layouts: list[StatementLayout] | None = None
+) -> StatementCheck:
     """`check_statement`, in its own process."""
-    result = _read("check", content, None, settings)
+    result = _read("check", content, None, settings, tuple(layouts or ()))
 
-    if not isinstance(result, str):
+    if not isinstance(result, StatementCheck):
         raise StatementParseError(f"worker returned an unexpected result: {type(result).__name__}")
 
     return result
 
 
 def _read(
-    operation: str, content: bytes, sheet: str | None, settings: StatementParseSettings
+    operation: str,
+    content: bytes,
+    sheet: str | None,
+    settings: StatementParseSettings,
+    layouts: tuple[StatementLayout, ...],
 ) -> object:
     try:
         status, payload = run_isolated(
             read_worker,
-            (operation, content, sheet, settings),
+            (operation, content, sheet, layouts, settings),
             timeout_seconds=settings.parse_timeout_seconds,
         )
     except (IsolatedTimeoutError, IsolatedWorkerDiedError) as exc:

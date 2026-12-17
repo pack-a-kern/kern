@@ -821,6 +821,10 @@ export const en = {
                 'This import is being saved right now. Wait for it to finish, then you can delete it.',
             READER_UNAVAILABLE: 'The service that reads statements is not responding. Try again in a few minutes.',
             READ_FAILED: 'Reading the statement stopped unexpectedly. Try again.',
+            BALANCE_MISMATCH:
+                'The amounts read from this statement do not add up to the balances it prints, so it was not imported. Download it again from your bank.',
+            INVALID_LAYOUT:
+                'This statement’s known layout is set up wrong on this installation, so it could not be read. Tell the administrator.',
             CONVERSION_FAILED:
                 'The AI could not turn this PDF into a table. Try again, or download the statement as CSV from your bank.',
             CONVERSION_EMPTY:
@@ -1478,12 +1482,19 @@ export const en = {
                 decimal: 'Decimal separator',
                 currency: 'Currency',
                 currencyHint:
-                    'A statement in one currency often states it nowhere. Pick the code if your file has no currency column.',
+                    'A statement in one currency often states it nowhere: pick its code. A statement holding several accounts says on each line which — pick that column.',
                 bank: 'Bank',
                 bankHint:
                     'Which bank issued this statement. It is saved on every transaction, and helps spot a payment imported twice.',
                 bankFromIban: "Found from the statement's IBAN.",
                 bankFromAi: "Suggested by the AI from the statement's heading. Check it.",
+                bankFromLayout: "Known from the statement's layout.",
+                layoutRecognised:
+                    'This statement’s layout is a known one, so the form is filled in already and nothing was sent to the AI. Check it against the preview.',
+                ownMoney: 'Your own money',
+                ownMoneyImport: 'Import top-ups from your own cards, as transfers',
+                ownMoneyHint:
+                    'Lines such as “{lines}” only move your own money between your accounts. Untick to leave them out.',
                 description: 'Description',
                 counterparty: 'Payee',
                 counterpartyOut: 'Who was paid (money out)',
@@ -1557,6 +1568,7 @@ export const en = {
                 duplicate: 'Already imported',
                 fromRule: 'You categorised this before',
                 fromAi: 'Suggested',
+                fromLayout: 'Your own money',
                 selected: '{count} selected',
                 setCategory: 'Set category',
                 exclude: 'Do not import',

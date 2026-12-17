@@ -62,6 +62,10 @@ export interface StatementLabelGroup {
     labels: { label: string; seenInPercent: number }[];
 }
 
+export type BankSource = 'IBAN' | 'AI' | 'LAYOUT';
+
+const BANK_SOURCES: readonly BankSource[] = ['IBAN', 'AI', 'LAYOUT'];
+
 export interface StatementPreview {
     columns: StatementColumn[];
     /** The first rows of the file, as text, for checking a form against. */
@@ -76,8 +80,10 @@ export interface StatementPreview {
     classification: StatementClassification | null;
     /** How a PDF became this table, when the provider converted it; null when it was read here. */
     conversion: StatementConversion | null;
-    /** Where the import's bank came from when it was guessed — its IBAN, or the AI; null otherwise. */
-    bankSource: 'IBAN' | 'AI' | null;
+    /** Where the import's bank came from when it was found — its IBAN, the AI, or a known layout; null otherwise. */
+    bankSource: BankSource | null;
+    /** The known layout the file was recognised as, when it was — its form came with it, not from a model. */
+    layout: string | null;
     /** The optional payee-cleaning gate, once the rows are staged; null before then. */
     payees: StatementPayeeGate | null;
 }
@@ -213,6 +219,11 @@ export interface StatementForm {
     reference: { debit: StatementField[]; credit: StatementField[] };
     non_transaction_lines: string[];
     identity_labels: string[];
+    /**
+     * The taxpayer's own money moving — a top-up from their own card — as a known layout names it.
+     * Imported under `category`, or left out when `imported` is false. Null for any other file.
+     */
+    own_money: { lines: string[]; category: string; imported: boolean } | null;
 }
 
 /** One statement line, waiting for a person to decide about it. */
@@ -352,7 +363,8 @@ function parsePreview(payload: unknown): StatementPreview {
         classification: parseClassification(preview.classification),
         conversion: parseConversion(preview.conversion),
         payees: parsePayees(preview.payees),
-        bankSource: preview.bank_source === 'IBAN' || preview.bank_source === 'AI' ? preview.bank_source : null,
+        bankSource: BANK_SOURCES.find((source) => source === preview.bank_source) ?? null,
+        layout: nullableStr(preview, 'layout'),
         warnings: (Array.isArray(preview.warnings) ? preview.warnings : []).filter(
             (warning): warning is string => typeof warning === 'string',
         ),
@@ -397,12 +409,6 @@ function parseStrings(value: unknown): string[] {
     return (Array.isArray(value) ? value : []).filter((entry): entry is string => typeof entry === 'string');
 }
 
-/**
- * A field's places, in the order they are tried.
- *
- * Accepts either shape: one place as an object, which is how every mapping saved so far is written
- * and how the model proposes one, or a list of them.
- */
 /** Which fields may name several places, and how many — decided by the server, never mirrored here. */
 function parseMultiSource(payload: unknown): { fields: string[]; max: number } {
     const row = obj(payload);
@@ -414,6 +420,12 @@ function parseMultiSource(payload: unknown): { fields: string[]; max: number } {
     };
 }
 
+/**
+ * A field's places, in the order they are tried.
+ *
+ * Accepts either shape: one place as an object, which is how every mapping saved so far is written
+ * and how the model proposes one, or a list of them.
+ */
 function parseChain(payload: unknown): StatementField[] {
     const places = Array.isArray(payload) ? payload : [payload];
 
@@ -451,7 +463,19 @@ function parseForm(payload: unknown): StatementForm | null {
         reference: { debit: parseChain(reference.debit), credit: parseChain(reference.credit) },
         non_transaction_lines: parseStrings(row.non_transaction_lines),
         identity_labels: parseStrings(row.identity_labels),
+        own_money: parseOwnMoney(row.own_money),
     };
+}
+
+function parseOwnMoney(payload: unknown): StatementForm['own_money'] {
+    const body = record(payload);
+    const lines = parseStrings(body?.lines);
+
+    if (body === null || lines.length === 0 || typeof body.category !== 'string') {
+        return null;
+    }
+
+    return { lines, category: body.category, imported: body.imported !== false };
 }
 
 /** A JSON object as the server sent it, or null — shown for checking, never interpreted. */
@@ -569,7 +593,8 @@ export function parseStatementImportDetail(payload: unknown): StatementImportDet
 /**
  * The date shapes the server's parser reads (`StatementForm::DATE_FORMATS`), in the order a
  * Romanian export uses them. `D MONTH YYYY` is the one a bank writes in words — "12 septembrie
- * 2026" — and the month names live in the server's config. Shared by every screen that reads a
+ * 2026" — and `MONTH D, YYYY` the same, month first — "Feb 12, 2026"; the month names live in the
+ * server's config. Shared by every screen that reads a
  * file's dates: a statement, and a CSV of deposits.
  */
 export const DATE_FORMATS = [
@@ -581,4 +606,5 @@ export const DATE_FORMATS = [
     'DD.MM.YY',
     'MM/DD/YYYY',
     'D MONTH YYYY',
+    'MONTH D, YYYY',
 ];

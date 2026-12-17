@@ -10,10 +10,11 @@ from multiprocessing.connection import Connection
 from processing.isolation import limit_memory
 from processing.statements.config import StatementParseSettings
 from processing.statements.errors import StatementParseError
+from processing.statements.layout import StatementLayout
 from processing.statements.parse import check_statement, parse_statement, read_grid
 
 # Sent back as exactly one `(status, payload)` message:
-#   ("ok", ParsedStatement | Grid | str) - the statement, the grid, or the format
+#   ("ok", ParsedStatement | Grid | StatementCheck) - the statement, the grid, or what the file is
 #   ("refused", StatementParseError) - a refusal the person can act on, as the reader raised it
 #   ("too_large", str)               - the reader ran out of memory
 #   ("error", str)                   - anything else; still reported, never swallowed
@@ -23,19 +24,23 @@ def read_worker(
     operation: str,
     content: bytes,
     sheet: str | None,
+    layouts: tuple[StatementLayout, ...],
     settings: StatementParseSettings,
     conn: Connection,
 ) -> None:
     """`parse`, `grid` or `check` one file, in this process. Never raises: there is nothing else
-    listening once it ends, so every outcome goes through `conn`."""
+    listening once it ends, so every outcome goes through `conn`.
+
+    `check` looks for every one of `layouts`; `parse` reads by the one it is given, if any.
+    """
     limit_memory(settings.max_worker_memory_bytes)
     try:
         result = (
-            parse_statement(content, sheet, settings)
+            parse_statement(content, sheet, settings, layouts[0] if layouts else None)
             if operation == "parse"
             else read_grid(content, sheet, settings)
             if operation == "grid"
-            else check_statement(content, settings)
+            else check_statement(content, settings, list(layouts))
         )
         conn.send(("ok", result))
     except StatementParseError as exc:

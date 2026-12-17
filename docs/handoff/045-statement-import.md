@@ -131,6 +131,9 @@ Returns format, sheet, header-row guess, per-column header + shape + filled rati
 cells, and warning codes. Refusals carry a reason the screen translates: `NO_TEXT_LAYER` (scanned —
 hint to export CSV/Excel instead), `ENCRYPTED_FILE`, `TOO_LARGE`, `NO_TABLE`.
 
+A PDF in a known layout is read by that layout instead, with no AI involved — see
+[062](062-statement-layouts.md).
+
 `SniffedFileType` gains XLS (OLE2 signature) and XLSX (a zip that actually contains a spreadsheet
 part, so a renamed `.docx` is refused). Library versions are pinned when the phase starts, after
 checking releases and `pip-audit`.

@@ -24,6 +24,8 @@ from processing.statements.config import StatementParseSettings
 from processing.statements.parse import describe_columns
 from processing.statements.shapes import shape_of
 
+from .pdfs import positioned_pdf
+
 
 def _pdf_without_text() -> bytes:
     """A PDF with a page and no text on it — what a scan or a photograph looks like to a reader.
@@ -43,30 +45,7 @@ def _pdf_without_text() -> bytes:
 
 def _pdf_with_text(pages: int = 1) -> bytes:
     """A PDF whose pages carry a line of real text — a statement a bank exported, not scanned."""
-    from pypdf import PdfWriter
-    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
-
-    writer = PdfWriter()
-
-    for _ in range(pages):
-        page = writer.add_blank_page(width=595, height=842)
-        font = DictionaryObject()
-        font[NameObject("/Type")] = NameObject("/Font")
-        font[NameObject("/Subtype")] = NameObject("/Type1")
-        font[NameObject("/BaseFont")] = NameObject("/Helvetica")
-        fonts = DictionaryObject()
-        fonts[NameObject("/F1")] = font
-        resources = DictionaryObject()
-        resources[NameObject("/Font")] = fonts
-        page[NameObject("/Resources")] = resources
-        stream = DecodedStreamObject()
-        stream.set_data(b"BT /F1 12 Tf 72 720 Td (05.03.2026 PLATA CARD 123,45) Tj ET\n")
-        page.replace_contents(stream.flate_encode())
-
-    buffer = io.BytesIO()
-    writer.write(buffer)
-
-    return buffer.getvalue()
+    return positioned_pdf([[(72.0, 100.0, "05.03.2026 PLATA CARD 123,45")]] * pages)
 
 
 _CSV = (
@@ -278,8 +257,8 @@ def test_refuses_a_scanned_pdf_with_the_reason_that_names_the_remedy() -> None:
 
 
 def test_check_names_the_format_of_a_file_it_could_read() -> None:
-    assert check_statement(_CSV.encode()) == "CSV"
-    assert check_statement(_pdf_with_text()) == "PDF"
+    assert check_statement(_CSV.encode()).file_format == "CSV"
+    assert check_statement(_pdf_with_text()).file_format == "PDF"
 
 
 def test_check_refuses_a_scan_before_it_is_sent_anywhere() -> None:

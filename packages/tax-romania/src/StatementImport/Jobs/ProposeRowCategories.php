@@ -14,7 +14,6 @@ use Kern\Platform\Tenancy\TenantContext;
 use Kern\Platform\Tenancy\TenantScope;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\AiAnswer;
 use Kern\TaxRomania\StatementImport\Enums\ClassificationMode;
-use Kern\TaxRomania\StatementImport\Enums\RowProposalSource;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
 use Kern\TaxRomania\StatementImport\Events\StatementImportChanged;
 use Kern\TaxRomania\StatementImport\Models\StatementImport;
@@ -123,11 +122,10 @@ final class ProposeRowCategories implements ShouldQueue
 
         $query = StatementImportRow::withoutGlobalScope(TenantScope::class)
             ->where('import_id', $import->id)
-            // Rows a person has already touched — tagged, say, but left without a category. Asking
-            // again after a failed round must not overwrite what someone did by hand in the meantime.
-            ->where(static function ($query): void {
-                $query->whereNull('proposal_source')->orWhere('proposal_source', '!=', RowProposalSource::PERSON->value);
-            })
+            // Rows a person has already touched — tagged, say, but left without a category — or the
+            // statement's layout already answered. Asking again after a failed round must not
+            // overwrite what someone did by hand in the meantime.
+            ->openToSuggestion()
             ->whereNotNull('amount_minor');
 
         if (! $this->mode->groupsByLine()) {

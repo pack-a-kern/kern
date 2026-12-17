@@ -63,6 +63,8 @@ final readonly class SuggestColumnMapping
         'DD MMMM YYYY' => 'D MONTH YYYY',
         'D MMM YYYY' => 'D MONTH YYYY',
         'D MONTHNAME YYYY' => 'D MONTH YYYY',
+        'MMM D, YYYY' => 'MONTH D, YYYY',
+        'MMMM D, YYYY' => 'MONTH D, YYYY',
         'DD/MM/YY' => 'DD.MM.YY',
         'YYYY.MM.DD' => 'YYYY-MM-DD',
     ];

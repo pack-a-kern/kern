@@ -127,7 +127,7 @@ def test_check_answers_the_format_without_the_rows(
     )
 
     assert response.status_code == 200
-    assert response.json() == {"format": "CSV"}
+    assert response.json() == {"format": "CSV", "layout": None}
 
 
 def test_check_refuses_with_the_same_code_parse_would(

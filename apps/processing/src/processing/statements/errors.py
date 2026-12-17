@@ -43,3 +43,10 @@ class TooManyRowsError(StatementParseError):
 
 class TooManyPagesError(StatementParseError):
     """More pages than `STATEMENT_PARSE_MAX_PDF_PAGES`."""
+
+
+class BalanceMismatchError(StatementParseError):
+    """A statement read by its known layout whose running balance does not add up: a transaction was
+    read wrong or not at all. Refused rather than imported, because a missing line is exactly what a
+    person checking the result would never notice. The message names the transaction by its place
+    in the file, never by anything in it."""

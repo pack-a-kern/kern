@@ -61,6 +61,11 @@ class CheckStatementResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     format: str = Field(description="CSV, XLSX, XLS or PDF — decided by the bytes, never the name.")
+    layout: str | None = Field(
+        default=None,
+        description="The key of the known layout a PDF is printed in, of those the caller sent; "
+        "null for any other file.",
+    )
 
 
 class GridResponse(BaseModel):

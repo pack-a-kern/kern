@@ -815,6 +815,10 @@ export const ro = {
                 'Extrasul nu spune în ce monedă sunt sumele, iar contul nu are una setată. Alege moneda.',
             IMPORT_HOLDS_TRANSACTIONS: 'Importul se salvează chiar acum. Așteaptă să se termine, apoi îl poți șterge.',
             READER_UNAVAILABLE: 'Serviciul care citește extrasele nu răspunde. Încearcă din nou peste câteva minute.',
+            BALANCE_MISMATCH:
+                'Sumele citite din acest extras nu se potrivesc cu soldurile pe care le tipărește, așa că nu a fost importat. Descarcă-l din nou de la bancă.',
+            INVALID_LAYOUT:
+                'Forma cunoscută a acestui extras e configurată greșit pe această instalare, așa că nu a putut fi citit. Anunță administratorul.',
             READ_FAILED: 'Citirea extrasului s-a oprit neașteptat. Încearcă din nou.',
             CONVERSION_FAILED:
                 'AI-ul nu a putut transforma PDF-ul în tabel. Încearcă din nou sau descarcă extrasul ca CSV din aplicația băncii.',
@@ -1476,12 +1480,19 @@ export const ro = {
                 decimal: 'Separator zecimal',
                 currency: 'Moneda',
                 currencyHint:
-                    'Un extras într-o singură monedă de obicei nu o scrie nicăieri. Alege codul dacă fișierul nu are o coloană de monedă.',
+                    'Un extras într-o singură monedă de obicei nu o scrie nicăieri: alege-i codul. Un extras cu mai multe conturi scrie pe fiecare linie care — alege acea coloană.',
                 bank: 'Banca',
                 bankHint:
                     'Banca ce a emis extrasul. Se salvează pe fiecare tranzacție și ajută la găsirea unei plăți importate de două ori.',
                 bankFromIban: 'Găsită din IBAN-ul extrasului.',
                 bankFromAi: 'Sugerată de AI din antetul extrasului. Verific-o.',
+                bankFromLayout: 'Cunoscută din forma extrasului.',
+                layoutRecognised:
+                    'Forma acestui extras e una cunoscută, așa că formularul e deja completat și nimic nu a fost trimis la AI. Verifică-l cu previzualizarea.',
+                ownMoney: 'Banii tăi',
+                ownMoneyImport: 'Importă alimentările de pe cardurile tale, ca transferuri',
+                ownMoneyHint:
+                    'Linii precum „{lines}” doar mută bani între conturile tale. Debifează ca să nu fie importate.',
                 description: 'Descriere',
                 counterparty: 'Partener',
                 counterpartyOut: 'Cui s-a plătit (bani ieșiți)',
@@ -1554,6 +1565,7 @@ export const ro = {
                 duplicate: 'Deja importate',
                 fromRule: 'Ai clasificat asta înainte',
                 fromAi: 'Propus',
+                fromLayout: 'Banii tăi',
                 selected: '{count} selectate',
                 setCategory: 'Pune categoria',
                 exclude: 'Nu importa',

@@ -19,10 +19,12 @@ use Kern\TaxRomania\StatementImport\Models\StatementImport;
 use Kern\TaxRomania\StatementImport\Models\StatementImportRow;
 use Kern\TaxRomania\StatementImport\Services\RowFingerprint;
 use Kern\TaxRomania\StatementImport\Services\StatementFileContents;
+use Kern\TaxRomania\StatementImport\Services\StatementLayouts;
 use Kern\TaxRomania\StatementImport\Services\StatementRowBuilder;
 use Kern\TaxRomania\Wallet\Enums\MoneyDirection;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
 use Kern\TaxRomania\Wallet\Services\CounterpartyDirectory;
+use Kern\TaxRomania\Wallet\Services\TaxCategoryCatalogue;
 
 /**
  * Turns the file into rows a person can go through, using the mapping they confirmed.
@@ -51,6 +53,8 @@ final readonly class ApplyColumnMapping
         private RowFingerprint $fingerprints,
         private CounterpartyDirectory $rules,
         private ConfigRepository $config,
+        private StatementLayouts $layouts,
+        private TaxCategoryCatalogue $categories,
     ) {
     }
 
@@ -64,7 +68,12 @@ final readonly class ApplyColumnMapping
             throw ImportNotOpenException::forImport($import->id);
         }
 
-        $parsed = $this->parser->parse($this->contents($import), $import->sheet);
+        // Read again exactly as it was read for the mapping screen: by its known layout, when it had one.
+        $parsed = $this->parser->parse(
+            $this->contents($import),
+            $import->sheet,
+            $this->layouts->find($import->preview()['layout'])?->reading,
+        );
 
         $account = FinancialAccount::query()->find($import->account_id);
 
@@ -122,6 +131,7 @@ final readonly class ApplyColumnMapping
             StatementImportRow::query()->where('import_id', $import->id)->delete();
 
             $duplicates = 0;
+            $leftOut = 0;
             $batch = [];
             $now = now('UTC');
 
@@ -136,6 +146,21 @@ final readonly class ApplyColumnMapping
                 if ($duplicateId !== null) {
                     $duplicates++;
                 }
+
+                /*
+                 * The taxpayer's own money moving, as the statement's layout names it: under the
+                 * layout's category and settled, so no round of suggestions calls a top-up income — or,
+                 * when the person chose to leave such lines out, unticked like a duplicate is. Only
+                 * where the category fits the line's direction, as every other way of answering a row
+                 * is held to; a line it does not fit is an ordinary one.
+                 */
+                $ownMoney = $row['own_money']
+                    && $form->ownMoney !== null
+                    && $row['amount_minor'] !== null
+                    && $this->categories->fitsDirection($form->ownMoney->category, $row['amount_minor'])
+                        ? $form->ownMoney
+                        : null;
+                $leftOut += $ownMoney !== null && ! $ownMoney->imported && $duplicateId === null ? 1 : 0;
 
                 $staged = new StatementImportRow([
                     'tax_subject_id' => $import->tax_subject_id,
@@ -154,13 +179,15 @@ final readonly class ApplyColumnMapping
                     'reference_ciphertext' => $row['reference'] === '' ? null : $row['reference'],
                     'fingerprint' => $fingerprint,
                     'duplicate_transaction_id' => $duplicateId,
-                    'category_code' => $rule?->category_code,
+                    'category_code' => $ownMoney->category ?? $rule?->category_code,
                     'country_code' => $rule?->country_code,
                     'tags_ciphertext' => $rule === null ? null : json_encode(
                         $rule->tags->map(static fn ($tag): string => (string) $tag->name_ciphertext)->all(),
                         JSON_THROW_ON_ERROR,
                     ),
-                    'proposal_source' => $rule === null ? null : RowProposalSource::RULE,
+                    'proposal_source' => $ownMoney !== null
+                        ? RowProposalSource::LAYOUT
+                        : ($rule === null ? null : RowProposalSource::RULE),
                     /*
                      * A row already in the ledger, or one this could not read, starts unticked: the
                      * default should never be to import something a person has not looked at.
@@ -171,6 +198,7 @@ final readonly class ApplyColumnMapping
                      * job that fails after a person has pressed Import.
                      */
                     'included' => $duplicateId === null
+                        && ($ownMoney === null || $ownMoney->imported)
                         && $row['booked_at'] !== null
                         && $row['amount_minor'] !== null
                         && $row['currency_code'] !== null,
@@ -199,7 +227,7 @@ final readonly class ApplyColumnMapping
             $import->lines_folded = $built->linesFolded;
             $import->lines_skipped = $built->linesSkipped;
             $import->duplicate_count = $duplicates;
-            $import->excluded_count = $duplicates;
+            $import->excluded_count = $duplicates + $leftOut;
             $import->status = StatementImportStatus::REVIEW;
             $import->failure_reason = null;
             $import->save();
@@ -221,7 +249,6 @@ final readonly class ApplyColumnMapping
         return $import;
     }
 
-    /** The statement's own bytes, from the document it was stored as. */
     /** The same bytes the columns were proposed on — the converted CSV, for a converted PDF. */
     private function contents(StatementImport $import): string
     {

@@ -5,6 +5,7 @@ duplicate are all answered on the Laravel side, by a person looking at a preview
 """
 
 from processing.statements.errors import (
+    BalanceMismatchError,
     EncryptedFileError,
     FileTooLargeError,
     NoTableError,
@@ -23,6 +24,7 @@ from processing.statements.parse import (
 )
 
 __all__ = [
+    "BalanceMismatchError",
     "EncryptedFileError",
     "FileTooLargeError",
     "NoTableError",

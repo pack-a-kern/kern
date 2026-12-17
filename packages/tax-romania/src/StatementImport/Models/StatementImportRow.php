@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kern\TaxRomania\StatementImport\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Kern\Platform\Crypto\Casts\Encrypted;
@@ -95,6 +96,20 @@ final class StatementImportRow extends Model implements EncryptsWithSubjectDek
     public function encryptionSubjectId(): string
     {
         return $this->tax_subject_id;
+    }
+
+    /**
+     * Rows a round of suggestions may still answer: none yet, or only a remembered or a model's — never
+     * a person's own, nor what the statement's layout says a line is ({@see RowProposalSource::settled()}).
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeOpenToSuggestion(Builder $query): Builder
+    {
+        return $query->where(static function (Builder $query): void {
+            $query->whereNull('proposal_source')->orWhereNotIn('proposal_source', RowProposalSource::settled());
+        });
     }
 
     /**

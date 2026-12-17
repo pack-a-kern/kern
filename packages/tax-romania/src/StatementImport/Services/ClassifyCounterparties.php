@@ -362,7 +362,7 @@ final readonly class ClassifyCounterparties
             }
 
             foreach (self::answerable($group['row_ids'], $byLine) as $row) {
-                self::writeUnlessPerson($row->id, function (StatementImportRow $row) use ($category, $tagNames, $byLine): bool {
+                self::writeUnlessSettled($row->id, function (StatementImportRow $row) use ($category, $tagNames, $byLine): bool {
                     // Checked per row rather than per group: the direction is the row's own, and a
                     // category that cannot have it is dropped exactly as the save would drop it.
                     $fits = $category !== null && $this->categories->fitsDirection($category, (int) $row->amount_minor);
@@ -409,9 +409,7 @@ final readonly class ClassifyCounterparties
         $query = StatementImportRow::withoutGlobalScope(TenantScope::class)->whereKey($rowIds);
 
         if ($byLine) {
-            $query->where(static function ($query): void {
-                $query->whereNull('proposal_source')->orWhere('proposal_source', '!=', RowProposalSource::PERSON->value);
-            });
+            $query->openToSuggestion();
         } else {
             $query->whereNull('category_code');
         }
@@ -422,16 +420,17 @@ final readonly class ClassifyCounterparties
 
     /**
      * Change a row as `$change` says, read again under a lock: a person who changed it on the review screen since
-     * it was picked — while the model was answering — keeps their answer. `$change` returns whether to save.
+     * it was picked — while the model was answering — keeps their answer, as a line the statement's layout
+     * settled keeps its own. `$change` returns whether to save.
      *
      * @param  callable(StatementImportRow): bool  $change
      */
-    private static function writeUnlessPerson(string $rowId, callable $change): void
+    private static function writeUnlessSettled(string $rowId, callable $change): void
     {
         DB::transaction(static function () use ($rowId, $change): void {
             $row = StatementImportRow::withoutGlobalScope(TenantScope::class)->whereKey($rowId)->lockForUpdate()->first();
 
-            if ($row instanceof StatementImportRow && $row->proposal_source !== RowProposalSource::PERSON && $change($row)) {
+            if ($row instanceof StatementImportRow && $row->proposal_source?->isSettled() !== true && $change($row)) {
                 $row->save();
             }
         });
@@ -522,7 +521,7 @@ final readonly class ClassifyCounterparties
             }
 
             foreach (self::answerable($group['row_ids'], true) as $row) {
-                self::writeUnlessPerson($row->id, function (StatementImportRow $row) use ($match): bool {
+                self::writeUnlessSettled($row->id, function (StatementImportRow $row) use ($match): bool {
                     // An earlier answer that cannot have this row's direction is no answer for it.
                     if (! $this->categories->fitsDirection($match['category'], (int) $row->amount_minor)) {
                         return false;

@@ -38,7 +38,8 @@ from processing.statements.errors import (
     TooManyRowsError,
     UnsupportedFormatError,
 )
-from processing.statements.shapes import shape_of
+from processing.statements.layout import StatementLayout, read_with_layout, recognise
+from processing.statements.shapes import is_date, shape_of
 
 if TYPE_CHECKING:
     from pdfplumber.page import Page
@@ -48,19 +49,11 @@ _PDF_SIGNATURE = b"%PDF-"
 _ZIP_SIGNATURE = b"PK\x03\x04"
 _OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _PDF_SCAN_WINDOW = 1024
+_NO_TEXT = "The PDF holds no text — it is a scan or a photograph."
 # Delimiters a bank exports with. The semicolon leads in Romania, where the comma is the decimal
 # separator and Excel writes CSV accordingly.
 _DELIMITERS = ";,\t|"
 
-# A date at the start of a line is what opens a transaction, whether its month is written in
-# digits or as a word. Used only to group label statistics — which column *means* the date is
-# decided later, by a person.
-_DATE_LIKE = re.compile(
-    r"^\d{1,2}\s+[^\W\d_]{3,12}\.?\s+\d{4}$"
-    r"|^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}"
-    r"|^\d{4}[./-]\d{1,2}[./-]\d{1,2}",
-    re.UNICODE,
-)
 # An amount, with the currency some banks write beside it in the same cell.
 #
 # Used only to find which column a block's amount sat in, so the labels beneath it can be grouped by
@@ -343,6 +336,28 @@ def _page_has_text(page: Page) -> bool:
     return (page.extract_text() or "").strip() != ""
 
 
+def _require_text(pdf: PDF) -> None:
+    """Refuses a PDF none of whose pages holds text: a scan or a photograph, which is not read."""
+    if not any(_page_has_text(page) for page in pdf.pages):
+        raise NoTextLayerError(_NO_TEXT)
+
+
+def _read_pdf_by_layout(
+    content: bytes, layout: StatementLayout, settings: StatementParseSettings
+) -> ParsedStatement:
+    """A PDF whose layout is known, read by where its words sit (`processing.statements.layout`)."""
+    pdf = _open_pdf(content, settings)
+
+    try:
+        _require_text(pdf)
+
+        rows = read_with_layout(pdf, layout, settings)
+    finally:
+        pdf.close()
+
+    return _assemble("PDF", rows, settings)
+
+
 def _read_pdf(content: bytes, settings: StatementParseSettings) -> ParsedStatement:
     warnings: list[str] = []
     pdf = _open_pdf(content, settings)
@@ -390,7 +405,7 @@ def _read_pdf(content: bytes, settings: StatementParseSettings) -> ParsedStateme
         pdf.close()
 
     if not had_text:
-        raise NoTextLayerError("The PDF holds no text — it is a scan or a photograph.")
+        raise NoTextLayerError(_NO_TEXT)
 
     if not rows:
         raise NoTableError("No rows could be found in the PDF.")
@@ -533,7 +548,7 @@ def _labels_by_amount_column(rows: list[list[str]]) -> list[dict[str, object]]:
     current: list[list[str]] | None = None
 
     for row in rows:
-        if row and _DATE_LIKE.match(row[0].strip()):
+        if row and is_date(row[0]):
             current = [row]
             blocks.append(current)
         elif current is not None:
@@ -621,37 +636,51 @@ def _checked_format(content: bytes, settings: StatementParseSettings) -> str:
     return detect_format(content)
 
 
-def check_statement(content: bytes, settings: StatementParseSettings | None = None) -> str:
-    """Whether a file could be read here, without reading it — and its format.
+@dataclass(frozen=True)
+class StatementCheck:
+    """What a file is, and the known layout it was recognised as — None for any other."""
+
+    file_format: str
+    layout: str | None = None
+
+
+def check_statement(
+    content: bytes,
+    settings: StatementParseSettings | None = None,
+    layouts: list[StatementLayout] | None = None,
+) -> StatementCheck:
+    """Whether a file could be read here, without reading it — its format, and its known layout.
 
     Asked before a PDF is sent out to be converted to CSV. The converter would read a scan or a
     photograph too, and a statement import does not accept those; checking here keeps the refusals
     what they have always been — a password, too many pages, no text — rather than letting whatever
-    the converter happens to accept decide.
+    the converter happens to accept decide. A PDF printed in a layout the caller knows is read here
+    instead, and never sent.
     """
     settings = settings or StatementParseSettings()
     file_format = _checked_format(content, settings)
 
     if file_format != "PDF":
-        return file_format
+        return StatementCheck(file_format)
 
     pdf = _open_pdf(content, settings)
 
     try:
-        if not any(_page_has_text(page) for page in pdf.pages):
-            raise NoTextLayerError("The PDF holds no text — it is a scan or a photograph.")
+        _require_text(pdf)
+
+        return StatementCheck(file_format, recognise(pdf, layouts or [], settings))
     finally:
         pdf.close()
-
-    return file_format
 
 
 def parse_statement(
     content: bytes,
     sheet: str | None = None,
     settings: StatementParseSettings | None = None,
+    layout: StatementLayout | None = None,
 ) -> ParsedStatement:
-    """Read a statement file of any supported format into rows."""
+    """Read a statement file of any supported format into rows — a PDF by its layout, when the
+    caller names the one `check_statement` recognised."""
     settings = settings or StatementParseSettings()
     file_format = _checked_format(content, settings)
 
@@ -663,6 +692,9 @@ def parse_statement(
 
     if file_format == "XLS":
         return _read_xls(content, sheet, settings)
+
+    if layout is not None:
+        return _read_pdf_by_layout(content, layout, settings)
 
     return _read_pdf(content, settings)
 

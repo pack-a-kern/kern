@@ -15,4 +15,7 @@ enum MappingSource: string
 {
     case PERSON = 'PERSON';
     case AI = 'AI';
+
+    /** A known statement layout's own form (`config/statement_layouts.php`): nobody had to guess. */
+    case LAYOUT = 'LAYOUT';
 }

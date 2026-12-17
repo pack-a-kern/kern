@@ -20,4 +20,23 @@ enum RowProposalSource: string
 
     /** Typed on the review screen, replacing whatever was proposed. */
     case PERSON = 'PERSON';
+
+    /** The taxpayer's own money moving, as a known statement layout names it (`OwnMoneyLines`). */
+    case LAYOUT = 'LAYOUT';
+
+    /**
+     * The sources no later round of suggestions may write over: a person's own answer, and what the
+     * statement itself says a line is. A model asked again has nothing to add to either.
+     *
+     * @return list<string>
+     */
+    public static function settled(): array
+    {
+        return [self::PERSON->value, self::LAYOUT->value];
+    }
+
+    public function isSettled(): bool
+    {
+        return in_array($this->value, self::settled(), true);
+    }
 }

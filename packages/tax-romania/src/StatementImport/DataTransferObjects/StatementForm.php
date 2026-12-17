@@ -48,6 +48,7 @@ final readonly class StatementForm
         'DD.MM.YY',
         'MM/DD/YYYY',
         'D MONTH YYYY',
+        'MONTH D, YYYY',
     ];
 
     /**
@@ -95,6 +96,8 @@ final readonly class StatementForm
         public array $referenceIn,
         public array $nonTransactionLines = [],
         public array $identityLabels = [],
+        /** The taxpayer's own money moving, where a known layout names it; null for any other form. */
+        public ?OwnMoneyLines $ownMoney = null,
     ) {
     }
 
@@ -152,6 +155,7 @@ final readonly class StatementForm
             referenceIn: StatementField::chain($reference['credit'] ?? null),
             nonTransactionLines: $strings('non_transaction_lines'),
             identityLabels: $strings('identity_labels'),
+            ownMoney: OwnMoneyLines::fromArray($raw['own_money'] ?? null),
         );
     }
 
@@ -181,6 +185,7 @@ final readonly class StatementForm
             ],
             'non_transaction_lines' => $this->nonTransactionLines,
             'identity_labels' => $this->identityLabels,
+            'own_money' => $this->ownMoney?->toArray(),
         ];
     }
 

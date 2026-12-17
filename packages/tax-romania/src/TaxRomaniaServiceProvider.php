@@ -102,6 +102,8 @@ final class TaxRomaniaServiceProvider extends ServiceProvider
         'fiscal_parameters',
         'spv',
         'statement_import',
+        // The statement layouts recognised by their header line and read without a model.
+        'statement_layouts',
         'subjects',
         'tax_romania',
         'wallet',
