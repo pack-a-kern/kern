@@ -157,6 +157,15 @@ export function useSharedAuth(): SharedAuth | null {
     };
 }
 
+/**
+ * Whether the signed-in account holds `permission`, from the list shared with every page. It decides what
+ * is drawn — a screen refused before its first request, instead of drawn and then replaced when the request
+ * comes back 403 — never what is allowed: every route checks its own.
+ */
+export function useHasPermission(permission: string): boolean {
+    return useSharedAuth()?.user.permissions.includes(permission) ?? false;
+}
+
 /** One taxpayer the switcher offers. */
 export interface SharedSubject {
     id: string;

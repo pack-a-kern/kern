@@ -43,6 +43,7 @@ import { describeApiFailure } from '../lib/apiErrors';
 import { ApiError } from '../lib/http';
 import { usePaging } from '../lib/sharedProps';
 import type { OperationTaskView, OperationsOverview, TaskRun } from '../types/operations';
+import { NoAccess } from './NoAccess';
 
 /**
  * The scheduled-task console.
@@ -214,7 +215,7 @@ export default function OperationTasks({ module }: { module?: string }): JSX.Ele
     if (forbidden) {
         // Just the body: the frame around it comes from the default export, so a refusal still
         // arrives with the heading that says what was refused and the navigation to leave by.
-        return <p className="note p-4">{t((d) => d.pages.adminOperations.forbidden)}</p>;
+        return <NoAccess message={t((d) => d.pages.adminOperations.forbidden)} />;
     }
 
     const taskName = (key: string): string => t((d) => d.pages.adminOperations.tasks.names[key] ?? key);

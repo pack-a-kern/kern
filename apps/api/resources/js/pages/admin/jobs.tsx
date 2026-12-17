@@ -44,6 +44,7 @@ import { describeApiFailure } from '../../lib/apiErrors';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { ApiError } from '../../lib/http';
 import type { QueueJob, QueueJobsPage } from '../../types/operations';
+import { NoAccess, RequirePermission } from '../../components/NoAccess';
 
 /** The four lists Horizon maintains. Each is its own Redis index; see `ReadQueueJobs`. */
 const STATUSES = ['all', 'pending', 'completed', 'failed'] as const;
@@ -189,7 +190,7 @@ function AdminJobsBody(): JSX.Element {
     if (forbidden) {
         // Just the body: the frame around it comes from the default export, so a refusal still
         // arrives with the heading that says what was refused and the navigation to leave by.
-        return <p className="note p-4">{t((d) => d.pages.adminJobs.forbidden)}</p>;
+        return <NoAccess message={t((d) => d.pages.adminJobs.forbidden)} />;
     }
 
     const queue = page?.queue ?? null;
@@ -540,7 +541,9 @@ export default function AdminJobs(): JSX.Element {
     return (
         <>
             <Page title={t((d) => d.pages.adminJobs.title)} lede={t((d) => d.pages.adminJobs.description)}>
-                <AdminJobsBody />
+                <RequirePermission permission="operations.view" message={t((d) => d.pages.adminJobs.forbidden)}>
+                    <AdminJobsBody />
+                </RequirePermission>
             </Page>
         </>
     );

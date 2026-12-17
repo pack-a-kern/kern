@@ -44,6 +44,7 @@ import { useTranslation } from '../i18n';
 import { describeApiFailure } from '../lib/apiErrors';
 import { ApiError } from '../lib/http';
 import type { AuditEvent, AuditSummary } from '../types/audit';
+import { NoAccess, RequirePermission } from '../components/NoAccess';
 
 /** Time ranges offered by the filter, as hours back from now. `null` is "everything". */
 const RANGES: Array<{ key: string; hours: number | null }> = [
@@ -200,7 +201,7 @@ function AdminAuditBody(): JSX.Element {
     if (forbidden) {
         // Just the body: the frame around it comes from the default export, so a refusal still
         // arrives with the heading that says what was refused and the navigation to leave by.
-        return <p className="note p-4">{t((d) => d.pages.adminAudit.forbidden)}</p>;
+        return <NoAccess message={t((d) => d.pages.adminAudit.forbidden)} />;
     }
 
     return (
@@ -515,7 +516,9 @@ export default function Audit(): JSX.Element {
     return (
         <>
             <Page title={t((d) => d.pages.adminAudit.title)} lede={t((d) => d.pages.adminAudit.description)}>
-                <AdminAuditBody />
+                <RequirePermission permission="audit.view" message={t((d) => d.pages.adminAudit.forbidden)}>
+                    <AdminAuditBody />
+                </RequirePermission>
             </Page>
         </>
     );

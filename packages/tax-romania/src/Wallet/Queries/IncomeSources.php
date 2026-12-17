@@ -14,12 +14,18 @@ use Kern\TaxRomania\Wallet\Models\TransactionSplit;
  * The tax engine knows an amount only by the split it was built from (`BuildTaxFactsFromLedger`), and may not
  * read the ledger (ADR 0001), so a screen asking "what is this 96,029 made of" comes here with those split ids.
  *
- * Three queries whatever the count — the splits, their transactions, their accounts — all inside the active
- * taxpayer's scope, so an id from another ledger finds nothing rather than somebody else's payer. The payer and
- * the account name are encrypted and decrypted here, for the taxpayer the request is already scoped to.
+ * Three queries a batch — the splits, their transactions, their accounts — all inside the active taxpayer's
+ * scope, so an id from another ledger finds nothing rather than somebody else's payer. The payer and the account
+ * name are encrypted and decrypted here, for the taxpayer the request is already scoped to.
  */
 final class IncomeSources
 {
+    /**
+     * Ids asked for per query. A year of dividends or crypto can run to thousands of payments, and one `IN` list
+     * of all of them meets the database's limit on bound parameters before it meets anything else.
+     */
+    public const int BATCH = 1000;
+
     /**
      * @param list<string> $splitIds
      *
@@ -28,10 +34,22 @@ final class IncomeSources
      */
     public function of(array $splitIds): array
     {
-        if ($splitIds === []) {
-            return [];
+        $sources = [];
+
+        foreach (array_chunk($splitIds, self::BATCH) as $batch) {
+            $sources += $this->batch($batch);
         }
 
+        return $sources;
+    }
+
+    /**
+     * @param list<string> $splitIds
+     *
+     * @return array<string, array{payer: string|null, account_id: string, account_name: string, account_kind: string}>
+     */
+    private function batch(array $splitIds): array
+    {
         /** @var array<string, string> $transactionOf */
         $transactionOf = TransactionSplit::query()
             ->whereKey($splitIds)

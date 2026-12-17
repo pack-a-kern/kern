@@ -59,7 +59,7 @@ use Kern\TaxRomania\Http\Controllers\Subjects\UpdateSubjectAvatarController;
 use Kern\TaxRomania\Http\Controllers\TaxEngine\AssessFiscalYearController;
 use Kern\TaxRomania\Http\Controllers\TaxEngine\ExportAssessmentController;
 use Kern\TaxRomania\Http\Controllers\TaxEngine\FinaliseFiscalYearController;
-use Kern\TaxRomania\Http\Controllers\TaxEngine\ShowAssessmentLineSourcesController;
+use Kern\TaxRomania\Http\Controllers\TaxEngine\ShowAssessmentIncomeSourcesController;
 use Kern\TaxRomania\Http\Controllers\TaxEngine\ShowFiscalYearAssessmentController;
 use Kern\TaxRomania\Http\Controllers\TaxEngine\UnlockFiscalYearController;
 use Kern\TaxRomania\Http\Controllers\Wallet\AddHoldingController;
@@ -377,10 +377,10 @@ Route::prefix('v1/subjects/{subject}')->middleware(['auth:web', 'tax-subject'])-
     Route::get('tax/assessments/export', ExportAssessmentController::class)->whereUuid('subject');
 
     /*
-     * What one line's income is made of — by kind, payer and account. No step-up: it explains figures the
+     * What the year's income is made of — by kind, payer and account. No step-up: it explains figures the
      * screen above already shows, for the taxpayer the group is scoped to.
      */
-    Route::get('tax/assessments/sources', ShowAssessmentLineSourcesController::class)->whereUuid('subject');
+    Route::get('tax/assessments/sources', ShowAssessmentIncomeSourcesController::class)->whereUuid('subject');
 
     Route::post('tax/assessments', AssessFiscalYearController::class)
         ->middleware('verify-recent')

@@ -409,39 +409,6 @@ export default function WalletTransactions(): JSX.Element {
         );
     }
 
-    if (tagId !== '') {
-        chip(
-            'tag',
-            t((d) => d.pages.walletTransactions.filters.labelTag),
-            tags.find((tag) => tag.id === tagId)?.name ?? '',
-            () => {
-                setTagId('');
-            },
-        );
-    }
-
-    if (currency !== '') {
-        chip(
-            'currency',
-            t((d) => d.pages.walletTransactions.filters.labelCurrency),
-            currency,
-            () => {
-                setCurrency('');
-            },
-        );
-    }
-
-    if (amountSet) {
-        chip(
-            'amount',
-            t((d) => d.pages.walletTransactions.filters.labelAmount),
-            amountRangeLabel(amountRange, locale, t),
-            () => {
-                setAmountRange(ANY_AMOUNT);
-            },
-        );
-    }
-
     if (direction !== '') {
         chip(
             'direction',
@@ -466,6 +433,39 @@ export default function WalletTransactions(): JSX.Element {
                 : t((d) => d.pages.walletTransactions.categories[classification] ?? classification),
             () => {
                 setClassification('all');
+            },
+        );
+    }
+
+    if (currency !== '') {
+        chip(
+            'currency',
+            t((d) => d.pages.walletTransactions.filters.labelCurrency),
+            currency,
+            () => {
+                setCurrency('');
+            },
+        );
+    }
+
+    if (tagId !== '') {
+        chip(
+            'tag',
+            t((d) => d.pages.walletTransactions.filters.labelTag),
+            tags.find((tag) => tag.id === tagId)?.name ?? '',
+            () => {
+                setTagId('');
+            },
+        );
+    }
+
+    if (amountSet) {
+        chip(
+            'amount',
+            t((d) => d.pages.walletTransactions.filters.labelAmount),
+            amountRangeLabel(amountRange, locale, t),
+            () => {
+                setAmountRange(ANY_AMOUNT);
             },
         );
     }
@@ -1217,49 +1217,6 @@ export default function WalletTransactions(): JSX.Element {
                                                     )}
                                                 />
                                             </Field>
-                                            <Field label={t((d) => d.pages.walletTransactions.filters.labelTag)}>
-                                                <PanelSelect
-                                                    className="w-full"
-                                                    icon={<TagIcon className="size-3.5" aria-hidden="true" />}
-                                                    searchable
-                                                    value={tagId}
-                                                    placeholder={t((d) => d.pages.walletTransactions.filters.allTags)}
-                                                    emptyLabel={t((d) => d.pages.walletTransactions.filters.allTags)}
-                                                    onValueChange={(next) => {
-                                                        narrow(() => {
-                                                            setTagId(next);
-                                                        });
-                                                    }}
-                                                    options={tags.map((tag) => ({ value: tag.id, label: tag.name }))}
-                                                />
-                                            </Field>
-                                            <Field label={t((d) => d.pages.walletTransactions.filters.labelCurrency)}>
-                                                <PanelSelect
-                                                    className="w-full"
-                                                    icon={<Coins className="size-3.5" aria-hidden="true" />}
-                                                    value={currency}
-                                                    placeholder={t(
-                                                        (d) => d.pages.walletTransactions.filters.allCurrencies,
-                                                    )}
-                                                    emptyLabel={t(
-                                                        (d) => d.pages.walletTransactions.filters.allCurrencies,
-                                                    )}
-                                                    onValueChange={(next) => {
-                                                        narrow(() => {
-                                                            setCurrency(next);
-                                                        });
-                                                    }}
-                                                    /* The currencies with rows under the other
-                                                       filters, and the chosen one whatever the list
-                                                       says — as for the banks above. */
-                                                    options={[
-                                                        ...new Set([
-                                                            ...(currency === '' ? [] : [currency]),
-                                                            ...(page?.currenciesInUse ?? []),
-                                                        ]),
-                                                    ].map((code) => ({ value: code, label: code }))}
-                                                />
-                                            </Field>
                                             <Field label={t((d) => d.pages.walletTransactions.filters.labelDirection)}>
                                                 <PanelSelect
                                                     className="w-full"
@@ -1332,6 +1289,49 @@ export default function WalletTransactions(): JSX.Element {
                                                             ),
                                                         })),
                                                     ]}
+                                                />
+                                            </Field>
+                                            <Field label={t((d) => d.pages.walletTransactions.filters.labelCurrency)}>
+                                                <PanelSelect
+                                                    className="w-full"
+                                                    icon={<Coins className="size-3.5" aria-hidden="true" />}
+                                                    value={currency}
+                                                    placeholder={t(
+                                                        (d) => d.pages.walletTransactions.filters.allCurrencies,
+                                                    )}
+                                                    emptyLabel={t(
+                                                        (d) => d.pages.walletTransactions.filters.allCurrencies,
+                                                    )}
+                                                    onValueChange={(next) => {
+                                                        narrow(() => {
+                                                            setCurrency(next);
+                                                        });
+                                                    }}
+                                                    /* The currencies with rows under the other
+                                                       filters, and the chosen one whatever the list
+                                                       says — as for the banks above. */
+                                                    options={[
+                                                        ...new Set([
+                                                            ...(currency === '' ? [] : [currency]),
+                                                            ...(page?.currenciesInUse ?? []),
+                                                        ]),
+                                                    ].map((code) => ({ value: code, label: code }))}
+                                                />
+                                            </Field>
+                                            <Field label={t((d) => d.pages.walletTransactions.filters.labelTag)}>
+                                                <PanelSelect
+                                                    className="w-full"
+                                                    icon={<TagIcon className="size-3.5" aria-hidden="true" />}
+                                                    searchable
+                                                    value={tagId}
+                                                    placeholder={t((d) => d.pages.walletTransactions.filters.allTags)}
+                                                    emptyLabel={t((d) => d.pages.walletTransactions.filters.allTags)}
+                                                    onValueChange={(next) => {
+                                                        narrow(() => {
+                                                            setTagId(next);
+                                                        });
+                                                    }}
+                                                    options={tags.map((tag) => ({ value: tag.id, label: tag.name }))}
                                                 />
                                             </Field>
                                             <Field label={t((d) => d.pages.walletTransactions.filters.labelAmount)}>

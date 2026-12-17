@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\Feature\TaxRomania\TaxEngine\AssessmentLineSourcesTest;
+namespace Tests\Feature\TaxRomania\TaxEngine\AssessmentIncomeSourcesTest;
 
 use Illuminate\Support\Facades\Artisan;
 use Kern\Platform\Identity\Models\User;
@@ -14,10 +14,11 @@ use Kern\TaxRomania\Wallet\Enums\TransactionClassificationStatus;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
 use Kern\TaxRomania\Wallet\Models\TransactionSplit;
+use Kern\TaxRomania\Wallet\Queries\IncomeSources;
 
 /**
- * What one assessment line's income is made of (`ShowAssessmentLineSourcesController`): each kind by payer and
- * account, exactly the amounts the line's rule counted.
+ * What a year's assessed income is made of (`ShowAssessmentIncomeSourcesController`): each kind by payer and
+ * account, exactly the amounts the lines' rules counted, each payment once.
  */
 beforeEach(function (): void {
     seedRuleParameters();
@@ -46,12 +47,12 @@ function receive(FinancialAccount $account, string $payer, string $category, int
     ]);
 }
 
-function sourcesUrl(string $subjectId, string $taxCode = 'CASS', string $categoryCode = 'OTHER_INCOME'): string
+function sourcesUrl(string $subjectId): string
 {
-    return "/api/v1/subjects/{$subjectId}/tax/assessments/sources?fiscal_year=2026&tax_code={$taxCode}&category_code={$categoryCode}";
+    return "/api/v1/subjects/{$subjectId}/tax/assessments/sources?fiscal_year=2026";
 }
 
-it('names each kind of income by payer and account, adding up to the line it explains', function (): void {
+it('names each kind of income by payer and account, each payment once however many lines counted it', function (): void {
     $subject = assessableSubject();
     $broker = FinancialAccountFactory::new()->createOne(['tax_subject_id' => $subject->id, 'display_name_ciphertext' => 'Broker']);
     $bank = FinancialAccountFactory::new()->createOne(['tax_subject_id' => $subject->id, 'display_name_ciphertext' => 'Current']);
@@ -60,15 +61,15 @@ it('names each kind of income by payer and account, adding up to the line it exp
     // The same payer typed differently on another statement line is still one row.
     receive($broker, 'EXEMPLU SA', 'DIVIDENDS', 1_000_000, '2026-09-10');
     receive($bank, 'Banca Exemplu', 'DIVIDENDS_INTEREST', 300_000);
-    // Independent income has its own contribution: not part of this line, so not in its table.
-    receive($bank, 'Client Exemplu', 'FREELANCE', 500_000);
+    // Rent is taxed on its own line and counted again for the health contribution: still one payment here.
+    receive($bank, 'Chiriaș Exemplu', 'RENT', 900_000);
 
     app(AssessFiscalYear::class)($subject->id, 2026);
 
-    /** @var array{sources: list<array{ron_minor: int}&array<string, mixed>>} $answer */
+    /** @var array{sources: list<array<string, mixed>>} $answer */
     $answer = $this->actingAs(subjectOwner())->getJson(sourcesUrl($subject->id))->assertOk()->json();
 
-    expect($answer['sources'])->toHaveCount(2)
+    expect($answer['sources'])->toHaveCount(3)
         ->and($answer['sources'][0])->toMatchArray([
             'category_code' => 'DIVIDENDS',
             'payer' => 'Exemplu SA',
@@ -82,20 +83,23 @@ it('names each kind of income by payer and account, adding up to the line it exp
             'account_name' => 'Current',
             'count' => 1,
             'ron_minor' => 300_000,
+        ])
+        ->and($answer['sources'][2])->toMatchArray([
+            'category_code' => 'RENT',
+            'payer' => 'Chiriaș Exemplu',
+            'count' => 1,
+            'ron_minor' => 900_000,
         ]);
 
-    // The very figure the screen shows as the line's income.
-    /** @var list<array{category_code: string, income_minor: int, trace: array<string, mixed>}> $lines */
+    // The ids stay behind: the screen asks for them by name, here.
+    /** @var list<array{trace: array<string, mixed>}> $lines */
     $lines = $this->actingAs(subjectOwner())
         ->getJson("/api/v1/subjects/{$subject->id}/tax/assessments?fiscal_year=2026")
         ->json('assessment.lines');
-    $line = collect($lines)->firstWhere('category_code', 'OTHER_INCOME');
-    expect($line)->not->toBeNull();
-    assert($line !== null);
 
-    expect($line['income_minor'])->toBe(array_sum(array_column($answer['sources'], 'ron_minor')))
-        // The ids stay behind: the screen asks for them by name, here.
-        ->and($line['trace'])->not->toHaveKey('fact_ids');
+    foreach ($lines as $line) {
+        expect($line['trace'])->not->toHaveKey('fact_ids');
+    }
 });
 
 it('still counts an amount whose transaction has since been deleted, and says so', function (): void {
@@ -112,7 +116,28 @@ it('still counts an amount whose transaction has since been deleted, and says so
     expect($answer['sources'][0])->toMatchArray(['payer' => null, 'account_id' => null, 'ron_minor' => 400_000]);
 });
 
-it('answers null for a line computed before lines recorded what they counted', function (): void {
+it('counts every payment of a year larger than one batch of ids', function (): void {
+    $subject = assessableSubject();
+    $account = FinancialAccountFactory::new()->createOne(['tax_subject_id' => $subject->id]);
+
+    foreach (range(1, IncomeSources::BATCH + 1) as $ignored) {
+        receive($account, 'Exemplu SA', 'DIVIDENDS', 100);
+    }
+
+    app(AssessFiscalYear::class)($subject->id, 2026);
+
+    /** @var array{sources: list<array<string, mixed>>} $answer */
+    $answer = $this->actingAs(subjectOwner())->getJson(sourcesUrl($subject->id))->assertOk()->json();
+
+    expect($answer['sources'])->toHaveCount(1)
+        ->and($answer['sources'][0])->toMatchArray([
+            'payer' => 'Exemplu SA',
+            'count' => IncomeSources::BATCH + 1,
+            'ron_minor' => (IncomeSources::BATCH + 1) * 100,
+        ]);
+});
+
+it('answers null for a year computed before lines recorded what they counted', function (): void {
     $subject = assessableSubject();
     $account = FinancialAccountFactory::new()->createOne(['tax_subject_id' => $subject->id]);
     receive($account, 'Exemplu SA', 'DIVIDENDS', 400_000);
@@ -126,12 +151,10 @@ it('answers null for a line computed before lines recorded what they counted', f
     $this->actingAs(subjectOwner())->getJson(sourcesUrl($subject->id))->assertOk()->assertExactJson(['sources' => null]);
 });
 
-it('finds nothing for a year never assessed or a line it does not have', function (): void {
+it('finds nothing for a year never assessed', function (): void {
     $subject = assessableSubject();
-    $this->actingAs(subjectOwner())->getJson(sourcesUrl($subject->id))->assertNotFound();
 
-    app(AssessFiscalYear::class)($subject->id, 2026);
-    $this->actingAs(subjectOwner())->getJson(sourcesUrl($subject->id, 'CASS', 'NOT_A_CATEGORY'))->assertNotFound();
+    $this->actingAs(subjectOwner())->getJson(sourcesUrl($subject->id))->assertNotFound();
 });
 
 it('shows one taxpayer\'s payers to nobody outside that taxpayer', function (): void {

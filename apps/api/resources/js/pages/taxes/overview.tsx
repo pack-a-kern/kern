@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useState, type JSX } from 'react';
-import type { ChartConfiguration } from 'chart.js';
+import { useEffect, useState, type JSX } from 'react';
 import {
-    ArrowRight,
     Calculator,
+    ChevronDown,
+    ChevronRight,
     CalendarDays,
-    ChartPie,
     Download,
     EllipsisVertical,
     FileText,
     HeartPulse,
+    Info,
     Landmark,
+    Layers,
     Lock,
     LockOpen,
     PiggyBank,
@@ -19,8 +20,8 @@ import {
     Wallet,
 } from 'lucide-react';
 
-import { Chart } from '../../components/Chart';
 import { IncomeSources } from '../../components/taxes/IncomeSources';
+import { PaymentDue } from '../../components/taxes/PaymentDue';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -28,7 +29,7 @@ import {
     DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip';
-import { IconBadge, Kpi, Page, Panel, PanelButton, PanelSelect, Pill } from '../../components/panel';
+import { IconBadge, Kpi, Page, Panel, PanelButton, PanelSelect, Pill, Status } from '../../components/panel';
 import { TaxMascotEmpty } from '../../components/TaxMascot';
 import { useRememberedState } from '../../hooks/useRememberedState';
 import { useTranslation } from '../../i18n';
@@ -36,6 +37,7 @@ import { reportApiFailure } from '../../lib/apiErrors';
 import { formatAmount, formatCompact, formatDateTime, formatPercent } from '../../lib/format';
 import { apiRequest, apiRequestBinary } from '../../lib/http';
 import { useActiveSubjectId } from '../../hooks/useActiveSubjectId';
+import { splitByCounting, taxesInOrder } from '../../lib/taxLines';
 import { themeColor } from '../../lib/themeColor';
 import { obj, str } from '../../lib/json';
 
@@ -54,15 +56,9 @@ interface Line {
     taxMinor: number;
     explanationKey: string;
     /**
-     * What the rule summed before anything else — the income this figure came from.
-     *
-     * Shown because the first version of this screen displayed a base of 103,800 and nothing about the 475,690
-     * behind it, so a contribution the rule describes as "a percentage of the threshold, not of what you
-     * earned" appeared with no sign of what was earned.
-     *
-     * Minor units, formatted here like every other amount. It used to arrive pre-formatted by the engine's
-     * `Money`, which writes a fixed machine form — so the row read `2177598.46 RON` next to `2.177.598,46 RON`,
-     * the same currency written two ways on one line.
+     * What the rule summed before anything else — the income this figure came from, shown beside the base so a
+     * contribution on a threshold still says what was earned. Minor units, formatted here like every other
+     * amount.
      */
     incomeMinor: number | null;
     /** How the rule got from that income to the base, as the step recorded it. */
@@ -89,56 +85,6 @@ interface Assessment {
     composition: { taxCode: string; minor: number; share: string }[];
     /** The year's income, from the facts — where each income exists exactly once. */
     incomeAssessedMinor: number;
-}
-
-/**
- * The taxes, in the order a person meets them, with the components of each.
- *
- * Grouping is the point of this screen rather than decoration. Six rules produce six rows, but a taxpayer owes
- * three taxes — and the same freelance income appears in three of those rows, which is what made an earlier
- * version read as though 2.1 million had been earned three times over. Grouped, each tax states its total once
- * and the rows beneath it are the parts, which is also how the obligation is actually paid.
- */
-const TAX_ORDER = ['INCOME_TAX', 'CAS', 'CASS'] as const;
-
-interface Group {
-    taxCode: string;
-    /** The engine's own total for this tax, in minor units. */
-    totalMinor: number;
-    components: Line[];
-}
-
-function grouped(assessment: Assessment): Group[] {
-    const seen = new Map<string, Line[]>();
-
-    for (const line of assessment.lines) {
-        const components = seen.get(line.taxCode);
-
-        if (components === undefined) {
-            seen.set(line.taxCode, [line]);
-        } else {
-            components.push(line);
-        }
-    }
-
-    return [...seen.keys()]
-        .sort((left, right) => {
-            // Known taxes in a chosen order, anything new after them alphabetically rather than dropped: a tax
-            // this screen has not been taught about must still be shown, or a figure goes missing silently.
-            const leftRank = TAX_ORDER.indexOf(left as (typeof TAX_ORDER)[number]);
-            const rightRank = TAX_ORDER.indexOf(right as (typeof TAX_ORDER)[number]);
-
-            if (leftRank === -1 && rightRank === -1) {
-                return left.localeCompare(right);
-            }
-
-            return (leftRank === -1 ? TAX_ORDER.length : leftRank) - (rightRank === -1 ? TAX_ORDER.length : rightRank);
-        })
-        .map((taxCode) => ({
-            taxCode,
-            totalMinor: assessment.totals[taxCode] ?? 0,
-            components: seen.get(taxCode) ?? [],
-        }));
 }
 
 function int(row: Record<string, unknown>, key: string): number {
@@ -220,35 +166,41 @@ function componentName(taxCode: string, categoryCode: string, t: ReturnType<type
 }
 
 /**
- * One line under its tax, read top to bottom as the rule worked: what it is and what it owes, then the sum —
- * income, the part taxed, the rate — as small figures, then the rule's own words for why.
+ * One line that counted something, as a small card: which tax and which income, what the rule concluded as
+ * badges, then three figures — the income, the part taxed at its rate, what is due — and the rule's own words.
  *
- * The sum is left out when there is no income: three zeros and a rate say nothing the sentence does not. Below
- * a threshold only the income is shown, because a base of nothing is the threshold's doing, not a figure.
+ * Only lines with income or a figure owed come here; the rest fold under "other rules checked", because a
+ * column of zeros was most of what this card used to say.
  */
-function TaxLineRow({
-    line,
-    subjectId,
-    fiscalYear,
-}: {
-    line: Line;
-    subjectId: string | null;
-    fiscalYear: number;
-}): JSX.Element {
+function TaxLineCard({ line }: { line: Line }): JSX.Element {
     const { t, locale } = useTranslation();
     const ron = (minor: number): string => formatAmount(minor / 100, 'RON', locale);
-    const earned = line.incomeMinor !== null && line.incomeMinor !== 0;
     const wages = line.baseReached?.threshold_in_wages;
     const quota = line.baseReached?.quota === undefined ? null : line.baseReached;
+    const badge = taxBadgeStyle(line.taxCode);
 
     return (
-        <div className="tax-component flex-wrap">
-            <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <p className="text-xs font-semibold">{componentName(line.taxCode, line.categoryCode, t)}</p>
-                    {/* Why the base is not the income — the step people most want to see, and the reason two
-                        different incomes can owe the same. */}
-                    {wages === undefined || wages === 'none' ? null : (
+        <article className="tax-line">
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                {/* The card's own tax, in its colour on its ground: the summary's mark, made the card's. */}
+                <span className="tax-group-mark" style={badge} aria-hidden="true">
+                    {taxIcon(line.taxCode)}
+                </span>
+                <div className="min-w-0 flex-1">
+                    <p className="eyebrow" style={{ color: taxWash(line.taxCode, 1) }}>
+                        {taxName(line.taxCode, t)}
+                    </p>
+                    <h4 className="mt-0.5 text-sm font-semibold">
+                        {componentName(line.taxCode, line.categoryCode, t)}
+                    </h4>
+                </div>
+                {/* Why the base is not the income — the step people most want to see, and the reason two
+                    different incomes can owe the same. Beside the name while there is room; on a phone under it,
+                    indented to the name, so a long name is not squeezed into a column beside the badge. */}
+                <div className="flex flex-wrap justify-end gap-1.5 max-sm:basis-full max-sm:justify-start max-sm:pl-11">
+                    {wages === undefined ? null : wages === 'none' ? (
+                        <Pill>{t((d) => d.pages.taxes.belowThreshold)}</Pill>
+                    ) : (
                         <Pill tone="accent">{t((d) => d.pages.taxes.thresholdReached).replace('{wages}', wages)}</Pill>
                     )}
                     {quota === null ? null : (
@@ -262,55 +214,44 @@ function TaxLineRow({
                         </Pill>
                     )}
                 </div>
-
-                {!earned ? null : (
-                    <div className="tax-figures">
-                        <span className="tax-chip">
-                            <span>{t((d) => d.pages.taxes.componentIncome)}</span>
-                            <b>{ron(line.incomeMinor ?? 0)}</b>
-                        </span>
-                        {line.taxableBaseMinor === 0 ? null : (
-                            <>
-                                <ArrowRight className="tax-op size-3" aria-hidden="true" />
-                                <span className="tax-chip">
-                                    <span>{t((d) => d.pages.taxes.componentBase)}</span>
-                                    <b>{ron(line.taxableBaseMinor)}</b>
-                                </span>
-                                {line.rateDecimal === null ? null : (
-                                    <>
-                                        <span className="tax-op" aria-hidden="true">
-                                            ×
-                                        </span>
-                                        <span className="tax-chip">
-                                            <b>{formatPercent(Number(line.rateDecimal), locale)}</b>
-                                        </span>
-                                    </>
-                                )}
-                            </>
-                        )}
-                    </div>
-                )}
-
-                {/* The rule's own words for what it concluded. A figure arriving with its reasoning is the
-                    point of this engine, so the reasoning stays — below the figures it explains. */}
-                <p className="note mt-1.5">{t((d) => d.taxExplanations)[line.explanationKey] ?? line.explanationKey}</p>
             </div>
 
-            {/* Quiet beside the section's badge: a component is part of that total, not a second headline. A
-                nil is muted, because a line owing nothing should not draw the eye. */}
-            <span className={line.taxMinor === 0 ? 'money-badge money-badge-nil' : 'money-badge money-badge-quiet'}>
-                {ron(line.taxMinor)}
-            </span>
+            {/* The sum as it was worked, left to right: what came in, the part the law taxes, what that comes
+                to. One strip with steps between rather than three loose figures, and the last in the tax's own
+                colour — it is the one the card is about. */}
+            <dl className="tax-line-figures">
+                <div>
+                    <dt>{t((d) => d.pages.taxes.componentIncome)}</dt>
+                    <dd>{line.incomeMinor === null ? '—' : ron(line.incomeMinor)}</dd>
+                </div>
+                {/* The part the law taxes, a first wash of the tax's colour; what is due, a deeper one. */}
+                <div style={{ background: taxWash(line.taxCode, 0.05) }}>
+                    <ChevronRight className="tax-line-step" aria-hidden="true" />
+                    <dt>
+                        {t((d) => d.pages.taxes.componentBase)}
+                        {line.rateDecimal === null ? null : (
+                            <span className="tax-line-rate">{formatPercent(Number(line.rateDecimal), locale)}</span>
+                        )}
+                    </dt>
+                    <dd>{ron(line.taxableBaseMinor)}</dd>
+                </div>
+                <div
+                    className="tax-line-due"
+                    style={line.taxMinor === 0 ? undefined : { background: badge.background }}
+                >
+                    <ChevronRight className="tax-line-step" aria-hidden="true" />
+                    <dt>{t((d) => d.pages.taxes.componentDue)}</dt>
+                    <dd style={line.taxMinor === 0 ? undefined : { color: badge.color }}>{ron(line.taxMinor)}</dd>
+                </div>
+            </dl>
 
-            {!earned || subjectId === null ? null : (
-                <IncomeSources
-                    subjectId={subjectId}
-                    year={fiscalYear}
-                    taxCode={line.taxCode}
-                    categoryCode={line.categoryCode}
-                />
-            )}
-        </div>
+            {/* The rule's own words for what it concluded. A figure arriving with its reasoning is the point of
+                this engine, so the reasoning stays — under the figures it explains. */}
+            <p className="tax-line-why">
+                <Info className="size-3.5 shrink-0" aria-hidden="true" />
+                {t((d) => d.taxExplanations)[line.explanationKey] ?? line.explanationKey}
+            </p>
+        </article>
     );
 }
 
@@ -329,20 +270,10 @@ function taxName(taxCode: string, t: ReturnType<typeof useTranslation>['t']): st
 }
 
 /**
- * Taxes — what a year's recorded income comes to.
- *
- * Replaces a placeholder that said the engine was blocked on a dataset. It no longer is: the parameters are
- * approved, three rules are registered, and this is the button that runs them.
- *
- * Every assessment it produces is a draft, which the status says plainly. The facts behind it are proposed —
- * they rest on how somebody categorised a bank line — and the rule versions are candidates until a person
- * approves them, so nothing here is fileable and the screen should not imply otherwise.
- */
-/**
  * A colour per tax, in a fixed order.
  *
  * Identity, not magnitude: these are three different obligations, paid separately, and a reader picks one out
- * of the legend by its hue. Shades of a single colour said "parts of one quantity", which is true of the total
+ * of the summary by its hue. Shades of a single colour said "parts of one quantity", which is true of the total
  * and useless for telling pension from health at a glance.
  *
  * Fixed per tax rather than by rank, so a year where health exceeds income tax does not repaint both. The
@@ -354,27 +285,43 @@ const TAX_TINTS: Record<string, [string, number]> = {
     CAS: ['--success', 0.8],
 };
 
+/** A tax's token and share-bar strength, with a neutral for one this screen has not been taught about. */
+function tint(taxCode: string): [string, number] {
+    return TAX_TINTS[taxCode] ?? ['--muted-foreground', 0.35];
+}
+
 /** A tax's colour for its mark's glyph. The ground comes from the stylesheet, as every other mark's does. */
 function taxMarkStyle(taxCode: string): { color: string } {
-    const [token] = TAX_TINTS[taxCode] ?? ['--muted-foreground', 0.35];
+    return { color: themeColor(tint(taxCode)[0]) };
+}
 
-    return { color: themeColor(token) };
+/** A tax's hue held back to `alpha`, for a ground under its own figures. */
+function taxWash(taxCode: string, alpha: number): string {
+    return themeColor(tint(taxCode)[0], alpha);
 }
 
 /** A tax's colour as a badge: its hue for the text, the same hue held well back for the ground. */
 function taxBadgeStyle(taxCode: string): { background: string; color: string } {
-    const [token] = TAX_TINTS[taxCode] ?? ['--muted-foreground', 0.35];
-
-    return { background: themeColor(token, 0.12), color: themeColor(token) };
+    return { background: taxWash(taxCode, 0.12), color: taxWash(taxCode, 1) };
 }
 
-/** A tax's colour, with a neutral for one this screen has not been taught about. */
-function sliceTint(taxCode: string): string {
-    const [token, alpha] = TAX_TINTS[taxCode] ?? ['--muted-foreground', 0.35];
+/** A tax's colour for its share bar. */
+function shareTint(taxCode: string): string {
+    const [token, alpha] = tint(taxCode);
 
     return themeColor(token, alpha);
 }
 
+/**
+ * Taxes — what a year's recorded income comes to.
+ *
+ * Replaces a placeholder that said the engine was blocked on a dataset. It no longer is: the parameters are
+ * approved, three rules are registered, and this is the button that runs them.
+ *
+ * Every assessment it produces is a draft, which the status says plainly. The facts behind it are proposed —
+ * they rest on how somebody categorised a bank line — and the rule versions are candidates until a person
+ * approves them, so nothing here is fileable and the screen should not imply otherwise.
+ */
 export default function TaxesOverview(): JSX.Element {
     const { t, locale } = useTranslation();
     const subjectId = useActiveSubjectId();
@@ -398,9 +345,9 @@ export default function TaxesOverview(): JSX.Element {
     const [working, setWorking] = useState(false);
 
     const assessment = loaded !== null && loaded.year === year ? loaded.assessment : null;
+    // Split once: the cards take the lines that count, the fold the rest, and the fold's count is its length.
+    const lines = splitByCounting(assessment?.lines ?? []);
     const loading = subjectId !== null && (loaded === null || loaded.year !== year);
-
-    const composition = useMemo(() => assessment?.composition ?? [], [assessment]);
 
     /*
      * The assessment already on file for this year.
@@ -443,45 +390,6 @@ export default function TaxesOverview(): JSX.Element {
             current = false;
         };
     }, [subjectId, year]);
-
-    /*
-     * Rebuilt only when the figures change — Chart.js keeps the object it is handed, so a new one on every
-     * render redraws continuously.
-     */
-    const compositionConfig = useMemo<ChartConfiguration>(
-        () => ({
-            type: 'doughnut',
-            data: {
-                labels: composition.map((slice) => slice.taxCode),
-                datasets: [
-                    composition.length === 0
-                        ? {
-                              // Nothing to divide: the track the slices would sit on, in the neutral ground,
-                              // so the card reads as "empty" rather than as a ring that failed to draw.
-                              data: [1],
-                              backgroundColor: [themeColor('--muted')],
-                              borderWidth: 0,
-                          }
-                        : {
-                              // Each tax's share of the bill, as the server divided it.
-                              data: composition.map((slice) => Number(slice.share)),
-                              backgroundColor: composition.map((slice) => sliceTint(slice.taxCode)),
-                              // A ring of the surface between slices, so two shares read as two rather than as
-                              // one wide one where their edges meet.
-                              borderColor: themeColor('--card'),
-                              borderWidth: 2,
-                          },
-                ],
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                cutout: '70%',
-                plugins: { legend: { display: false }, tooltip: { enabled: false } },
-            },
-        }),
-        [composition],
-    );
 
     /**
      * A year that has ended. 2026 cannot be final while income may still arrive in it. The server's list
@@ -842,126 +750,125 @@ export default function TaxesOverview(): JSX.Element {
                         <div className="grid items-start gap-4 xl:grid-cols-[1.7fr_1fr]">
                             <div className="flex min-w-0 flex-col gap-4">
                                 {/*
-                                    One card, the taxes as sections inside it. Three cards for three taxes put
-                                    a border around each figure and read as three unrelated screens; the
-                                    grouping is the point, and a section heading carries it without a frame.
+                                    The bill first, one row a tax with its share, then only the lines that read
+                                    some income or owe something, each as a card. Lines that checked and found
+                                    nothing fold away at the end: they are still worth knowing were checked,
+                                    not worth a row of zeros each.
                                 */}
                                 <Panel
                                     title={t((d) => d.pages.taxes.breakdownTitle)}
                                     description={t((d) => d.pages.taxes.breakdownHint)}
                                     icon={<Receipt className="size-4" />}
                                     aside={
-                                        <span className="note">
-                                            {t((d) => d.pages.taxes.entryCount).replace(
-                                                '{count}',
-                                                String(assessment.lines.length),
-                                            )}
-                                        </span>
+                                        assessment.totalOwedMinor === 0 ? (
+                                            <Status tone="ok">{t((d) => d.pages.taxes.nothingDue)}</Status>
+                                        ) : (
+                                            <Status tone="warn">
+                                                {t((d) => d.pages.taxes.amountDue).replace(
+                                                    '{amount}',
+                                                    formatAmount(assessment.totalOwedMinor / 100, 'RON', locale),
+                                                )}
+                                            </Status>
+                                        )
                                     }
                                 >
-                                    {grouped(assessment).map((group) => (
-                                        <section className="tax-group" key={group.taxCode}>
-                                            <div className="tax-group-head">
-                                                <span
-                                                    className="tax-group-mark"
-                                                    style={taxMarkStyle(group.taxCode)}
-                                                    aria-hidden="true"
-                                                >
-                                                    {taxIcon(group.taxCode)}
-                                                </span>
-                                                <h3 className="text-xs font-semibold">{taxName(group.taxCode, t)}</h3>
-                                                <span className="money-badge" style={taxBadgeStyle(group.taxCode)}>
-                                                    {formatAmount(group.totalMinor / 100, 'RON', locale)}
-                                                </span>
-                                            </div>
+                                    <div className="tax-summary">
+                                        {taxesInOrder(assessment.lines, assessment.totals).map((group) => {
+                                            const share = assessment.composition.find(
+                                                (slice) => slice.taxCode === group.taxCode,
+                                            )?.share;
 
-                                            {group.components.map((line) => (
-                                                <TaxLineRow
-                                                    key={`${line.taxCode}-${line.categoryCode}`}
-                                                    line={line}
-                                                    subjectId={subjectId}
-                                                    fiscalYear={assessment.fiscalYear}
-                                                />
-                                            ))}
-                                        </section>
+                                            return (
+                                                <div className="tax-summary-row" key={group.taxCode}>
+                                                    <span
+                                                        className="tax-group-mark"
+                                                        style={taxMarkStyle(group.taxCode)}
+                                                        aria-hidden="true"
+                                                    >
+                                                        {taxIcon(group.taxCode)}
+                                                    </span>
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="text-xs font-semibold">
+                                                            {taxName(group.taxCode, t)}
+                                                        </p>
+                                                        {/* Its part of the bill, drawn: what the ring used
+                                                            to show, without a chart for three numbers. */}
+                                                        <div className="tax-share" aria-hidden="true">
+                                                            <span
+                                                                style={{
+                                                                    width: `${String(Number(share ?? '0') * 100)}%`,
+                                                                    background: shareTint(group.taxCode),
+                                                                }}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                    {share === undefined ? null : (
+                                                        <span className="note tabular-nums">
+                                                            {formatPercent(Number(share), locale)}
+                                                        </span>
+                                                    )}
+                                                    <span
+                                                        className={
+                                                            group.totalMinor === 0
+                                                                ? 'money-badge money-badge-nil'
+                                                                : 'money-badge'
+                                                        }
+                                                        style={
+                                                            group.totalMinor === 0
+                                                                ? undefined
+                                                                : taxBadgeStyle(group.taxCode)
+                                                        }
+                                                    >
+                                                        {formatAmount(group.totalMinor / 100, 'RON', locale)}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })}
+                                        <div className="tax-summary-total">
+                                            <span>{t((d) => d.pages.taxes.totalOwedLabel)}</span>
+                                            <span className="tabular-nums">
+                                                {formatAmount(assessment.totalOwedMinor / 100, 'RON', locale)}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {lines.counting.map((line) => (
+                                        <TaxLineCard key={`${line.taxCode}-${line.categoryCode}`} line={line} />
                                     ))}
+
+                                    {lines.quiet.length > 0 ? (
+                                        <details className="tax-quiet">
+                                            <summary>
+                                                <Layers className="size-3.5" aria-hidden="true" />
+                                                {t((d) => d.pages.taxes.otherRules)}
+                                                <span className="tax-quiet-count">{lines.quiet.length}</span>
+                                                <ChevronDown
+                                                    className="tax-quiet-chevron size-3.5"
+                                                    aria-hidden="true"
+                                                />
+                                            </summary>
+                                            <ul>
+                                                {lines.quiet.map((line) => (
+                                                    <li key={`${line.taxCode}-${line.categoryCode}`}>
+                                                        <div className="min-w-0">
+                                                            <p className="text-xs font-medium">
+                                                                {componentName(line.taxCode, line.categoryCode, t)}
+                                                            </p>
+                                                            <p className="note">{taxName(line.taxCode, t)}</p>
+                                                        </div>
+                                                        <span className="money-badge money-badge-nil">
+                                                            {formatAmount(line.taxMinor / 100, 'RON', locale)}
+                                                        </span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </details>
+                                    ) : null}
                                 </Panel>
                             </div>
 
                             <div className="flex min-w-0 flex-col gap-4">
-                                {/* Always, including a year that owes nothing: a card that disappears makes
-                                    the page jump and leaves the reader wondering what they did. */}
-                                <Panel
-                                    title={t((d) => d.pages.taxes.composition)}
-                                    icon={<ChartPie className="size-4" />}
-                                >
-                                    {/*
-                                            A ring, with every slice named beside it. Three parts of one sum
-                                            is what a ring is for, and the hole carries the figure the slices
-                                            are shares of — which is why the total is not repeated in the list.
-                                        */}
-                                    <div className="flex items-center gap-4">
-                                        <div className="chart-donut-mid">
-                                            <Chart
-                                                config={compositionConfig}
-                                                label={t((d) => d.pages.taxes.composition)}
-                                            />
-                                            <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
-                                                <div>
-                                                    {/* Context, not an amount to act on, and the hole is
-                                                            95px — so it may be shortened, with the exact
-                                                            figure a hover away. */}
-                                                    <p className="text-sm font-semibold tabular-nums">
-                                                        {formatCompact(assessment.totalOwedMinor / 100, locale)}
-                                                    </p>
-                                                    <p className="note donut-note">RON</p>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {composition.length === 0 ? (
-                                            // Only an assessed year reaches this card, so an empty ring means it
-                                            // was worked out and owes nothing — said in words beside it.
-                                            <p className="note min-w-0 flex-1">{t((d) => d.pages.taxes.nothingOwed)}</p>
-                                        ) : (
-                                            <dl className="grid min-w-0 flex-1 gap-3">
-                                                {composition.map((slice) => (
-                                                    <div className="min-w-0" key={slice.taxCode}>
-                                                        <dt className="flex items-center gap-2 text-xs">
-                                                            <span
-                                                                className="size-2.5 shrink-0 rounded-full"
-                                                                style={{ background: sliceTint(slice.taxCode) }}
-                                                            />
-                                                            <span className="truncate">
-                                                                {taxName(slice.taxCode, t)}
-                                                            </span>
-                                                            <span className="text-muted-foreground ml-auto tabular-nums">
-                                                                {formatPercent(Number(slice.share), locale)}
-                                                            </span>
-                                                        </dt>
-                                                        <Tooltip>
-                                                            <TooltipTrigger asChild>
-                                                                <dd
-                                                                    className="mt-0.5 w-fit cursor-default text-sm font-semibold tabular-nums"
-                                                                    aria-label={formatAmount(
-                                                                        slice.minor / 100,
-                                                                        'RON',
-                                                                        locale,
-                                                                    )}
-                                                                >
-                                                                    {formatCompact(slice.minor / 100, locale)} RON
-                                                                </dd>
-                                                            </TooltipTrigger>
-                                                            <TooltipContent side="left">
-                                                                {formatAmount(slice.minor / 100, 'RON', locale)}
-                                                            </TooltipContent>
-                                                        </Tooltip>
-                                                    </div>
-                                                ))}
-                                            </dl>
-                                        )}
-                                    </div>
-                                </Panel>
+                                <PaymentDue year={assessment.fiscalYear} totalOwedMinor={assessment.totalOwedMinor} />
 
                                 {/* What a figure here does not yet account for. Each is a heading and the
                                     reason it matters, because "no deductible expenses are recorded" is not a
@@ -998,6 +905,12 @@ export default function TaxesOverview(): JSX.Element {
                                 </Panel>
                             </div>
                         </div>
+
+                        {/* The whole year's income by who paid it, once for every line above — one table
+                            rather than one under each line, which repeated a payer under every tax it fed. */}
+                        {subjectId === null || assessment.incomeAssessedMinor === 0 ? null : (
+                            <IncomeSources subjectId={subjectId} year={assessment.fiscalYear} />
+                        )}
                     </>
                 )}
             </Page>

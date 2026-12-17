@@ -20,7 +20,8 @@ use Kern\Investments\Http\Controllers\ShowIssuerProfileController;
 |
 | Public market data, the same for everyone, so outside any tenant group — and behind authentication
 | and a per-person budget all the same: an unauthenticated list of the market is a free way to scrape
-| this server. Read-only, but for the one call that reaches out to BVB, which has a budget of its own.
+| this server. Read-only, but for the one call that reaches out to BVB, which has a budget of its own and is
+| an operator's to make.
 */
 
 Route::prefix('v1/investments')->middleware(['auth:web', 'throttle:investments-reads-per-user'])->group(function (): void {
@@ -31,9 +32,11 @@ Route::prefix('v1/investments')->middleware(['auth:web', 'throttle:investments-r
     Route::get('instruments/{instrument}/payouts', ListInstrumentPayoutsController::class)->whereUuid('instrument');
     Route::get('payouts/{when}', ListPayoutsController::class)->whereIn('when', ['upcoming', 'recent']);
     Route::get('issuers/{key}', ShowIssuerProfileController::class)->where('key', '[A-Z0-9]{1,16}');
+    // An operator's act, not a reader's: it makes this server call BVB, so it is behind the permission that
+    // starts the installation's other outside fetches — a super administrator's in the shipped roles.
     Route::post('issuers/{key}/refresh', RefreshIssuerProfileController::class)
         ->where('key', '[A-Z0-9]{1,16}')
-        ->middleware('throttle:investments-refreshes-per-user');
+        ->middleware(['permission:operations.run', 'throttle:investments-refreshes-per-user']);
 });
 
 /*

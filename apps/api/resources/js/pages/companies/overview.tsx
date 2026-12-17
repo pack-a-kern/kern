@@ -46,6 +46,7 @@ import { cn } from '../../lib/utils';
 import { formatBytes, formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { ApiError } from '../../lib/http';
 import type { CompaniesStatus, CompanySourceFiles, CompanySourceRun, CompanySourceState } from '../../types/companies';
+import { NoAccess, RequirePermission } from '../../components/NoAccess';
 
 /** The four tables a reader comes to count; the rest are reference data listed beside them. */
 const HEADLINE_TABLES = ['companies', 'financials', 'procurement', 'court_cases'] as const;
@@ -118,7 +119,7 @@ function CompaniesOverviewBody(): JSX.Element {
     }, [describeFailure, t]);
 
     if (forbidden) {
-        return <p className="note p-4">{t((d) => d.pages.companiesOverview.forbidden)}</p>;
+        return <NoAccess message={t((d) => d.pages.companiesOverview.forbidden)} />;
     }
 
     /** A table the server did not report is unknown, so an em dash — never a zero. An estimate is marked ≈. */
@@ -621,7 +622,9 @@ export default function CompaniesOverview(): JSX.Element {
 
     return (
         <Page title={t((d) => d.pages.companiesOverview.title)} lede={t((d) => d.pages.companiesOverview.description)}>
-            <CompaniesOverviewBody />
+            <RequirePermission permission="companies.view" message={t((d) => d.pages.companiesOverview.forbidden)}>
+                <CompaniesOverviewBody />
+            </RequirePermission>
         </Page>
     );
 }

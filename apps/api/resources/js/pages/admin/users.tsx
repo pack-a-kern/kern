@@ -71,6 +71,7 @@ import { formatPercent } from '../../lib/format';
 import { useSharedAuth } from '../../lib/sharedProps';
 import { ApiError } from '../../lib/http';
 import { SUPER_ADMIN_ROLE, type AccessCatalogue, type AdminDirectory, type AdminUser } from '../../types/admin';
+import { NoAccess } from '../../components/NoAccess';
 
 type Tab = 'users' | 'roles' | 'permissions';
 
@@ -306,14 +307,7 @@ export default function AdminUsers(): JSX.Element {
     };
 
     if (forbidden) {
-        return (
-            <>
-                <div className="mx-auto w-full max-w-lg pt-16 text-center">
-                    <h1 className="text-lg font-semibold">{t((d) => d.pages.adminUsers.title)}</h1>
-                    <p className="note mt-2">{t((d) => d.pages.adminUsers.forbidden)}</p>
-                </div>
-            </>
-        );
+        return <NoAccess message={t((d) => d.pages.adminUsers.forbidden)} />;
     }
 
     return (
@@ -496,7 +490,13 @@ export default function AdminUsers(): JSX.Element {
                                 <EmptyState
                                     icon={<UserSearch className="size-5" />}
                                     title={t((d) => d.pages.adminUsers.empty)}
-                                    description={t((d) => d.pages.adminUsers.emptyHint)}
+                                    // Emails are kept encrypted and found by an exact fingerprint, so part of one
+                                    // or a name matches nothing — said here, where it looked like no such user.
+                                    description={
+                                        search.trim() === ''
+                                            ? t((d) => d.pages.adminUsers.emptyHint)
+                                            : t((d) => d.pages.adminUsers.emptyWholeEmail)
+                                    }
                                     action={
                                         <PanelButton
                                             onClick={() => {

@@ -219,6 +219,9 @@ export interface Dictionary {
         edit: string;
         deleteFailed: string;
         search: string;
+        /** Under a screen's refusal: why, and who can change it. */
+        noAccessHint: string;
+        backHome: string;
         noResults: string;
         actions: string;
         /** "{count} selected" — the bulk-action trigger, shared by every table that has one. */
@@ -944,6 +947,8 @@ export interface Dictionary {
                 /** A bond's card: no issuer, only its page on BVB. */
                 titleBond: string;
                 neverBond: string;
+                /** The same, for someone who may not read BVB: the button is not theirs to press. */
+                neverHintReader: string;
                 neverHintBond: string;
                 refresh: string;
                 tooOften: string;
@@ -1818,7 +1823,6 @@ export interface Dictionary {
             yearStillOpen: string;
             breakdownTitle: string;
             breakdownHint: string;
-            entryCount: string;
             quotaDeducted: string;
             title: string;
             description: string;
@@ -1838,18 +1842,33 @@ export interface Dictionary {
             draftHint: string;
             /** How many rule outputs the year produced, and the heading over the ring. */
             rulesApplied: string;
-            composition: string;
             totalOwedLabel: string;
             incomeAssessed: string;
             assessmentStatus: string;
             statusDraft: string;
             statusFinal: string;
             /** A component's own income and base, inside a tax group — "Your income", "Taxed on". */
+            componentDue: string;
+            /** A contribution whose income stayed under its first threshold, as a badge. */
+            belowThreshold: string;
+            nothingDue: string;
+            amountDue: string;
+            /** The fold holding the lines that checked and found nothing. */
+            otherRules: string;
+            /** The card beside the breakdown: what the year comes to, and the return and day it is paid by. */
+            payment: {
+                title: string;
+                nothing: string;
+                passed: string;
+                together: string;
+            };
             componentIncome: string;
             componentBase: string;
             /** The health contribution's line on everything but independent income, which it counts as one. */
             componentCassOtherIncome: string;
             sources: {
+                title: string;
+                hint: string;
                 paidBy: string;
                 kind: string;
                 count: string;
@@ -1858,6 +1877,7 @@ export interface Dictionary {
                 payments: string;
                 paymentsOne: string;
                 noPayer: string;
+                /** A counted payment whose transaction was edited or deleted after the year was calculated. */
                 notInLedger: string;
                 recalculate: string;
                 failed: string;
@@ -2850,6 +2870,8 @@ export interface Dictionary {
             reset: string;
             /** Why the list is empty when the accounts are not, and the way back. */
             emptyHint: string;
+            /** The same, when a search is typed: only a whole address can match. */
+            emptyWholeEmail: string;
             clearFilters: string;
             empty: string;
             never: string;

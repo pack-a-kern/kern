@@ -238,7 +238,13 @@ const ACCOUNT_GROUP: NavLink = {
    that "what happened" does not say which table holds the answer — but both of those answer it by
    doing something, retrying a job or running a task, and this one is a chain of evidence nobody can
    write to. Reading and doing are what separate them, so the two that act moved to administration. */
-const AUDIT_ITEM: NavLink = { href: '/audit', label: (d) => d.nav.adminAudit, icon: ScrollText };
+const AUDIT_ITEM: NavLink = {
+    href: '/audit',
+    label: (d) => d.nav.adminAudit,
+    icon: ScrollText,
+    // The permission its data is behind. Without it the row was shown to everyone, and opened onto a refusal.
+    permission: 'audit.view',
+};
 
 /* What administers the installation itself, in every workspace: its settings, its queue and its tasks. */
 const SHARED_ADMIN_GROUP: NavLink = {

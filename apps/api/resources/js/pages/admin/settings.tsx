@@ -95,6 +95,7 @@ import {
 // configured to trust, and whether those sources are still delivering, is a settings question.
 import type { PlatformData, SchedulerStatus } from '../../types/operations';
 import { useAppName } from '../../lib/sharedProps';
+import { NoAccess } from '../../components/NoAccess';
 
 /**
  * Drafts hold what the operator typed, in the unit shown on screen — never the stored unit.
@@ -374,14 +375,7 @@ export default function AdminSettings(): JSX.Element {
     );
 
     if (forbidden) {
-        return (
-            <>
-                <div className="mx-auto w-full max-w-lg pt-16 text-center">
-                    <h1 className="text-lg font-semibold">{t((d) => d.pages.adminSettings.title)}</h1>
-                    <p className="text-muted-foreground mt-2 text-sm">{t((d) => d.pages.adminSettings.forbidden)}</p>
-                </div>
-            </>
-        );
+        return <NoAccess message={t((d) => d.pages.adminSettings.forbidden)} />;
     }
 
     return (

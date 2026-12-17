@@ -4086,14 +4086,6 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
     flex: none;
 }
 
-/* A ring with room for the figure its slices are shares of — the 92px one's hole could not hold a sum. */
-.chart-donut-mid {
-    position: relative;
-    flex: none;
-    width: 124px;
-    height: 124px;
-}
-
 /*
  * A figure as a badge.
  *
@@ -4125,35 +4117,58 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
 }
 
 /*
- * One tax inside the breakdown card.
- *
- * A section rather than a card of its own: three cards for three taxes put a border around each figure and
- * read as three unrelated screens, when the whole point is that they are one bill with three parts.
+ * The bill, one row a tax: its mark, its name over a thin bar of its share, and what it comes to. The ring
+ * this replaced drew three numbers as a chart; a bar under each name says the same beside the figure itself.
  */
-.tax-group + .tax-group {
-    margin-top: 18px;
-    padding-top: 16px;
-    border-top: 1px solid var(--border);
+.tax-summary {
+    display: grid;
 }
 
-.tax-group-head {
+.tax-summary-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 10px;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.tax-summary-row:first-child {
+    padding-top: 0;
+}
+
+.tax-share {
+    height: 4px;
+    margin-top: 6px;
+    max-width: 16rem;
+    border-radius: 999px;
+    background: var(--muted);
+    overflow: hidden;
+}
+
+.tax-share > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+}
+
+.tax-summary-total {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-lg);
+    background: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
 }
 
 /*
  * The tax's mark — the same tile a card's own head wears.
  *
- * Geometry from `.panel-head-icon`: 2rem at `radius-xl`. The ground is `--secondary` and stays grey, while
- * that tile now carries the brand wash — because only the glyph here takes the tax's own colour, and a
- * brand-washed ground under a coloured glyph would be two colours arguing in 32px. This rule was deleted by
- * accident when the collapsing was taken out, which left the icon with an inline background and no size,
- * radius or centering — a tinted square drawn around a glyph, which is exactly what it looked like.
- *
- * Only the glyph takes the tax's colour, and that is what ties it to its slice of the ring. The coloured
- * ground belongs to the money badge beside it, where a figure wants the weight.
+ * Geometry from `.panel-head-icon`: 2rem at `radius-xl`. The ground is `--secondary` and stays grey; only the
+ * glyph takes the tax's colour, which is what ties it to its share bar. The coloured ground belongs to the
+ * money badge beside it, where a figure wants the weight.
  */
 .tax-group-mark {
     display: grid;
@@ -4165,78 +4180,257 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
     flex: none;
 }
 
-/* The total sits at the end of the head, with the chevron after it, whatever the name's length. */
-.tax-group-head > .money-badge {
-    margin-left: auto;
+/*
+ * One line that counted something: a small card of its own under the bill, since each is read on its own —
+ * which income, what the rule concluded, the three figures and the reason.
+ */
+.tax-line {
+    margin-top: 14px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--card);
 }
 
 /*
- * One component of a tax: which income, why, and what it comes to.
- *
- * A row rather than a table cell. Five columns plus a sentence of reasoning cannot share a line — the prose
- * sets the first column's width, pushes rate and total past the edge, and on a phone the stacked cell puts a
- * label and a paragraph side by side. The reasoning is the point of this engine, so the layout gives it a line
- * of its own instead of a column it will always overflow.
+ * Income, taxed on, due: one strip, a step glyph on each seam. The glyph sits on the border between two tiles
+ * — absolutely, from the tile after it — so the strip reads left to right as the rule worked.
  */
-.tax-component {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 11px 0;
-    border-top: 1px solid var(--border);
+.tax-line-figures {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: color-mix(in oklab, var(--muted) 55%, transparent);
 }
 
-.tax-component:first-child {
-    border-top: 0;
-    padding-top: 2px;
+.tax-line-figures > div {
+    position: relative;
+    min-width: 0;
+    padding: 10px 14px;
 }
 
-/* The figures behind the total, on their own line: each is a short pair, and they wrap rather than truncate. */
-.tax-figures {
+.tax-line-figures > div + div {
+    border-left: 1px solid var(--border);
+}
+
+.tax-line-figures > .tax-line-due {
+    border-radius: 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0;
+}
+
+.tax-line-step {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 18px;
+    height: 18px;
+    padding: 2px;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--muted-foreground);
+}
+
+.tax-line-figures dt {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-top: 8px;
-}
-
-/* One figure of the sum: a muted label and its value, framed so the three read as steps, not as prose. */
-.tax-chip {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 6px;
-    padding: 3px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
     font-size: var(--text-xs);
     color: var(--muted-foreground);
+}
+
+.tax-line-figures dd {
+    margin-top: 3px;
+    font-size: var(--text-base);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The rate, beside the base it applies to: a tag, because it is a parameter of the law, not an amount. */
+.tax-line-rate {
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    border: 1px solid var(--border);
+    font-weight: 600;
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+}
+
+/* On a phone three amounts do not fit side by side: there they read as label and value rows, the amounts
+   lined up at the right, the seams and their steps put away. */
+@media (width < 40rem) {
+    .tax-line-figures {
+        grid-template-columns: 1fr;
+    }
+
+    .tax-line-figures > div {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 12px;
+    }
+
+    .tax-line-figures > div + div {
+        border-left: 0;
+        border-top: 1px solid var(--border);
+    }
+
+    .tax-line-figures > .tax-line-due {
+        border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+    }
+
+    .tax-line-step {
+        display: none;
+    }
+
+    .tax-line-figures dd {
+        margin-top: 0;
+        font-size: var(--text-sm);
+    }
+}
+
+.tax-line-why {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: var(--text-xs);
+    line-height: 1.45;
+    color: var(--muted-foreground);
+}
+
+.tax-line-why > svg {
+    margin-top: 1px;
+    color: var(--brand-500);
+}
+
+/* The return the bill goes on and its day: a row like the sidebar's countdown, which it mirrors. */
+.payment-due {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+
+.payment-due .tax-group-mark {
+    background: color-mix(in oklab, var(--info) 14%, transparent);
+    color: var(--info);
+}
+
+/* The days left, calm while there is time and amber in the last month, when it is the thing to act on. */
+.payment-due-days {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: var(--radius-md);
+    background: color-mix(in oklab, var(--info) 12%, transparent);
+    color: var(--info);
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
-.tax-chip b {
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
+.payment-due-days.is-near {
+    background: color-mix(in oklab, var(--warning) 14%, transparent);
+    color: var(--warning);
+}
+
+/* The lines that checked and found nothing, folded at the end: worth knowing they ran, not a row each. */
+.tax-quiet {
+    margin-top: 14px;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+}
+
+.tax-quiet > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    list-style: none;
+    cursor: pointer;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted-foreground);
+    border-radius: var(--radius-md);
+}
+
+.tax-quiet > summary::-webkit-details-marker {
+    display: none;
+}
+
+.tax-quiet > summary:hover {
     color: var(--foreground);
 }
 
+.tax-quiet > summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+}
+
+.tax-quiet-count {
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.tax-quiet-chevron {
+    margin-left: auto;
+    transition: transform 150ms ease;
+}
+
+.tax-quiet[open] .tax-quiet-chevron {
+    transform: rotate(180deg);
+}
+
+.tax-quiet > ul > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.tax-quiet > ul > li:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tax-quiet-chevron {
+        transition: none;
+    }
+}
+
 /*
- * Where a tax line's income came from: a small table inside the line, not a listing. Hairlines and a quiet
- * head rather than `.data-table`'s tinted header and wide padding, which would read as a second card.
+ * Where the year's income came from. Hairlines and a quiet head rather than `.data-table`'s tinted header and
+ * stacked phone rows: four short columns, which fold the middle two under the name on a phone instead.
  */
 .income-table-wrap {
-    margin-top: 10px;
     overflow-x: auto;
 }
 
 .income-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
 }
 
 .income-table th {
-    padding: 0 10px 6px 0;
+    padding: 8px 12px 8px 0;
     border-bottom: 1px solid var(--border);
     font-size: var(--text-2xs);
     font-weight: 500;
@@ -4248,7 +4442,7 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
 }
 
 .income-table td {
-    padding: 7px 10px 7px 0;
+    padding: 10px 12px 10px 0;
     border-bottom: 1px solid var(--border);
     vertical-align: top;
 }
@@ -4257,14 +4451,51 @@ label:has(input[type='checkbox']:not(:disabled), input[type='radio']:not(:disabl
     padding-right: 0;
 }
 
-.income-table tfoot td {
-    border-bottom: 0;
+/* `th` and `td` carry `text-align: left` above, unlayered, so the utility alone would lose. */
+.income-table :is(th, td).text-right {
+    text-align: right;
 }
 
-/* The arrow and the times sign between the figures: there to be read past. */
-.tax-op {
+.income-table tfoot td {
+    border-bottom: 0;
+    font-weight: 600;
+}
+
+/*
+ * The kind of income, as a tag in its own colour, so a column of them sorts itself by eye: investment income
+ * in the blues, rent green, independent work amber, gains violet. A kind with no colour of its own keeps the
+ * accent. The ground is the same hue held well back, from the theme's tokens, so both themes carry it.
+ */
+.income-kind {
+    --kind: var(--accent-foreground);
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: var(--radius-md);
+    background: color-mix(in oklab, var(--kind) 13%, transparent);
+    color: var(--kind);
     font-size: var(--text-xs);
-    color: var(--muted-foreground);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.income-kind[data-kind='DIVIDENDS'] {
+    --kind: var(--info);
+}
+
+.income-kind:is([data-kind='DIVIDENDS_INTEREST'], [data-kind='PUBLIC_DEBT_INCOME']) {
+    --kind: var(--brand-500);
+}
+
+.income-kind[data-kind='RENT'] {
+    --kind: var(--success);
+}
+
+.income-kind[data-kind='FREELANCE'] {
+    --kind: var(--warning);
+}
+
+.income-kind:is([data-kind='SECURITIES_GAIN'], [data-kind='CAPITAL_GAIN'], [data-kind='CRYPTO_GAIN']) {
+    --kind: oklch(0.55 0.15 300);
 }
 
 /*

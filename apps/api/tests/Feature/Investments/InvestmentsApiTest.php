@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Investments\InvestmentsApiTest;
 
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Kern\Investments\Enums\InstrumentKind;
@@ -20,6 +21,7 @@ use Kern\Investments\Models\IssuerProfile;
 use Kern\Legislation\Models\SourceDocument;
 use Kern\Legislation\Models\SourceDocumentVersion;
 use Kern\Legislation\Repositories\OfficialSourceRepository;
+use Kern\Platform\Identity\Models\User;
 
 /**
  * Every row's value at a key, of a list answered — `array_column` over a response that is a list of rows.
@@ -67,6 +69,10 @@ function evidence(): string
 beforeEach(function (): void {
     $this->travelTo('2026-11-09 12:00:00');
     $this->user = ordinaryUser();
+    // Reading BVB again is an operator's act: the refreshes below are a super administrator's.
+    Artisan::call('kern:access:sync');
+    $this->operator = User::factory()->create();
+    $this->operator->assignRole('SUPER_ADMIN');
 });
 
 it('answers only someone signed in', function (): void {
@@ -250,7 +256,7 @@ function knownShare(): void
 it('refreshes only a company the market knows, and fetches nothing for any other', function (): void {
     Http::fake();
 
-    $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/MADEUP/refresh')->assertNotFound();
+    $this->actingAs($this->operator)->postJson('/api/v1/investments/issuers/MADEUP/refresh')->assertNotFound();
     Http::assertNothingSent();
 });
 
@@ -259,9 +265,9 @@ it('reads a profile from BVB when asked, and answers the stored one while it is 
     $page = (string) file_get_contents(base_path('../../packages/investments/tests/Fixtures/bvb/instrument-share.html'));
     Http::fake(['https://www.bvb.ro/*' => Http::response($page)]);
 
-    $read = $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertOk();
+    $read = $this->actingAs($this->operator)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertOk();
     $this->travel(2)->hours();
-    $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertOk();
+    $this->actingAs($this->operator)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertOk();
 
     expect($read->json('meetings'))->toHaveCount(5)
         ->and($read->json('shareholders.0.shares'))->toBe(360094390)
@@ -286,8 +292,8 @@ it('reads a listed bond’s yield and issue from BVB, and never asks for a bond 
     FinancialInstrument::query()->create(['kind' => InstrumentKind::GOVERNMENT_BOND, 'programme' => Programme::TEZAUR, 'issue_code' => '9999', 'symbol' => 'T9999', 'name' => 'TEZAUR 9999', 'issuer_name' => 'Example ministry', 'currency' => 'RON', 'status' => InstrumentStatus::ACTIVE]);
     Http::fake(['https://www.bvb.ro/*' => Http::response((string) file_get_contents(base_path('../../packages/investments/tests/Fixtures/bvb/instrument-bond.html')))]);
 
-    $read = $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/R2899A/refresh')->assertOk();
-    $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/T9999/refresh')->assertNotFound();
+    $read = $this->actingAs($this->operator)->postJson('/api/v1/investments/issuers/R2899A/refresh')->assertOk();
+    $this->actingAs($this->operator)->postJson('/api/v1/investments/issuers/T9999/refresh')->assertNotFound();
 
     expect($read->json('figures'))->toMatchArray([
         'bid' => '100.4500', 'ask' => '100.9999', 'couponRate' => '8.2500', 'yieldToMaturity' => '6.75',
@@ -310,7 +316,7 @@ it('caches the issuer logo the page points at, puts it on the market list, and s
         'https://www.bvb.ro/*' => Http::response($page),
     ]);
 
-    $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertOk();
+    $this->actingAs($this->operator)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertOk();
 
     $profile = IssuerProfile::query()->where('issuer_key', 'H2O')->sole();
     expect($profile->logo_path)->toBe('H2O.png')
@@ -340,13 +346,21 @@ it('keeps the profile and shows initials when the issuer has no logo on file', f
     expect($logos)->toBe([null]);
 });
 
+it('lets only an operator make this server read BVB, and fetches nothing for anyone else', function (): void {
+    Http::fake();
+
+    $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertForbidden();
+
+    Http::assertNothingSent();
+});
+
 it('refuses a refresh past the person’s budget', function (): void {
     knownShare();
     Http::fake(['https://www.bvb.ro/*' => Http::response((string) file_get_contents(base_path('../../packages/investments/tests/Fixtures/bvb/instrument-share.html')))]);
 
     foreach (range(1, app(\Kern\Investments\Config\InvestmentsConfig::class)->api->refreshes[0]) as $ignored) {
-        $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertOk();
+        $this->actingAs($this->operator)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertOk();
     }
 
-    $this->actingAs($this->user)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertTooManyRequests();
+    $this->actingAs($this->operator)->postJson('/api/v1/investments/issuers/H2O/refresh')->assertTooManyRequests();
 });

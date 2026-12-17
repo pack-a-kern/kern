@@ -4,7 +4,7 @@ import { nullableStr, num, obj, rows, str } from './json';
 export interface IncomeSource {
     categoryCode: string;
     payer: string | null;
-    /** Null when the transaction behind it has since been deleted: still counted, until the year is recomputed. */
+    /** Null when the transaction behind it was edited or deleted since: still counted, until the year is recomputed. */
     accountName: string | null;
     /** The account's kind: the general one is named by the screen, not by what is stored. */
     accountKind: string | null;

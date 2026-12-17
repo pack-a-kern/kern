@@ -58,6 +58,7 @@ import { cn } from '../lib/utils';
 import AddLawDialog from './legislation/AddLawDialog';
 import LawWatches from './legislation/LawWatches';
 import type { LawsPage, LawSummary, LegislationHit, LegislationSearchResult } from '../types/legislation';
+import { NoAccess } from '../components/NoAccess';
 
 /** The filter as the toolbar holds it — "" for "any" — as the server asks for it. */
 function lawFilter(type: string, year: string, watch: string): LawFilter {
@@ -211,12 +212,7 @@ export default function Legislation({
     }, [asked, searched, asOf, type, year, watch, words.searchFailed, t]);
 
     if (forbidden) {
-        return (
-            <div className="mx-auto w-full max-w-lg pt-16 text-center">
-                <h1 className="text-lg font-semibold">{words.title}</h1>
-                <p className="note mt-2">{words.forbidden}</p>
-            </div>
-        );
+        return <NoAccess message={words.forbidden} />;
     }
 
     const filters = answer?.filters ?? null;

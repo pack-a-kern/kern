@@ -66,6 +66,7 @@ import { ApiError } from '../../lib/http';
 import { INSTRUMENT_KIND_LOOK } from '../../lib/instrumentKinds';
 import { themeColor } from '../../lib/themeColor';
 import { spanFromNow } from '../../lib/spanFromNow';
+import { useHasPermission } from '../../lib/sharedProps';
 import { cn } from '../../lib/utils';
 import type {
     InstrumentDetail,
@@ -91,6 +92,9 @@ export default function InstrumentPage({ instrumentId }: { instrumentId: string 
     const { t, locale } = useTranslation();
     const words = t((d) => d.pages.instrument);
     const market = t((d) => d.pages.market);
+    // Reading BVB is an operator's act (`operations.run`); the server refuses anyone else, so the button is
+    // not offered to them.
+    const canReadBvb = useHasPermission('operations.run');
     const [instrument, setInstrument] = useState<InstrumentDetail | null>(null);
     const [payoutsOpen, setPayoutsOpen] = useState(false);
     // A share or bond listed on BVB has a page there to read; a Tezaur bond, never listed, has none.
@@ -281,6 +285,7 @@ export default function InstrumentPage({ instrumentId }: { instrumentId: string 
                             profile={issuer.profile}
                             reading={issuer.reading}
                             onRead={() => void issuer.read()}
+                            canRead={canReadBvb}
                         />
                     ) : null}
 
@@ -717,11 +722,13 @@ function IssuerProfileCard({
     profile,
     reading,
     onRead,
+    canRead,
 }: {
     bond: boolean;
     profile: IssuerProfile | null | undefined;
     reading: boolean;
     onRead: () => void;
+    canRead: boolean;
 }): JSX.Element {
     const { t, locale } = useTranslation();
     const words = t((d) => d.pages.instrument.profile);
@@ -731,10 +738,12 @@ function IssuerProfileCard({
             title={bond ? words.titleBond : words.title}
             icon={<Building2 className="size-4" />}
             aside={
-                <PanelButton disabled={reading || profile === undefined} onClick={onRead}>
-                    <RefreshCw className={cn('size-3.5', reading && 'animate-spin')} aria-hidden="true" />
-                    {words.refresh}
-                </PanelButton>
+                canRead ? (
+                    <PanelButton disabled={reading || profile === undefined} onClick={onRead}>
+                        <RefreshCw className={cn('size-3.5', reading && 'animate-spin')} aria-hidden="true" />
+                        {words.refresh}
+                    </PanelButton>
+                ) : undefined
             }
             {...(profile === null || profile === undefined
                 ? {}
@@ -746,7 +755,7 @@ function IssuerProfileCard({
                 <EmptyState
                     icon={<Building2 className="size-5" />}
                     title={bond ? words.neverBond : words.never}
-                    description={bond ? words.neverHintBond : words.neverHint}
+                    description={!canRead ? words.neverHintReader : bond ? words.neverHintBond : words.neverHint}
                 />
             ) : bond ? (
                 <DatedList
