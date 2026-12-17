@@ -56,6 +56,8 @@ it('refuses the administration pages themselves, with the app\'s access page, to
 
     // A call that asks for JSON keeps a JSON refusal: the access page is for a person navigating.
     $this->actingAs($user)->getJson('/api/v1/audit/summary')->assertForbidden()->assertJsonStructure(['message']);
+    // And an API address stays JSON even when the caller forgot to ask for it.
+    $this->actingAs($user)->get('/api/v1/audit/summary')->assertForbidden()->assertJsonStructure(['message']);
 });
 
 it('separates reading settings from changing them', function (): void {

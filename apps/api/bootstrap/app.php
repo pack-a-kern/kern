@@ -247,9 +247,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // is an ingestion decision with a provenance consequence (BLUEPRINT.md §7.1), not a button.
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
-        );
+        // Who is answered in JSON: anything under /api, and any caller that asks for it. One rule, so a refusal
+        // below cannot answer an API call with a page.
+        $wantsJson = static fn (Request $request): bool => $request->is('api/*') || $request->expectsJson();
+        $exceptions->shouldRenderJsonWhen($wantsJson);
 
         // The tenant binding throws this the moment a user holds no role for `{subject}` — a
         // cross-tenant access attempt, not a server fault. Rendered centrally so every module's
@@ -267,7 +268,7 @@ return Application::configure(basePath: dirname(__DIR__))
          * once. One answer for every protected screen — instead of Laravel's bare 403 page, or a screen that
          * drew itself, asked for its data and only then found out. API calls keep their JSON 403.
          */
-        $exceptions->render(fn (UnauthorizedException $exception, Request $request): ?Response => $request->expectsJson()
+        $exceptions->render(fn (UnauthorizedException $exception, Request $request): ?Response => $wantsJson($request)
             ? null
             : Inertia::render('no-access')->toResponse($request)->setStatusCode(403));
 
