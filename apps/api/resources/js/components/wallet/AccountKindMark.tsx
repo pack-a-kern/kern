@@ -1,4 +1,4 @@
-import { Banknote, Bitcoin, CandlestickChart, PiggyBank, Wallet, type LucideIcon } from 'lucide-react';
+import { Banknote, Bitcoin, Briefcase, CandlestickChart, PiggyBank, Wallet, type LucideIcon } from 'lucide-react';
 import type { CSSProperties, JSX } from 'react';
 import { cn } from '../../lib/utils';
 
@@ -6,7 +6,9 @@ import { cn } from '../../lib/utils';
  * The mark that stands where a bank logo would, for an account that has none.
  *
  * A term deposit is drawn by its bank's {@link BankMark}; cash, a brokerage, crypto and anything
- * else have no logo, so each gets a tile carrying its kind's icon on a hue of its own. It borrows
+ * else have no logo, so each gets a tile carrying its kind's icon on a hue of its own. So does a row
+ * on the transactions list with no bank behind it: one typed into General, or the money of a holding
+ * — General wears the wallet, a holding's account the briefcase, as each is named in the menu. It borrows
  * `.bank-tile` geometry — size, radius, ring — *and* its hue formula, the very one a bank with no
  * logo uses for its initials, so the icon tiles read as the same family rather than a second style.
  * A row's name then sits at the same offset whether a logo, initials or a kind icon leads it, which
@@ -17,6 +19,8 @@ import { cn } from '../../lib/utils';
  * {@link PiggyBank} rather than on nothing — the one kind that can be drawn both ways.
  */
 const KIND_ICON: Record<string, LucideIcon> = {
+    GENERAL: Wallet,
+    INVESTMENTS: Briefcase,
     CASH: Banknote,
     TERM_DEPOSIT: PiggyBank,
     BROKER: CandlestickChart,
@@ -25,12 +29,15 @@ const KIND_ICON: Record<string, LucideIcon> = {
 };
 
 /**
- * A fixed hue (0–359) per kind, spread around the wheel so the five read apart at a glance: cash
- * green, a deposit purple, a brokerage blue, crypto the colour of its coin, anything else teal.
+ * A fixed hue (0–359) per kind, spread around the wheel so they read apart at a glance: cash green,
+ * a deposit purple, a brokerage blue, crypto the colour of its coin, anything else teal, General
+ * indigo and a holding's account olive.
  * Fixed rather than hashed like a bank's, because there are a handful of kinds and they should look
  * the same on every screen.
  */
 const KIND_HUE: Record<string, number> = {
+    GENERAL: 245,
+    INVESTMENTS: 95,
     CASH: 150,
     TERM_DEPOSIT: 275,
     BROKER: 210,

@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import AmountRangeFilter from '../../components/wallet/AmountRangeFilter';
 import { ANY_AMOUNT, amountRangeLabel, isAnyAmount, isOrderedRange, type AmountRange } from '../../lib/amountRange';
+import AccountKindMark from '../../components/wallet/AccountKindMark';
 import BankMark from '../../components/wallet/BankMark';
 import StatementLine from '../../components/wallet/StatementLine';
 import MoveMoneyDialog from '../../components/wallet/MoveMoneyDialog';
@@ -1522,10 +1523,14 @@ export default function WalletTransactions(): JSX.Element {
                                     {/* The account, and beneath it the bank. Both answer "where", and
                                         the bank was down in the description cell answering it from
                                         under the counterparty and the tags. */}
-                                    {/* The bank's mark spans both lines, as on the accounts list. */}
+                                    {/* The bank's mark spans both lines, as on the accounts list; a row
+                                        with no bank wears its account's kind there instead, so every
+                                        row's name starts at the same place. */}
                                     <td className="col-hide">
                                         <div className="flex items-center gap-2.5">
-                                            {transaction.bankName === null ? null : (
+                                            {transaction.bankName === null ? (
+                                                <AccountKindMark kind={transaction.accountKind} size="two-line" />
+                                            ) : (
                                                 <RowBankMark bank={banksById.get(transaction.bankId ?? '')} />
                                             )}
                                             <div className="min-w-0">
