@@ -1640,18 +1640,23 @@ function layoutReader(): FakeParseGateway
         new StatementColumn(4, 'Balance', 'text ~10 chars', 0.4),
         new StatementColumn(5, 'Currency', 'currency code', 1.0),
     ];
-    // Made up throughout: a card payment, a top-up from the taxpayer's own card, a transfer in euro.
+    // Made up throughout: a card payment, a top-up from the taxpayer's own card, a transfer in euro,
+    // the bank's own fee and an exchange between the taxpayer's own currencies.
     $gateway->rows = [
         ['Feb 3, 2026', 'Card payment', '12.50 RON', '', '87.50 RON', 'RON'],
-        ['', 'To: Example Shop', '', '', '', 'RON'],
+        ['', 'To: Example Shop, Example City', '', '', '', 'RON'],
         ['', 'Card: 000000******0000', '', '', '', 'RON'],
         ['', 'Transaction Id: 00000000-aaaa-0000-aaaa-000000000001', '', '', '', 'RON'],
         ['Feb 4, 2026', 'Apple Pay deposit by *0000', '', '1,100.00 RON', '1,187.50 RON', 'RON'],
         ['', 'From: *0000', '', '', '', 'RON'],
         ['', 'Transaction Id: 00000000-aaaa-0000-aaaa-000000000002', '', '', '', 'RON'],
         ['Feb 5, 2026', 'Transfer from Example Payee', '', '50.00 EUR', '50.00 EUR', 'EUR'],
-        ['', 'From: Example Payee', '', '', '', 'EUR'],
+        ['', 'From: Example Payee, AA00EXAMPLE0000000000000', '', '', '', 'EUR'],
         ['', 'Transaction Id: 00000000-aaaa-0000-aaaa-000000000003', '', '', '', 'EUR'],
+        ['Feb 6, 2026', 'Premium plan fee', '9.99 EUR', '', '40.01 EUR', 'EUR'],
+        ['', 'Transaction Id: 00000000-aaaa-0000-aaaa-000000000004', '', '', '', 'EUR'],
+        ['Feb 7, 2026', 'Exchanged to RON', '10.00 EUR', '', '30.01 EUR', 'EUR'],
+        ['', 'Transaction Id: 00000000-aaaa-0000-aaaa-000000000005', '', '', '', 'EUR'],
     ];
 
     return $gateway;
@@ -1670,6 +1675,14 @@ function layoutForm(bool $ownMoneyImported): array
     expect($ownMoney)->not->toBeNull();
 
     return [...$form?->toArray() ?? [], 'own_money' => [...$ownMoney?->toArray() ?? [], 'imported' => $ownMoneyImported]];
+}
+
+/** The taxpayer calls themselves by a made-up name: the payee of their own money moving. */
+function namedHolder(string $subjectId): void
+{
+    $subject = TaxSubject::query()->withoutGlobalScope(TenantScope::class)->findOrFail($subjectId);
+    $subject->display_name_ciphertext = 'Example Holder';
+    $subject->save();
 }
 
 /** @return array<int, StatementImportRow> the import's staged rows, by row number */
@@ -1705,6 +1718,8 @@ it('reads a PDF in a known layout by that layout, with its form and its bank, an
 
 it('stages a known layout with each currency kept, no card number, and own money as a settled transfer', function (): void {
     [$user, $subjectId, $accountId] = importer();
+    namedHolder($subjectId);
+    Bank::factory()->create(['bic' => 'REVOROBBXXX', 'name' => 'Example Bank']);
     layoutReader();
     $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-stage.csv');
 
@@ -1716,7 +1731,10 @@ it('stages a known layout with each currency kept, no card number, and own money
     $payment = $rows[1];
     $topUp = $rows[5];
     $transfer = $rows[8];
+    $fee = $rows[11];
+    $exchange = $rows[13];
 
+    // The payee is the name alone: what the bank appends after it — a city, an account — is not kept.
     expect([$payment->booked_at?->toDateString(), $payment->amount_minor, $payment->currency_code, $payment->counterparty_ciphertext])
         ->toBe(['2026-02-03', -1250, 'RON', 'Example Shop'])
         ->and($payment->reference_ciphertext)->toBe('00000000-aaaa-0000-aaaa-000000000001')
@@ -1724,6 +1742,11 @@ it('stages a known layout with each currency kept, no card number, and own money
         ->and([$transfer->amount_minor, $transfer->currency_code, $transfer->counterparty_ciphertext])->toBe([5000, 'EUR', 'Example Payee'])
         ->and([$topUp->amount_minor, $topUp->category_code, $topUp->proposal_source, $topUp->included])
         ->toBe([110000, 'TRANSFER', RowProposalSource::LAYOUT, true])
+        // Money between the taxpayer's own pockets moves to and from the taxpayer: not their card's digits.
+        ->and($topUp->counterparty_ciphertext)->toBe('Example Holder')
+        ->and([$exchange->category_code, $exchange->counterparty_ciphertext])->toBe(['TRANSFER', 'Example Holder'])
+        // The bank's own fee names no payee in the file: the bank is it.
+        ->and([$fee->amount_minor, $fee->counterparty_ciphertext])->toBe([-999, 'Example Bank'])
         // The second reading went by the layout too.
         ->and(end(fakeReader()->readBy)['key'] ?? null)->toBe('revolut');
 
@@ -1744,8 +1767,9 @@ it('leaves own money out, counted, when the person unticks it', function (): voi
     $rows = stagedRows($import);
 
     expect($rows[5]->included)->toBeFalse()
+        ->and($rows[13]->included)->toBeFalse()
         ->and($rows[1]->included)->toBeTrue()
-        ->and($import->refresh()->excluded_count)->toBe(1)
+        ->and($import->refresh()->excluded_count)->toBe(2)
         ->and(StatementForm::fromArray($import->column_mapping ?? [])->ownMoney?->imported)->toBeFalse();
 });
 
@@ -1767,6 +1791,44 @@ it('treats an own-money line as an ordinary one where its category does not fit 
         ->and($payment->category_code)->not->toBe('SALARY_PENSION')
         ->and($payment->proposal_source)->not->toBe(RowProposalSource::LAYOUT)
         ->and($payment->included)->toBeTrue();
+});
+
+it('previews the payees of a known layout as the import will stage them', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    Bank::factory()->create(['bic' => 'REVOROBBXXX', 'name' => 'Example Bank']);
+    layoutReader();
+    namedHolder($subjectId);
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-preview.csv');
+    config(['statement_import.limits.preview_transactions' => 10]);
+
+    $payees = $this->actingAs($user)
+        ->postJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping/preview", layoutForm(ownMoneyImported: true))
+        ->assertOk()
+        ->json('transactions.*.counterparty');
+
+    expect($payees)->toBe(['Example Shop', 'Example Holder', 'Example Payee', 'Example Bank', 'Example Holder']);
+});
+
+it('cuts a payee at the last of its end mark, and only where the form names one', function (): void {
+    $cut = StatementForm::fromArray(['counterparty_ends_at' => ',']);
+
+    expect($cut->counterpartyName('Example Shop, Example City'))->toBe('Example Shop')
+        ->and($cut->counterpartyName('Example, Inc., Example City'))->toBe('Example, Inc.')
+        ->and($cut->counterpartyName('Example Shop'))->toBe('Example Shop')
+        ->and(StatementForm::fromArray([])->counterpartyName('Example Shop, Example City'))->toBe('Example Shop, Example City')
+        // One character or none: a longer mark is not a mark.
+        ->and(StatementForm::fromArray(['counterparty_ends_at' => ', '])->counterpartyEndsAt)->toBeNull();
+});
+
+it('refuses a payee end mark longer than one character', function (): void {
+    [$user, $subjectId, $accountId] = importer();
+    layoutReader();
+    $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-virgula.csv');
+
+    $this->actingAs($user)
+        ->putJson("/api/v1/subjects/{$subjectId}/wallet/imports/{$import->id}/mapping", [...layoutForm(ownMoneyImported: true), 'counterparty_ends_at' => ',;'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('counterparty_ends_at');
 });
 
 it('builds only the layout it is asked for, so a broken neighbour holds up no import', function (): void {

@@ -1299,6 +1299,10 @@ export interface Dictionary {
                 dropLinesHint: string;
                 identityLabels: string;
                 identityLabelsHint: string;
+                bankLines: string;
+                bankLinesHint: string;
+                counterpartyEndsAt: string;
+                counterpartyEndsAtHint: string;
                 removeHint: string;
                 /** Why no form was suggested — each one has a different fix. */
                 suggestionNoRoom: string;

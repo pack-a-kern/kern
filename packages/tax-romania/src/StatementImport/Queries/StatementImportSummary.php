@@ -48,7 +48,7 @@ final readonly class StatementImportSummary
             id: $import->id,
             accountId: $import->account_id,
             bankId: $import->bank_id,
-            bankName: self::bankName($import->bank_id),
+            bankName: Bank::nameOf($import->bank_id),
             documentId: $import->document_id,
             format: $import->format?->value,
             sheet: $import->sheet,
@@ -66,14 +66,6 @@ final readonly class StatementImportSummary
             importedAt: $import->imported_at?->toIso8601String(),
             createdAt: $import->created_at?->toIso8601String() ?? '',
         );
-    }
-
-    /** The bank's own name, where the statement names one. */
-    private static function bankName(?string $bankId): ?string
-    {
-        $name = $bankId === null ? null : Bank::query()->whereKey($bankId)->value('name');
-
-        return is_string($name) ? $name : null;
     }
 
     /** @return array<string, mixed> */

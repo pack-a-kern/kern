@@ -8,6 +8,7 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Support\Facades\DB;
 use Kern\Documents\Models\Document;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementForm;
+use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementParties;
 use Kern\TaxRomania\StatementImport\Enums\MappingSource;
 use Kern\TaxRomania\StatementImport\Enums\RowProposalSource;
 use Kern\TaxRomania\StatementImport\Enums\StatementImportStatus;
@@ -101,6 +102,7 @@ final readonly class ApplyColumnMapping
             // begin at the first transaction, so indexing them by it lands on a detail line: every
             // cell was briefly stored under a header reading `Tranzactie la:MEGAIMAGE 0290 …`.
             self::headers($import),
+            StatementParties::of($import),
         );
         $rows = $built->rows;
 

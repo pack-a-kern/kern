@@ -1715,7 +1715,9 @@ function suggestForm(detail: StatementImportDetail): StatementForm {
         reference: { debit: [], credit: [] },
         non_transaction_lines: [],
         identity_labels: [],
-        // Only a known layout names a statement's own-money lines, and it comes with its own form.
+        // Only a known layout names these, and it comes with its own form.
+        counterparty_ends_at: null,
+        bank_lines: [],
         own_money: null,
     };
 }
@@ -2986,6 +2988,28 @@ function MappingFields({
                             set({ own_money: next });
                         }}
                     />
+                )}
+
+                {mapping.bank_lines.length === 0 ? null : (
+                    <Field
+                        label={t((d) => d.pages.walletImports.columns.bankLines)}
+                        hint={t((d) => d.pages.walletImports.columns.bankLinesHint)}
+                    >
+                        {chips(mapping.bank_lines, (value) => {
+                            set({ bank_lines: mapping.bank_lines.filter((entry) => entry !== value) });
+                        })}
+                    </Field>
+                )}
+
+                {mapping.counterparty_ends_at === null ? null : (
+                    <Field
+                        label={t((d) => d.pages.walletImports.columns.counterpartyEndsAt)}
+                        hint={t((d) => d.pages.walletImports.columns.counterpartyEndsAtHint)}
+                    >
+                        {chips([mapping.counterparty_ends_at], () => {
+                            set({ counterparty_ends_at: null });
+                        })}
+                    </Field>
                 )}
 
                 {mapping.identity_labels.length === 0 ? null : (

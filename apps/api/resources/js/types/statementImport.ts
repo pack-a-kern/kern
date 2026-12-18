@@ -219,6 +219,10 @@ export interface StatementForm {
     reference: { debit: StatementField[]; credit: StatementField[] };
     non_transaction_lines: string[];
     identity_labels: string[];
+    /** Where a payee's name stops: what follows the last of it is the bank's, not the name. */
+    counterparty_ends_at: string | null;
+    /** What the bank's own charges start with — their payee is the bank. */
+    bank_lines: string[];
     /**
      * The taxpayer's own money moving — a top-up from their own card — as a known layout names it.
      * Imported under `category`, or left out when `imported` is false. Null for any other file.
@@ -463,6 +467,8 @@ function parseForm(payload: unknown): StatementForm | null {
         reference: { debit: parseChain(reference.debit), credit: parseChain(reference.credit) },
         non_transaction_lines: parseStrings(row.non_transaction_lines),
         identity_labels: parseStrings(row.identity_labels),
+        counterparty_ends_at: nullableStr(row, 'counterparty_ends_at'),
+        bank_lines: parseStrings(row.bank_lines),
         own_money: parseOwnMoney(row.own_money),
     };
 }

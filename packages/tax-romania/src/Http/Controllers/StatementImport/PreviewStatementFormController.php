@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Kern\TaxRomania\Http\Controllers\StatementImport\Concerns\ValidatesStatementForm;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementForm;
+use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementParties;
 use Kern\TaxRomania\StatementImport\Exceptions\MappingNotUsableException;
 use Kern\TaxRomania\StatementImport\Models\StatementImport;
 use Kern\TaxRomania\StatementImport\Services\StatementRowBuilder;
@@ -53,7 +54,7 @@ final class PreviewStatementFormController
             // No threshold: a preview judges nothing, it only shows.
             // No headers: this is the dry run behind the mapping screen, which shows what each row
             // would become and not the fields kept beside it. The import itself names them.
-            $built = $builder->build($rows, $form, 0.0, $account?->currency_code);
+            $built = $builder->build($rows, $form, 0.0, $account?->currency_code, parties: StatementParties::of($model));
         } catch (MappingNotUsableException) {
             return response()->json(['transactions' => [], 'lines_folded' => 0, 'lines_skipped' => 0]);
         }

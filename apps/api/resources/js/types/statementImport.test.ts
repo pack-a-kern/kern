@@ -71,6 +71,17 @@ describe('parseStatementImportDetail', () => {
         expect(parseStatementImportDetail(JSON.parse(body(form))).mapping?.own_money).toBeNull();
     });
 
+    it('keeps where a payee name ends and the bank’s own charges, so a confirmed form loses neither', () => {
+        const parsed = parseStatementImportDetail(
+            JSON.parse(body({ ...form, counterparty_ends_at: ',', bank_lines: ['Example fee'] })),
+        );
+        const plain = parseStatementImportDetail(JSON.parse(body(form))).mapping;
+
+        expect(parsed.mapping?.counterparty_ends_at).toBe(',');
+        expect(parsed.mapping?.bank_lines).toEqual(['Example fee']);
+        expect([plain?.counterparty_ends_at, plain?.bank_lines]).toEqual([null, []]);
+    });
+
     it('reads a currency taken from a column, not only a fixed code', () => {
         const parsed = parseStatementImportDetail(JSON.parse(body({ ...form, currency: { type: 'index', value: 5 } })));
 

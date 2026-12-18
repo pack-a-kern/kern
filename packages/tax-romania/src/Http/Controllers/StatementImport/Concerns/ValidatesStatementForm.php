@@ -129,6 +129,10 @@ trait ValidatesStatementForm
                 'non_transaction_lines.*' => ['string', 'max:120'],
                 'identity_labels' => ['sometimes', 'array', 'max:20'],
                 'identity_labels.*' => ['string', 'max:60'],
+                // Where a payee's name stops, and the lines that are the bank's own charges.
+                'counterparty_ends_at' => ['sometimes', 'nullable', 'string', 'size:1'],
+                'bank_lines' => ['sometimes', 'array', 'max:20'],
+                'bank_lines.*' => ['string', 'max:120'],
 
                 // The taxpayer's own money moving, as a known layout names it, and whether it is imported.
                 'own_money' => ['sometimes', 'nullable', 'array'],

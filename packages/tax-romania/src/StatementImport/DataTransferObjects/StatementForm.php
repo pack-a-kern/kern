@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Kern\TaxRomania\StatementImport\DataTransferObjects;
 
+use Kern\TaxRomania\StatementImport\Services\LabelKey;
+
 /**
  * How one statement file is built: where every field lives, and what is not a transaction at all.
  *
@@ -54,6 +56,7 @@ final readonly class StatementForm
     /**
      * @param  list<string>  $nonTransactionLines  text that a heading, footer or account-detail line starts with
      * @param  list<string>  $identityLabels  labels whose values are identifiers, dropped on sight
+     * @param  list<string>  $bankLines  what the bank's own charges start with — paid to the bank itself
      */
     public function __construct(
         public string $layout,
@@ -96,6 +99,15 @@ final readonly class StatementForm
         public array $referenceIn,
         public array $nonTransactionLines = [],
         public array $identityLabels = [],
+        /**
+         * Where a counterparty's name stops: the text after the last of this is not the name.
+         *
+         * Some banks write the payee with something of theirs appended — `To: name, account` or
+         * `name, city` — and the account is not who was paid, nor anything to keep in the ledger.
+         * Null for a statement that writes the name alone.
+         */
+        public ?string $counterpartyEndsAt = null,
+        public array $bankLines = [],
         /** The taxpayer's own money moving, where a known layout names it; null for any other form. */
         public ?OwnMoneyLines $ownMoney = null,
     ) {
@@ -114,6 +126,20 @@ final readonly class StatementForm
     public function counterpartyFor(int $amountMinor): array
     {
         return $amountMinor < 0 ? $this->counterpartyOut : $this->counterpartyIn;
+    }
+
+    /** The counterparty's name, without what the bank appended after it — see `counterpartyEndsAt`. */
+    public function counterpartyName(string $written): string
+    {
+        $end = $this->counterpartyEndsAt === null ? false : mb_strrpos($written, $this->counterpartyEndsAt);
+
+        return $end === false ? $written : trim(mb_substr($written, 0, $end));
+    }
+
+    /** Whether a payment with this description is a charge of the bank's own. */
+    public function isBankCharge(string $description): bool
+    {
+        return LabelKey::startsWithAny($description, $this->bankLines);
     }
 
     /** @return list<StatementField> */
@@ -155,6 +181,8 @@ final readonly class StatementForm
             referenceIn: StatementField::chain($reference['credit'] ?? null),
             nonTransactionLines: $strings('non_transaction_lines'),
             identityLabels: $strings('identity_labels'),
+            counterpartyEndsAt: self::character($raw['counterparty_ends_at'] ?? null),
+            bankLines: $strings('bank_lines'),
             ownMoney: OwnMoneyLines::fromArray($raw['own_money'] ?? null),
         );
     }
@@ -185,6 +213,8 @@ final readonly class StatementForm
             ],
             'non_transaction_lines' => $this->nonTransactionLines,
             'identity_labels' => $this->identityLabels,
+            'counterparty_ends_at' => $this->counterpartyEndsAt,
+            'bank_lines' => $this->bankLines,
             'own_money' => $this->ownMoney?->toArray(),
         ];
     }
@@ -192,6 +222,11 @@ final readonly class StatementForm
     /** One character, or nothing: a separator is a single character or it is not a separator. */
     private static function separator(mixed $value, string $default): string
     {
-        return is_string($value) && mb_strlen($value) === 1 ? $value : $default;
+        return self::character($value) ?? $default;
+    }
+
+    private static function character(mixed $value): ?string
+    {
+        return is_string($value) && mb_strlen($value) === 1 ? $value : null;
     }
 }

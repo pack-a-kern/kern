@@ -1517,6 +1517,11 @@ export const ro = {
                 dropLinesHint: 'Găsite în fișierul tău. Scoate orice linie care e de fapt o plată.',
                 identityLabels: 'Nu se citesc niciodată',
                 identityLabelsHint: 'CNP, număr card, titular cont — găsite în fișierul tău și niciodată păstrate.',
+                bankLines: 'Comisioanele băncii',
+                bankLinesHint: 'Liniile care încep așa sunt plătite băncii, deci banca e partenerul.',
+                counterpartyEndsAt: 'Numele partenerului se oprește la',
+                counterpartyEndsAtHint:
+                    'Banca adaugă un cont sau un oraș după nume. Ce urmează după ultimul dintre aceste semne nu se păstrează.',
                 removeHint: 'Scoate',
                 suggestionNoRoom:
                     'Modelul a rămas fără spațiu înainte să răspundă. Completează formularul tu sau mărește limita de tokenuri în setări.',

@@ -74,11 +74,15 @@ return [
             ],
             // A card number is never read into the ledger.
             'identity_labels' => ['Card'],
+            // `To: name, account` and `name, city`: the payee is the part before the last comma.
+            'counterparty_ends_at' => ',',
+            // The bank's own charges name no payee: the bank is it.
+            'bank_lines' => ['Premium plan fee'],
         ],
 
         'own_money' => [
-            // A top-up from the taxpayer's own card.
-            'lines' => ['Apple Pay deposit'],
+            // A top-up from the taxpayer's own card, and an exchange between their own currencies.
+            'lines' => ['Apple Pay deposit', 'Exchanged to'],
             'category' => 'TRANSFER',
         ],
     ],

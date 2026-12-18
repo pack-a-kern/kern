@@ -9,6 +9,7 @@ use Kern\Platform\Money\CurrencyCode;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\BuiltStatementRows;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementField;
 use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementForm;
+use Kern\TaxRomania\StatementImport\DataTransferObjects\StatementParties;
 use Kern\TaxRomania\StatementImport\Exceptions\MappingNotUsableException;
 
 /**
@@ -53,6 +54,7 @@ final readonly class StatementRowBuilder
     /**
      * @param  list<list<string>>  $rows  the file's lines, as text
      * @param  list<string>  $headers  the file's column headers, by index — what each cell is called
+     * @param  StatementParties|null  $parties  the bank and the taxpayer: who the file leaves unnamed
      *
      * @throws MappingNotUsableException when too few of the lines that look like transactions can be read
      */
@@ -62,6 +64,7 @@ final readonly class StatementRowBuilder
         float $threshold,
         ?string $accountCurrency,
         array $headers = [],
+        ?StatementParties $parties = null,
     ): BuiltStatementRows {
         $built = [];
         $candidates = 0;
@@ -75,12 +78,12 @@ final readonly class StatementRowBuilder
         $details = [];
         $openNumber = 0;
 
-        $close = function () use (&$open, &$details, &$openNumber, &$built, $form, $accountCurrency, $headers): void {
+        $close = function () use (&$open, &$details, &$openNumber, &$built, $form, $accountCurrency, $headers, $parties): void {
             if ($open === null) {
                 return;
             }
 
-            $built[] = $this->transaction($open, $details, $openNumber, $form, $accountCurrency, $headers);
+            $built[] = $this->transaction($open, $details, $openNumber, $form, $accountCurrency, $headers, $parties);
             $open = null;
             $details = [];
         };
@@ -112,7 +115,7 @@ final readonly class StatementRowBuilder
             if (! $opens && ! $form->isBlock()) {
                 // Row layout reads every line, readable or not: the review screen shows the ones it
                 // could not read so a person can see what was in the file.
-                $built[] = $this->transaction($row, [], $index + 1, $form, $accountCurrency, $headers);
+                $built[] = $this->transaction($row, [], $index + 1, $form, $accountCurrency, $headers, $parties);
 
                 continue;
             }
@@ -155,7 +158,7 @@ final readonly class StatementRowBuilder
      * @param  list<string>  $headers
      * @return array{row_number: int, booked_at: ?string, amount_minor: ?int, currency_code: ?string, text: string, counterparty: string, reference: string, fields: array<string, string>, own_money: bool}
      */
-    private function transaction(array $cells, array $details, int $rowNumber, StatementForm $form, ?string $accountCurrency, array $headers): array
+    private function transaction(array $cells, array $details, int $rowNumber, StatementForm $form, ?string $accountCurrency, array $headers, ?StatementParties $parties): array
     {
         $labels = $this->labels($details, $form);
         $amount = $this->values->rowAmountMinor($cells, $form);
@@ -168,8 +171,21 @@ final readonly class StatementRowBuilder
          * Which side the money moved decides which places are asked: a statement names the
          * counterparty of a card payment and of an incoming transfer differently.
          */
-        $counterparty = $this->firstOf($form->counterpartyFor($amount ?? 0), $cells, $labels);
-        $text = $this->firstUnlike($form->description, $counterparty, $cells, $labels);
+        $written = $this->firstOf($form->counterpartyFor($amount ?? 0), $cells, $labels);
+        $text = $this->firstUnlike($form->description, $written, $cells, $labels);
+        // The taxpayer's own money moving, as the statement's layout names it — by what the bank wrote.
+        $ownMoney = $form->ownMoney?->matches($text) === true;
+
+        /*
+         * Who was paid, as a person would name them. Money between the taxpayer's own pockets moves
+         * to and from the taxpayer: what the bank writes there is their own card. A charge of the
+         * bank's own names no payee: the bank is it.
+         */
+        $counterparty = match (true) {
+            $ownMoney => $parties->holder ?? '',
+            $form->isBankCharge($text) => $parties->bank ?? '',
+            default => $form->counterpartyName($written),
+        };
 
         return [
             'row_number' => $rowNumber,
@@ -178,10 +194,9 @@ final readonly class StatementRowBuilder
             'currency_code' => $this->currency($cells, $labels, $form, $accountCurrency),
             'text' => $text,
             'counterparty' => $counterparty,
-            'reference' => $this->firstUnlike($form->referenceFor($amount ?? 0), $counterparty, $cells, $labels),
+            'reference' => $this->firstUnlike($form->referenceFor($amount ?? 0), $written, $cells, $labels),
             'fields' => self::fields($cells, $labels, $headers, $form),
-            // The taxpayer's own money moving, as the statement's layout names it — by what the bank wrote.
-            'own_money' => $form->ownMoney?->matches($text) === true,
+            'own_money' => $ownMoney,
         ];
     }
 

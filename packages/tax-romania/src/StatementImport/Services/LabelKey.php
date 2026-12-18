@@ -28,4 +28,22 @@ final readonly class LabelKey
         // The combining marks left behind by decomposition — the accent, not the letter.
         return preg_replace('/\p{Mn}/u', '', $decomposed) ?? $folded;
     }
+
+    /**
+     * Whether a text begins with any of these, spelled either way.
+     *
+     * @param  list<string>  $starts
+     */
+    public static function startsWithAny(string $text, array $starts): bool
+    {
+        $key = self::for($text);
+
+        foreach ($starts as $start) {
+            if (str_starts_with($key, self::for($start))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

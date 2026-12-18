@@ -96,9 +96,9 @@ final readonly class NameStatementFile
     /** The bank's name as a word — "Banca Transilvania" is `banca-transilvania`. */
     private function bank(StatementImport $import): ?string
     {
-        $name = $import->bank_id === null ? null : Bank::query()->whereKey($import->bank_id)->value('name');
+        $name = Bank::nameOf($import->bank_id);
 
-        return is_string($name) ? Str::slug($name) : null;
+        return $name === null ? null : Str::slug($name);
     }
 
     /** From what the file turned out to be, not from what it was called: `.xlsx` named `.csv` is worse than no name. */

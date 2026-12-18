@@ -54,14 +54,6 @@ final readonly class OwnMoneyLines
     /** Whether a payment with this description is the taxpayer's own money moving. */
     public function matches(string $description): bool
     {
-        $text = LabelKey::for($description);
-
-        foreach ($this->lines as $line) {
-            if (str_starts_with($text, LabelKey::for($line))) {
-                return true;
-            }
-        }
-
-        return false;
+        return LabelKey::startsWithAny($description, $this->lines);
     }
 }

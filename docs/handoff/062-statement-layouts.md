@@ -45,7 +45,9 @@ A person still confirms the form against the preview; a layout fills it in, it d
 ## Own money
 
 `own_money.lines` names the lines that only move the taxpayer's own money — a top-up from their own
-card. The mapping screen shows a checkbox for them, ticked by default:
+card, an exchange between their own currencies. Its payee is the taxpayer themselves, by their display
+name (`StatementParties`): what the bank writes under it is their own card (`From: *1234`), not
+someone paid. The mapping screen shows a checkbox for them, ticked by default:
 
 - **ticked** — imported under `own_money.category` (a code from `TaxCategoryCatalogue`, e.g.
   `TRANSFER`), with `proposal_source = LAYOUT`. That source is *settled*
@@ -55,6 +57,18 @@ card. The mapping screen shows a checkbox for them, ticked by default:
 
 Lines are matched by their prefix, case- and accent-insensitively (`LabelKey`). Add more once seen in
 a real statement; never guess them.
+
+## Payees
+
+Two optional form fields, both shown (and removable) on the mapping screen:
+
+- `counterparty_ends_at` — one character. The bank appends something after the payee's name
+  (`To: name, IBAN`, `name, city`); the name is what comes before the *last* one
+  (`StatementForm::counterpartyName`). Keeps IBANs and account ids out of the ledger and the model.
+- `bank_lines` — what the bank's own charges start with (`Premium plan fee`). They print no payee; the
+  payee becomes the import's bank, by name from the banks directory (`StatementParties`).
+
+The builder applies both, so the mapping preview shows exactly what the import stages.
 
 ## Adding a layout
 
@@ -72,4 +86,4 @@ All test data is made up — no real names, card numbers or transaction ids.
 ## Not done
 
 - CSV exports are read as before; a layout is PDF only.
-- Exchanges and savings-pocket lines are not yet in `own_money` — only the top-up line seen so far.
+- Savings-pocket lines are not yet in `own_money` — only the top-up and exchange lines seen so far.

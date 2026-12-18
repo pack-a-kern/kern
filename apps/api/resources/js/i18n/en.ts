@@ -1520,6 +1520,11 @@ export const en = {
                 identityLabels: 'Never read these',
                 identityLabelsHint:
                     'Personal number, card number, account holder — found in your file, and never stored.',
+                bankLines: 'The bank’s own charges',
+                bankLinesHint: 'Lines that start like this are paid to the bank, so the bank is the payee.',
+                counterpartyEndsAt: 'Payee name ends at',
+                counterpartyEndsAtHint:
+                    'The bank adds an account or a city after the name. What follows the last one of these is dropped.',
                 removeHint: 'Remove',
                 suggestionNoRoom:
                     'The model ran out of room before it answered. Fill the form in yourself, or raise the token limit in settings.',

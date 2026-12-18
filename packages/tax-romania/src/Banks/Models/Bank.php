@@ -77,6 +77,14 @@ final class Bank extends Model
         'bic_checked_on' => 'date',
     ];
 
+    /** A bank's name by its id, or null where there is no id or no such bank. */
+    public static function nameOf(?string $id): ?string
+    {
+        $name = $id === null ? null : self::query()->whereKey($id)->value('name');
+
+        return is_string($name) ? $name : null;
+    }
+
     /**
      * The bank's 4-letter code — the first four characters of its BIC, which is also the bank part
      * of a Romanian IBAN. Null where GLEIF maps no BIC to this bank.
