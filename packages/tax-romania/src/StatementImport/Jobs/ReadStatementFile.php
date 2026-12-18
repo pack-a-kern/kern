@@ -256,6 +256,8 @@ final class ReadStatementFile implements ShouldQueue
             'bank_source' => $bankSource ?? $import->preview()['bank_source'],
             // The known layout it was read by, so the rows are read again by it once the form is confirmed.
             'layout' => $layout?->key,
+            // Who the statement belongs to, as its masthead says — encrypted with the rest of it.
+            'holder' => $parsed->holder,
             // Only the first rows: the mapping screen shows a sample, and keeping the whole
             // statement here would be a second copy of the file in the database.
             'rows' => array_slice($parsed->rows, 0, config()->integer('statement_import.limits.preview_rows')),

@@ -42,6 +42,10 @@ class ParseStatementResponse(BaseModel):
         description="The lines above the header, each as its filled cells — the bank, the account, "
         "the period. Not transactions.",
     )
+    holder: str | None = Field(
+        default=None,
+        description="The account holder as a known layout's masthead names them. Never logged.",
+    )
     row_count: int = Field(ge=0)
     warnings: list[str] = Field(
         default_factory=list,

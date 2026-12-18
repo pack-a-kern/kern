@@ -14,7 +14,9 @@ declare(strict_types=1);
  * Data, not code: a bank that changes its PDF, or a second bank, is an edit to this file. Each entry:
  *
  *  - `bank`     — the BIC of the bank in the banks list (`ext_banks`) that issues it.
- *  - `reading`  — what the processing service looks for (`apps/processing/.../layout.py`): the header
+ *  - `reading`  — what the processing service looks for (`apps/processing/.../layout.py`): where the
+ *                 first page's masthead ends (it must name `bank`, by BIC or IBAN, for the file to be
+ *                 this layout) and the column the holder's name sits left of, the header
  *                 line's phrases, the title a section's currency is printed in, the lines that end a
  *                 table, the lines that open a section with its own balance, and the columns the
  *                 balance is checked from. The currency becomes a column of its own, after the header's.
@@ -34,6 +36,10 @@ return [
         'bank' => 'REVOROBB',
 
         'reading' => [
+            // The masthead — the bank's block atop the first page — ends where the summary begins.
+            'masthead_ends' => ['Balance summary'],
+            // The holder's name is printed beside their account, left of the IBAN.
+            'holder_left_of' => 'IBAN',
             'header' => ['Date', 'Description', 'Money out', 'Money in', 'Balance'],
             'currency_title' => '{currency} Statement',
             'currency_column' => 'Currency',

@@ -54,7 +54,7 @@ final readonly class StatementRowBuilder
     /**
      * @param  list<list<string>>  $rows  the file's lines, as text
      * @param  list<string>  $headers  the file's column headers, by index — what each cell is called
-     * @param  StatementParties|null  $parties  the bank and the taxpayer: who the file leaves unnamed
+     * @param  StatementParties|null  $parties  the bank and the account holder: who a line leaves unnamed
      *
      * @throws MappingNotUsableException when too few of the lines that look like transactions can be read
      */
@@ -177,8 +177,8 @@ final readonly class StatementRowBuilder
         $ownMoney = $form->ownMoney?->matches($text) === true;
 
         /*
-         * Who was paid, as a person would name them. Money between the taxpayer's own pockets moves
-         * to and from the taxpayer: what the bank writes there is their own card. A charge of the
+         * Who was paid, as a person would name them. Money between the holder's own pockets moves
+         * to and from the holder: what the bank writes there is their own card. A charge of the
          * bank's own names no payee: the bank is it.
          */
         $counterparty = match (true) {

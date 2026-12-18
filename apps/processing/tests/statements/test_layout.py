@@ -25,6 +25,9 @@ _TOKEN = "test-shared-secret-token"
 
 _LAYOUT = {
     "key": "printed",
+    "bank": "EXAMROBB",
+    "masthead_ends": ["Balance summary"],
+    "holder_left_of": "IBAN",
     "header": ["Date", "Description", "Money out", "Money in", "Balance"],
     "currency_title": "{currency} Statement",
     "currency_column": "Currency",
@@ -71,11 +74,24 @@ def _payment(top: float, date: str, text: str, out: str, came: str, balance: str
     return placed
 
 
-def _statement(second_balance: str = "140.00 RON") -> bytes:
+# The bank's block atop the first page: the holder beside their account, the bank's own codes.
+_MASTHEAD: list[Placed] = [
+    (40.0, 70.0, "Example Holder"),
+    (353.0, 70.0, "IBAN RO00EXAM0000000000000000"),
+    (353.0, 82.0, "BIC EXAMROBB"),
+]
+
+
+def _statement(
+    second_balance: str = "140.00 RON",
+    masthead: list[Placed] = _MASTHEAD,
+    description: str = "Card payment",
+) -> bytes:
     """Two pages: RON then EUR, a footer on each, and a reverted section that is not read."""
     ron = [
+        *masthead,
         *_head("RON"),
-        *_payment(160.0, "Jan 5, 2026", "Card payment", "10.00 RON", "", "90.00 RON"),
+        *_payment(160.0, "Jan 5, 2026", description, "10.00 RON", "", "90.00 RON"),
         (_TEXT, 170.0, "To: Example Shop"),
         *_payment(
             185.0, "Jan 6, 2026", "Transfer from Example Payee", "", "50.00 RON", second_balance
@@ -109,6 +125,34 @@ def test_a_pdf_in_no_known_layout_is_recognised_as_none() -> None:
 
     assert check_statement(_statement(), None, [other]).layout is None
     assert check_statement(_statement()).layout is None
+
+
+def test_a_pdf_whose_masthead_names_another_bank_is_not_that_layout() -> None:
+    # Another bank naming its columns the same is still another bank.
+    other_bank = _layout(bank="OTHRROBB")
+
+    assert check_statement(_statement(), None, [other_bank]).layout is None
+    assert check_statement(_statement(), None, [other_bank, _layout()]).layout == "printed"
+
+
+def test_a_bank_named_only_in_a_payment_does_not_make_the_layout() -> None:
+    nameless: list[Placed] = [(40.0, 70.0, "Example Holder")]
+    statement = _statement(masthead=nameless, description="Transfer EXAMROBB RO00EXAM0000000000")
+
+    assert check_statement(statement, None, [_layout()]).layout is None
+
+
+@pytest.mark.parametrize(
+    "masthead",
+    [[(353.0, 82.0, "BIC EXAMROBB")], [(353.0, 70.0, "IBAN RO00 EXAM 0000 0000 0000 0000")]],
+)
+def test_the_bank_is_named_by_its_bic_or_by_an_iban_of_it(masthead: list[Placed]) -> None:
+    assert check_statement(_statement(masthead=masthead), None, [_layout()]).layout == "printed"
+
+
+def test_reads_the_holder_beside_the_account_and_never_from_the_title() -> None:
+    assert parse_statement(_statement(), layout=_layout()).holder == "Example Holder"
+    assert parse_statement(_statement(), layout=_layout(holder_left_of=None)).holder is None
 
 
 def test_a_file_that_is_not_a_pdf_has_no_layout() -> None:
@@ -249,6 +293,8 @@ def test_refuses_a_pdf_that_does_not_print_the_header() -> None:
         {"header": ["Date", "   "]},
         {"table_ends": [" "]},
         {"key": "Not a key"},
+        {"bank": "not a bic"},
+        {"masthead_ends": []},
         {"balance": {**_LAYOUT["balance"], "balance": "Closing"}},  # type: ignore[dict-item]
         {"unknown": True},
     ],
@@ -304,6 +350,7 @@ def test_parse_reads_a_pdf_by_the_layout_it_is_given(
         "90.00 RON",
         "RON",
     ]
+    assert response.json()["holder"] == "Example Holder"
 
 
 def test_a_balance_that_does_not_add_up_is_refused_with_its_code(

@@ -102,6 +102,7 @@ final readonly class StatementLayouts
         }
 
         /** @var array<string, mixed> $reading */
-        return new StatementLayout($key, $bank, ['key' => $key, ...$reading], $built);
+        // The bank goes to the reader as well: a file is this layout only where its masthead names it.
+        return new StatementLayout($key, $bank, ['key' => $key, 'bank' => $bank, ...$reading], $built);
     }
 }

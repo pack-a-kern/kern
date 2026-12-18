@@ -13,6 +13,18 @@ printed in, the lines that end a table — and this reads the page from that. Wh
 describes, and how its columns map to a transaction, are the caller's: nothing here names a bank,
 and nothing here decides what a column means.
 
+## Which layout a PDF is in
+
+By the masthead: the block the bank prints at the top of the first page, above the first line the
+layout names as its end (a summary's title, a section, the header). That block is the bank's own
+and comes before any transaction, so nothing a payment's description says can be read into it.
+A layout is the PDF's when its masthead names the layout's bank — its BIC, or an IBAN whose bank
+part is the BIC's — and a page prints its header line. A header alone is shared by any bank that
+names its columns the same, so it never decides.
+
+The masthead also names the account holder, beside the account: the first of its lines with words
+to the left of the column the layout names (`holder_left_of`, the "IBAN" column).
+
 ## How
 
 - A page's words are grouped into lines by where they sit vertically.
@@ -82,6 +94,12 @@ class StatementLayout(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     key: str = Field(pattern=r"^[a-z0-9_]{1,40}$")
+    # The issuing bank's BIC, which the masthead must name — see "Which layout a PDF is in".
+    bank: str = Field(pattern=r"^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$")
+    # The lines that end the first page's masthead, besides a section and the header.
+    masthead_ends: list[_Line] = Field(min_length=1, max_length=10)
+    # The word heading the column the holder's name sits left of: "IBAN". None: no holder is read.
+    holder_left_of: _Phrase | None = None
     # The header line, phrase by phrase, in order: "Money out" is one column.
     header: list[_Phrase] = Field(min_length=2, max_length=12)
     # The title a section's currency is printed in, as "{currency} Statement".
@@ -133,17 +151,77 @@ class _Span:
 def recognise(
     pdf: PDF, layouts: list[StatementLayout], settings: StatementParseSettings
 ) -> str | None:
-    """The key of the first layout whose header line any page prints, or None."""
-    if not layouts:
-        return None
-
-    for page in pdf.pages:
-        for line in _lines(page, settings):
-            for layout in layouts:
-                if _header_spans(line, layout.header) is not None:
-                    return layout.key
+    """The key of the first layout whose bank the masthead names and whose header a page prints,
+    or None."""
+    for layout in layouts:
+        if _names_bank(_masthead(pdf, layout, settings), layout.bank) and _prints_header(
+            pdf, layout, settings
+        ):
+            return layout.key
 
     return None
+
+
+def read_holder(pdf: PDF, layout: StatementLayout, settings: StatementParseSettings) -> str | None:
+    """The account holder's name as the masthead prints it, or None where it names none."""
+    if layout.holder_left_of is None:
+        return None
+
+    masthead = _masthead(pdf, layout, settings)
+    column = _squashed(layout.holder_left_of)
+    edge = next(
+        (word.x0 for line in masthead for word in line if _squashed(word.text) == column), None
+    )
+
+    if edge is None:
+        return None
+
+    for line in masthead:
+        words = [word.text for word in line if word.x1 <= edge]
+
+        if words:
+            return " ".join(words)
+
+    return None
+
+
+def _masthead(
+    pdf: PDF, layout: StatementLayout, settings: StatementParseSettings
+) -> list[list[_Word]]:
+    """The first page's lines above the first that ends the masthead — none, where no line does,
+    because a block with no end in sight cannot be told apart from what follows it."""
+    if not pdf.pages:
+        return []
+
+    ends = [_squashed(line) for line in (*layout.masthead_ends, *layout.sections)]
+    lines: list[list[_Word]] = []
+
+    for line in _lines(pdf.pages[0], settings):
+        text = _squashed(" ".join(word.text for word in line))
+
+        if any(text.startswith(end) for end in ends) or (
+            _header_spans(line, layout.header) is not None
+        ):
+            return lines
+
+        lines.append(line)
+
+    return []
+
+
+def _names_bank(masthead: list[list[_Word]], bic: str) -> bool:
+    """Whether a masthead line prints this BIC, or an IBAN whose bank part is the BIC's own."""
+    names = re.compile(rf"{re.escape(bic[:8])}|[A-Z]{{2}}\d{{2}}{re.escape(bic[:4])}")
+
+    return any(names.search(_squashed("".join(word.text for word in line))) for line in masthead)
+
+
+def _prints_header(pdf: PDF, layout: StatementLayout, settings: StatementParseSettings) -> bool:
+    return any(
+        _header_spans(line, layout.header) is not None
+        for page in pdf.pages
+        for line in _lines(page, settings)
+    )
 
 
 def read_with_layout(

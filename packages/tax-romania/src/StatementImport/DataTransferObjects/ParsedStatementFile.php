@@ -33,6 +33,8 @@ final readonly class ParsedStatementFile
         public array $warnings = [],
         public array $labelGroups = [],
         public array $preamble = [],
+        /** The account holder as a known layout's masthead names them; null for any other file. */
+        public ?string $holder = null,
     ) {
     }
 

@@ -16,9 +16,9 @@ named in code, and adding a bank means adding an entry, not a parser.
 
 ## The flow
 
-1. `ReadStatementFile` always calls `check` with every layout's `reading` (`StatementLayouts::readings()`).
-   The processing service looks for each layout's header line (`recognise`) and answers with the key
-   of the first that matches, or none.
+1. `ReadStatementFile` always calls `check` with every layout's `reading` and `bank`
+   (`StatementLayouts::readings()`). The processing service (`recognise`) answers with the key of the
+   first layout whose **masthead names its bank** and whose header line a page prints, or none.
 2. **Recognised:** the file is parsed by that layout (`parse` with `layout`), and:
    - nothing goes to the AI: no conversion, no column suggestion, no bank guess;
    - the bank is the layout's BIC prefix (`GuessStatementBank::fromAnswer`), `bank_source = LAYOUT`;
@@ -27,6 +27,20 @@ named in code, and adding a bank means adding an entry, not a parser.
 3. **Not recognised:** exactly as before — a PDF may go to the converter, then the AI suggests a form.
 
 A person still confirms the form against the preview; a layout fills it in, it does not skip it.
+
+## Recognising a layout: the masthead
+
+The masthead is the bank's block atop the first page: from the top down to the first line that
+ends it (`masthead_ends`, e.g. `Balance summary`), a `sections` line, or the header. It is printed
+before any transaction, so nothing in a payment's description can be read into it; a page with no
+such end has no masthead, and the file is no layout.
+
+- **Bank:** the masthead must print the layout's BIC, or an IBAN whose bank part is the BIC's first
+  four letters (`RO.. REVO …`). The table header alone never decides — another bank may name its
+  columns the same.
+- **Holder:** the first masthead line with words left of the `holder_left_of` column (`IBAN`) — the
+  account holder's name beside their account. Returned by `parse` as `holder`, kept in the
+  encrypted preview, never logged. It is the payee of the holder's own money (`StatementParties`).
 
 ## What the reader does (`apps/processing/.../statements/layout.py`)
 
@@ -45,9 +59,9 @@ A person still confirms the form against the preview; a layout fills it in, it d
 ## Own money
 
 `own_money.lines` names the lines that only move the taxpayer's own money — a top-up from their own
-card, an exchange between their own currencies. Its payee is the taxpayer themselves, by their display
-name (`StatementParties`): what the bank writes under it is their own card (`From: *1234`), not
-someone paid. The mapping screen shows a checkbox for them, ticked by default:
+card, an exchange between their own currencies. Its payee is the holder, as the statement's masthead
+names them (`StatementParties`): what the bank writes under it is their own card (`From: *1234`),
+not someone paid. The mapping screen shows a checkbox for them, ticked by default:
 
 - **ticked** — imported under `own_money.category` (a code from `TaxCategoryCatalogue`, e.g.
   `TRANSFER`), with `proposal_source = LAYOUT`. That source is *settled*
@@ -74,7 +88,8 @@ The builder applies both, so the mapping preview shows exactly what the import s
 
 1. Read a real statement with the probe in the tests (`tests/statements/pdfs.py` builds positioned
    PDFs; keep real files out of the repo) and note the header words, the date shape, the detail labels.
-2. Add an entry: `bank` (BIC prefix of a bank in the directory), `reading` (header, optional
+2. Add an entry: `bank` (BIC of a bank in the directory, printed in the masthead), `reading`
+   (`masthead_ends`, optional `holder_left_of`, header, optional
    currency title/column, table ends, sections, balance columns and separators), `form` (the same
    shape the mapping screen sends — validated by `ValidatesStatementForm`), optional `own_money`.
 3. `StatementLayouts` refuses a broken entry at first use (`InvalidStatementLayoutException`): no bank,

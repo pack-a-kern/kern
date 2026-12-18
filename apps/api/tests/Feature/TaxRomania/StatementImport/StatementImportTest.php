@@ -106,6 +106,9 @@ final class FakeParseGateway implements StatementParseGateway
      */
     public array $columns = [];
 
+    /** Who the statement belongs to, as a known layout's masthead names them. */
+    public ?string $holder = null;
+
     /** What `check` answers — a test of a PDF sets it to PDF. */
     public StatementFormat $format = StatementFormat::CSV;
 
@@ -151,6 +154,7 @@ final class FakeParseGateway implements StatementParseGateway
             rows: $this->rows,
             headerRow: 0,
             preamble: $this->preamble,
+            holder: $this->holder,
         );
     }
 }
@@ -1632,6 +1636,7 @@ function layoutReader(): FakeParseGateway
     $gateway = fakeReader();
     $gateway->format = StatementFormat::PDF;
     $gateway->layout = 'revolut';
+    $gateway->holder = 'Example Holder';
     $gateway->columns = [
         new StatementColumn(0, 'Date', 'date MONTH D, YYYY', 0.4),
         new StatementColumn(1, 'Description', 'text ~20 chars', 1.0),
@@ -1677,14 +1682,6 @@ function layoutForm(bool $ownMoneyImported): array
     return [...$form?->toArray() ?? [], 'own_money' => [...$ownMoney?->toArray() ?? [], 'imported' => $ownMoneyImported]];
 }
 
-/** The taxpayer calls themselves by a made-up name: the payee of their own money moving. */
-function namedHolder(string $subjectId): void
-{
-    $subject = TaxSubject::query()->withoutGlobalScope(TenantScope::class)->findOrFail($subjectId);
-    $subject->display_name_ciphertext = 'Example Holder';
-    $subject->save();
-}
-
 /** @return array<int, StatementImportRow> the import's staged rows, by row number */
 function stagedRows(StatementImport $import): array
 {
@@ -1711,14 +1708,17 @@ it('reads a PDF in a known layout by that layout, with its form and its bank, an
         ->and($import->ai_failure_reason)->toBeNull()
         // The reader was told what to look for, and read the file by what it found.
         ->and($gateway->lookedFor[0])->toBe(app(StatementLayouts::class)->readings())
-        ->and($gateway->readBy[0]['key'] ?? null)->toBe('revolut');
+        ->and($gateway->readBy[0]['key'] ?? null)->toBe('revolut')
+        // The reader is told the bank too: a file is the layout only where its masthead names it.
+        ->and($gateway->readBy[0]['bank'] ?? null)->toBe('REVOROBB')
+        // Who the statement belongs to, kept in the encrypted preview for the rows to name.
+        ->and($import->preview()['holder'])->toBe('Example Holder');
 
     Http::assertNothingSent();
 });
 
 it('stages a known layout with each currency kept, no card number, and own money as a settled transfer', function (): void {
     [$user, $subjectId, $accountId] = importer();
-    namedHolder($subjectId);
     Bank::factory()->create(['bic' => 'REVOROBBXXX', 'name' => 'Example Bank']);
     layoutReader();
     $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-stage.csv');
@@ -1742,7 +1742,8 @@ it('stages a known layout with each currency kept, no card number, and own money
         ->and([$transfer->amount_minor, $transfer->currency_code, $transfer->counterparty_ciphertext])->toBe([5000, 'EUR', 'Example Payee'])
         ->and([$topUp->amount_minor, $topUp->category_code, $topUp->proposal_source, $topUp->included])
         ->toBe([110000, 'TRANSFER', RowProposalSource::LAYOUT, true])
-        // Money between the taxpayer's own pockets moves to and from the taxpayer: not their card's digits.
+        // Money between the holder's own pockets moves to and from the holder, as the statement names
+        // them: not their card's digits.
         ->and($topUp->counterparty_ciphertext)->toBe('Example Holder')
         ->and([$exchange->category_code, $exchange->counterparty_ciphertext])->toBe(['TRANSFER', 'Example Holder'])
         // The bank's own fee names no payee in the file: the bank is it.
@@ -1797,7 +1798,6 @@ it('previews the payees of a known layout as the import will stage them', functi
     [$user, $subjectId, $accountId] = importer();
     Bank::factory()->create(['bic' => 'REVOROBBXXX', 'name' => 'Example Bank']);
     layoutReader();
-    namedHolder($subjectId);
     $import = startImport($this, $user, $subjectId, $accountId, 'extras-layout-preview.csv');
     config(['statement_import.limits.preview_transactions' => 10]);
 

@@ -119,17 +119,17 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
      * lines: a person picks `Tranzactie la` from what the file actually contains, rather than typing
      * it and finding out it read nothing.
      *
-     * @return array{columns: list<array<string, mixed>>, rows: list<list<string>>, labels: list<array<string, mixed>>, ai_answer: array<string, mixed>|null, classification: array<string, mixed>|null, conversion: array<string, mixed>|null, bank_source: string|null, payees: array<string, mixed>|null, layout: string|null}
+     * @return array{columns: list<array<string, mixed>>, rows: list<list<string>>, labels: list<array<string, mixed>>, ai_answer: array<string, mixed>|null, classification: array<string, mixed>|null, conversion: array<string, mixed>|null, bank_source: string|null, payees: array<string, mixed>|null, layout: string|null, holder: string|null}
      */
     public function preview(): array
     {
         $decoded = json_decode(is_string($this->preview_ciphertext) ? $this->preview_ciphertext : '', true);
 
         if (! is_array($decoded)) {
-            return ['columns' => [], 'rows' => [], 'labels' => [], 'ai_answer' => null, 'classification' => null, 'conversion' => null, 'bank_source' => null, 'payees' => null, 'layout' => null];
+            return ['columns' => [], 'rows' => [], 'labels' => [], 'ai_answer' => null, 'classification' => null, 'conversion' => null, 'bank_source' => null, 'payees' => null, 'layout' => null, 'holder' => null];
         }
 
-        /** @var array{columns: list<array<string, mixed>>, rows: list<list<string>>, labels: list<array<string, mixed>>, ai_answer: array<string, mixed>|null, classification: array<string, mixed>|null, conversion: array<string, mixed>|null, bank_source: string|null, payees: array<string, mixed>|null, layout: string|null} $preview */
+        /** @var array{columns: list<array<string, mixed>>, rows: list<list<string>>, labels: list<array<string, mixed>>, ai_answer: array<string, mixed>|null, classification: array<string, mixed>|null, conversion: array<string, mixed>|null, bank_source: string|null, payees: array<string, mixed>|null, layout: string|null, holder: string|null} $preview */
         $preview = [
             'columns' => is_array($decoded['columns'] ?? null) ? array_values($decoded['columns']) : [],
             'rows' => is_array($decoded['rows'] ?? null) ? array_values($decoded['rows']) : [],
@@ -144,6 +144,8 @@ final class StatementImport extends Model implements EncryptsWithSubjectDek
             'bank_source' => is_string($decoded['bank_source'] ?? null) ? $decoded['bank_source'] : null,
             // The known layout the file was recognised as and read by (`config/statement_layouts.php`).
             'layout' => is_string($decoded['layout'] ?? null) ? $decoded['layout'] : null,
+            // The account holder as that layout's masthead names them: the payee of their own money.
+            'holder' => is_string($decoded['holder'] ?? null) ? $decoded['holder'] : null,
             // The payee-cleaning gate: null before the rows are staged, then a small state blob the
             // review screen reads to show the clean/continue choice and the cleaning progress.
             'payees' => is_array($decoded['payees'] ?? null) ? $decoded['payees'] : null,

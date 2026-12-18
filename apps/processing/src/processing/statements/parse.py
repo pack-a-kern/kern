@@ -25,7 +25,7 @@ import io
 import itertools
 import re
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from processing.statements.config import StatementParseSettings
@@ -38,7 +38,12 @@ from processing.statements.errors import (
     TooManyRowsError,
     UnsupportedFormatError,
 )
-from processing.statements.layout import StatementLayout, read_with_layout, recognise
+from processing.statements.layout import (
+    StatementLayout,
+    read_holder,
+    read_with_layout,
+    recognise,
+)
 from processing.statements.shapes import is_date, shape_of
 
 if TYPE_CHECKING:
@@ -87,6 +92,8 @@ class ParsedStatement:
     # cells. Kept apart from the rows because they are not transactions, and returned because the
     # statement's own IBAN, which says which bank issued it, is written there.
     preamble: list[list[str]] = field(default_factory=list[list[str]])
+    # The account holder as a known layout's masthead names them; None for any other file.
+    holder: str | None = None
     labels_by_amount_column: list[dict[str, object]] = field(
         default_factory=list[dict[str, object]]
     )
@@ -352,10 +359,11 @@ def _read_pdf_by_layout(
         _require_text(pdf)
 
         rows = read_with_layout(pdf, layout, settings)
+        holder = read_holder(pdf, layout, settings)
     finally:
         pdf.close()
 
-    return _assemble("PDF", rows, settings)
+    return replace(_assemble("PDF", rows, settings), holder=holder)
 
 
 def _read_pdf(content: bytes, settings: StatementParseSettings) -> ParsedStatement:

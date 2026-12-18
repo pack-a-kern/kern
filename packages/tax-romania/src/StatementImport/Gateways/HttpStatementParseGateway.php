@@ -165,6 +165,7 @@ final readonly class HttpStatementParseGateway implements StatementParseGateway
             )),
             labelGroups: $labelGroups,
             preamble: self::grid($body['preamble'] ?? null),
+            holder: is_string($body['holder'] ?? null) && trim($body['holder']) !== '' ? trim($body['holder']) : null,
         );
     }
 

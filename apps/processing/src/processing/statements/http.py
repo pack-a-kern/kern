@@ -195,6 +195,7 @@ async def parse(
         columns=[ColumnPayload.model_validate(column) for column in columns],
         rows=statement.rows,
         preamble=statement.preamble,
+        holder=statement.holder,
         row_count=len(statement.rows),
         warnings=statement.warnings,
         labels_by_amount_column=statement.labels_by_amount_column,
