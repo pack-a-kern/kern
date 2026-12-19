@@ -26,6 +26,8 @@ function bond(symbol: string, currency: string, rate: string, overrides: Partial
         programme: 'FIDELIS',
         isin: null,
         symbol,
+        ticker: null,
+        marketRank: null,
         issueCode: null,
         name: `FIDELIS ${symbol}`,
         issuer: 'Example issuer',

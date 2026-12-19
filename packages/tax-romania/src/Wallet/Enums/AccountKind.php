@@ -57,7 +57,10 @@ enum AccountKind: string
     /** eToro, Interactive Brokers — a statement gets imported here. */
     case BROKER = 'BROKER';
 
-    /** Binance and the like. Multi-asset by nature, which is why currency lives on the amount. */
+    /**
+     * Binance and the like. Multi-asset by nature, which is why currency lives on the amount. No longer
+     * opened — a coin is held from the market, as a share is — but one opened before keeps working.
+     */
     case CRYPTO = 'CRYPTO';
 
     /** Anything a person wants tracked separately from `GENERAL`. */

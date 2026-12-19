@@ -174,7 +174,7 @@ final readonly class PostHoldingPayouts
         $row = DB::transaction(function () use ($lot, $instrument, $payout, $gross, $withheld, $net, $rate, $fx): ?InvestmentLotPayout {
             $held = InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->lockForUpdate()->find($lot->id);
             $unchanged = $held !== null
-                && bccomp($held->units, $lot->units, 6) === 0
+                && bccomp($held->units, $lot->units, InvestmentLot::PLACES) === 0
                 // A purchase corrected meanwhile (`EditHolding`) may no longer have been held on the day that counts.
                 && $held->bought_on->toDateString() === $lot->bought_on->toDateString()
                 && $held->sold_on?->toDateString() === $lot->sold_on?->toDateString()

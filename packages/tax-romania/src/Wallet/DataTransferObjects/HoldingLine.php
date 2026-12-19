@@ -24,6 +24,8 @@ final readonly class HoldingLine
         public string $accountId,
         public string $instrumentId,
         public string $instrumentName,
+        /** Where the app serves its logo; none where none is kept. */
+        public ?string $logoUrl,
         public InstrumentKind $instrumentKind,
         public ?Programme $programme,
         public ?string $isin,
@@ -49,6 +51,8 @@ final readonly class HoldingLine
         public ?int $valueMinor,
         public ?ValuationBasis $valuationBasis,
         public ?string $valuedOn,
+        /** The market price it is valued at — per unit, or a bond's percent of its face value; none when not at one. */
+        public ?string $marketPrice,
         /** Why it can no longer be edited — something was computed from it (`LotLocks`); null while it can be. */
         public ?HoldingRefusal $lockedBy = null,
     ) {

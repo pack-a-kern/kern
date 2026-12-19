@@ -11,6 +11,8 @@ import {
     type PayoutRow,
     type PricePoint,
     type Programme,
+    type CoinSearch,
+    parseCoinSearch,
     parseHoldingPage,
     parseInstrument,
     parseInstrumentDetail,
@@ -19,7 +21,7 @@ import {
     parsePayoutRow,
     parsePricePoint,
 } from '../types/investments';
-import { obj } from '../lib/json';
+import { obj, str } from '../lib/json';
 
 /** One page of the market: active by default, filtered and searched as asked, with what the filters keep. */
 export async function listInstruments(filters: {
@@ -42,6 +44,18 @@ export async function listInstruments(filters: {
     const suffix = query.size === 0 ? '' : `?${query.toString()}`;
 
     return parseInstrumentPage(JSON.parse(await apiRequest(`/v1/investments/instruments${suffix}`)));
+}
+
+/** The coins CoinGecko finds for the words, for one not on the market yet. Reaches out: on its own budget. */
+export async function searchCoins(words: string): Promise<CoinSearch> {
+    return parseCoinSearch(
+        JSON.parse(await apiRequest(`/v1/investments/coins/search?${new URLSearchParams({ q: words }).toString()}`)),
+    );
+}
+
+/** Adds a coin a search found to the market, priced now; the instrument it is. */
+export async function addCoin(coin: string): Promise<string> {
+    return str(obj(JSON.parse(await apiRequest('/v1/investments/coins', { method: 'POST', body: { coin } }))), 'id');
 }
 
 /** The government bonds that can be subscribed today — by currency, then the highest rate first. */
@@ -80,11 +94,13 @@ export async function refreshIssuerProfile(symbol: string): Promise<IssuerProfil
 
 /** The price each trading day from `from` to `to`, oldest first. */
 /** The price on each trading day of the last so many months, oldest first — the server counts the span. */
-export async function getPrices(id: string, months: number): Promise<PricePoint[]> {
+/** Each day's close over so many months, or every price kept — a coin's each hour — over so many days. */
+export async function getPrices(id: string, span: { months: number } | { days: number }): Promise<PricePoint[]> {
+    const query = 'days' in span ? { days: String(span.days) } : { months: String(span.months) };
     const answer = obj(
         JSON.parse(
             await apiRequest(
-                `/v1/investments/instruments/${encodeURIComponent(id)}/prices?${new URLSearchParams({ months: String(months) }).toString()}`,
+                `/v1/investments/instruments/${encodeURIComponent(id)}/prices?${new URLSearchParams(query).toString()}`,
             ),
         ),
     );

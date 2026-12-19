@@ -853,7 +853,7 @@ export interface Dictionary {
             kind: string;
             allKinds: string;
             status: string;
-            kinds: Record<'GOVERNMENT_BOND' | 'MUNICIPAL_BOND' | 'CORPORATE_BOND' | 'SHARE', string>;
+            kinds: Record<'GOVERNMENT_BOND' | 'MUNICIPAL_BOND' | 'CORPORATE_BOND' | 'SHARE' | 'CRYPTO', string>;
             statuses: Record<'ON_OFFER' | 'ACTIVE' | 'MATURED' | 'DELISTED', string>;
             columns: { name: string; kind: string; rate: string; maturity: string; price: string };
             none: string;
@@ -864,7 +864,7 @@ export interface Dictionary {
             listTitle: string;
             /** The kinds' tabs: every kind, then each by its plural. */
             all: string;
-            kindsPlural: Record<'GOVERNMENT_BOND' | 'MUNICIPAL_BOND' | 'CORPORATE_BOND' | 'SHARE', string>;
+            kindsPlural: Record<'GOVERNMENT_BOND' | 'MUNICIPAL_BOND' | 'CORPORATE_BOND' | 'SHARE' | 'CRYPTO', string>;
             /** The Fidelis/Tezaur filter, offered for government bonds. */
             programme: string;
             allProgrammes: string;
@@ -873,6 +873,20 @@ export interface Dictionary {
             unit: string;
             /** Under a price: the day it was traded at. */
             priceOn: string;
+            /** Under a coin's name: `{rank}`, its place by market value. */
+            rank: string;
+            /** A coin not among those listed, found on CoinGecko and added; and the credit its data asks for. */
+            coingecko: {
+                attribution: string;
+                /** Under a crypto search: the top coins are listed, CoinGecko knows the rest. */
+                prompt: string;
+                /** `{query}` is the market's search. */
+                find: string;
+                none: string;
+                add: string;
+                open: string;
+                addFailed: string;
+            };
         };
         instrument: {
             back: string;
@@ -935,6 +949,18 @@ export interface Dictionary {
             /** A listed instrument's own page on BVB, and the link that opens it in a new tab. */
             bvb: string;
             openOnBvb: string;
+            /** A coin's: its short name, its place by market value (`#{rank}`), and its page on CoinGecko. */
+            ticker: string;
+            rank: string;
+            volume24h: string;
+            range24h: string;
+            allTimeHigh: string;
+            fromHigh: string;
+            supply: string;
+            supplyOf: string;
+            noMaxSupply: string;
+            coingecko: string;
+            openOnCoingecko: string;
             /** A coupon's period. */
             period: string;
             /** A bond's coupons, as its prospectus lays them out. */
@@ -944,7 +970,8 @@ export interface Dictionary {
             paymentDate: string;
             close: string;
             /** The price chart's ranges, by months, and the select's name. */
-            windows: Record<'1' | '3' | '12' | '60', string>;
+            /** In months; `1d` and `7d` — a coin's, priced by the hour — in days. */
+            windows: Record<'1d' | '7d' | '1' | '3' | '12' | '60', string>;
             window: string;
             /** A share's issuer, as BVB last showed it: `{date}` the day read, or the day the structure is as of; `{count}` shares. */
             profile: {
@@ -1009,6 +1036,7 @@ export interface Dictionary {
             };
             /** `{date}` */
             pricedOn: string;
+            pricedAt: string;
             atFace: string;
             /** `{amount}` */
             withheld: string;

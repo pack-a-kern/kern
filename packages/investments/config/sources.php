@@ -24,4 +24,15 @@ return [
         'priority' => 1,
     ],
 
+    // CoinGecko: what the crypto market prices each coin at — no authority, but the price a holding is
+    // valued at, the tier of the other external values. Its API alone is fetched; its site is shown.
+    'COINGECKO' => [
+        'trust_tier' => 'D',
+        'base_url' => env('INVESTMENTS_COINGECKO_BASE_URL'),
+        // The API, and the images its listing points at for each coin's logo.
+        'allowed_hosts' => ['api.coingecko.com', 'coin-images.coingecko.com'],
+        'enabled' => true,
+        'priority' => 1,
+    ],
+
 ];

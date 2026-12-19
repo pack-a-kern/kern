@@ -9,6 +9,9 @@ use Kern\Investments\Models\FinancialInstrument;
 use Kern\Investments\Models\InstrumentPayout;
 use Kern\Investments\Models\InstrumentPrice;
 use Kern\Investments\Models\IssuerProfile;
+use Kern\Investments\Parsing\CoinGecko\CoinFigures;
+use Kern\Investments\Parsing\CoinGecko\CoinGeckoAnswers;
+use Kern\Investments\Services\InstrumentLogo;
 
 /**
  * What each endpoint answers, shaped for the screen (ADR 0025 §7): dates as `Y-m-d`, decimals as the text
@@ -22,17 +25,15 @@ final class MarketViews
         $price = $instrument->getAttribute('latest_price');
         $priced = $instrument->getAttribute('latest_trading_date');
 
-        // The cached issuer logo, as a URL to the controller that serves it — only when one is on file,
-        // so the client asks for an image that is there rather than one that 404s.
-        $hasLogo = $instrument->symbol !== null && $instrument->relationLoaded('issuerProfile') && $instrument->issuerProfile?->logo_path !== null;
-
         return [
             'id' => $instrument->id,
-            'logoUrl' => $hasLogo ? route('investments.issuer-logo', ['key' => $instrument->symbol]) : null,
+            'logoUrl' => InstrumentLogo::url($instrument),
             'kind' => $instrument->kind->value,
             'programme' => $instrument->programme?->value,
             'isin' => $instrument->isin,
             'symbol' => $instrument->symbol,
+            'ticker' => $instrument->ticker,
+            'marketRank' => $instrument->market_rank,
             'issueCode' => $instrument->issue_code,
             'name' => $instrument->name,
             'issuer' => $instrument->issuer_name,
@@ -94,6 +95,52 @@ final class MarketViews
         $months = ($maturity->year - $today->year) * 12 + ($maturity->month - $today->month);
 
         return $months >= 12 ? ['value' => (int) round($months / 12), 'unit' => 'year'] : ['value' => $months, 'unit' => 'month'];
+    }
+
+    /**
+     * A coin's figures, with what they say against each other: how far its latest price is from its
+     * all-time high, in percent — negative below it — and how much of its most supply is out, in percent.
+     * None for an instrument with no figures: anything but a coin, or a coin not yet listed.
+     *
+     * @return array<string, string|null>|null
+     */
+    public static function coinFigures(mixed $stored, ?string $price): ?array
+    {
+        $figures = CoinFigures::fromStored($stored);
+
+        if ($figures === null) {
+            return null;
+        }
+
+        $high = $figures->allTimeHigh;
+        $out = $figures->circulatingSupply;
+        $most = $figures->maxSupply;
+
+        return [
+            'marketCap' => $figures->marketCap,
+            'volume24h' => $figures->volume24h,
+            'low24h' => $figures->low24h,
+            'high24h' => $figures->high24h,
+            'circulatingSupply' => $out,
+            'maxSupply' => $most,
+            'supplyPercent' => is_numeric($out) && is_numeric($most) && bccomp($most, '0', 2) > 0 ? self::percent($out, $most) : null,
+            'allTimeHigh' => $high,
+            'allTimeHighOn' => $figures->allTimeHighOn,
+            'fromHighPercent' => is_numeric($price) && is_numeric($high) && bccomp($high, '0', CoinGeckoAnswers::PLACES) > 0
+                ? self::percent(bcsub($price, $high, CoinGeckoAnswers::PLACES), $high)
+                : null,
+        ];
+    }
+
+    /**
+     * `$part` of `$whole`, in percent to two places.
+     *
+     * @param numeric-string $part
+     * @param numeric-string $whole
+     */
+    private static function percent(string $part, string $whole): string
+    {
+        return bcdiv(bcmul($part, '100', CoinGeckoAnswers::PLACES), $whole, 2);
     }
 
     /** @return array<string, mixed> */

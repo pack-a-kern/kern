@@ -7,6 +7,7 @@ namespace Tests\Feature\TaxRomania\Wallet\HoldingsTest;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Kern\Investments\Enums\InstrumentKind;
 use Kern\Investments\Enums\InstrumentStatus;
@@ -18,6 +19,8 @@ use Kern\Investments\Enums\Programme;
 use Kern\Investments\Models\FinancialInstrument;
 use Kern\Investments\Models\InstrumentPayout;
 use Kern\Investments\Models\InstrumentPrice;
+use Kern\Investments\Services\CoinLogos;
+use Kern\Investments\Services\IssuerProfiles;
 use Kern\Legislation\Database\Factories\SourceDocumentVersionFactory;
 use Kern\Legislation\Models\SourceSection;
 use Kern\Platform\Identity\Models\User;
@@ -234,7 +237,7 @@ it('answers one position per share per place, its purchases under it, added up e
         ->and($first->json('positions'))->toHaveCount(2)
         ->and($position['instrumentId'])->toBe($share->id)
         ->and($position['lots'])->toHaveCount(2)
-        ->and($position['units'])->toBe('15.500000')
+        ->and($position['units'])->toBe('15.5')
         // 10 × 100 + 5 fees + 5.5 × 110 = 1610 RON, over 15.5 units.
         ->and($position['costMinor'])->toBe(161000)
         ->and($position['averagePrice'])->toBe('103.8709')
@@ -428,6 +431,89 @@ it('withholds nothing on a public-debt gain, filed as such, and nothing on a los
         ->and(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->whereNotNull('sale_tax_withheld_minor')->exists())->toBeFalse();
 });
 
+/** A coin, priced by CoinGecko in dollars. Made up. */
+function coin(): FinancialInstrument
+{
+    return instrument([
+        'kind' => InstrumentKind::CRYPTO, 'symbol' => 'example-coin', 'ticker' => 'EXC', 'isin' => null, 'name' => 'Example Coin',
+        'issuer_name' => 'Example Coin', 'currency' => 'USD', 'market' => Market::COINGECKO, 'market_rank' => 7,
+    ]);
+}
+
+/** @return array<string, int> the splits of what was booked on a day in an account, by category */
+function splitsOn(string $account, string $day): array
+{
+    $ids = FinancialTransaction::query()->withoutGlobalScope(TenantScope::class)->where('account_id', $account)->whereDate('booked_at', $day)->pluck('id');
+
+    $splits = [];
+
+    foreach (TransactionSplit::query()->withoutGlobalScope(TenantScope::class)->whereIn('transaction_id', $ids)->get() as $split) {
+        $splits[$split->category_code] = $split->amount_minor;
+    }
+
+    return $splits;
+}
+
+it('holds a coin to the satoshi, by its ticker, valued at its price per coin', function (): void {
+    [$user, $subject] = owner();
+    $coin = coin();
+    price($coin, '65000.123456789');
+
+    buy($this, $user, $subject, $coin, ['units' => '0.1234567891', 'price_per_unit' => '0.5'])->assertCreated();
+    $position = $this->actingAs($user)->getJson("/api/v1/subjects/{$subject->id}/wallet/holdings?state=open")->assertOk()->json('positions.0');
+    assert(is_array($position));
+
+    expect($position['symbol'] ?? null)->toBe('EXC')
+        ->and($position['units'] ?? null)->toBe('0.1234567891')
+        // Six cents over the units, cut at ten places rather than shown as nothing.
+        ->and($position['averagePrice'] ?? null)->toBe('0.486000004')
+        ->and($position['valueMinor'] ?? null)->toBe(802471)
+        // The price it is valued at, beside what was paid; no logo until one is kept.
+        ->and($position['marketPrice'] ?? null)->toBe('65000.123456789')
+        ->and($position)->toHaveKey('logoUrl', null);
+});
+
+it('shows a held coin’s logo once one is kept', function (): void {
+    Storage::fake(IssuerProfiles::LOGO_DISK);
+    [$user, $subject] = owner();
+    $coin = coin();
+    assert($coin->symbol !== null);
+    Storage::disk(IssuerProfiles::LOGO_DISK)->put(CoinLogos::path($coin->symbol), 'a logo');
+
+    buy($this, $user, $subject, $coin, ['units' => '1', 'price_per_unit' => '1'])->assertCreated();
+    $position = $this->actingAs($user)->getJson("/api/v1/subjects/{$subject->id}/wallet/holdings?state=open")->assertOk()->json('positions.0');
+    assert(is_array($position));
+
+    expect($position['logoUrl'] ?? null)->toEndWith("/api/v1/investments/coins/{$coin->symbol}/logo");
+});
+
+it('files a coin’s whole proceeds as a crypto gain, what it cost left out, and withholds nothing', function (): void {
+    [$user, $subject] = owner();
+    $coin = coin();
+    buy($this, $user, $subject, $coin, ['units' => '0.12345678', 'price_per_unit' => '60000', 'bought_on' => '2026-01-10'])->assertCreated();
+    $account = heldAccount($subject);
+
+    $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/holdings/sales", [
+        'account_id' => $account, 'instrument_id' => $coin->id, 'units' => '0.12345678', 'price_per_unit' => '70000', 'sold_on' => '2026-06-01', 'fees_minor' => 0,
+    ])->assertCreated();
+
+    expect(splitsOn($account, '2026-06-01'))->toBe(['CRYPTO_GAIN' => 864197])
+        ->and(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->whereNotNull('sale_tax_withheld_minor')->exists())->toBeFalse();
+});
+
+it('files a coin sold at a loss at its whole proceeds too, net of the sale’s fees', function (): void {
+    [$user, $subject] = owner();
+    $coin = coin();
+    buy($this, $user, $subject, $coin, ['units' => '1', 'price_per_unit' => '3000', 'bought_on' => '2026-01-10'])->assertCreated();
+    $account = heldAccount($subject);
+
+    $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/holdings/sales", [
+        'account_id' => $account, 'instrument_id' => $coin->id, 'units' => '1', 'price_per_unit' => '2500', 'sold_on' => '2026-06-01', 'fees_minor' => 1_000,
+    ])->assertCreated();
+
+    expect(splitsOn($account, '2026-06-01'))->toBe(['CRYPTO_GAIN' => 249_000]);
+});
+
 it('refuses to sell a Tezaur bond early: it ends at maturity', function (): void {
     [$user, $subject] = owner();
     $tezaur = tezaur();
@@ -473,6 +559,10 @@ it('values each kind as its source prices it, and a bond not priced at its face 
 
     expect($value('share'))->toBe([25_500, 'MARKET_PRICE'])                 // 10 × 25,50 lei, the latest day
         ->and($answered[$lines['share']]['valuedOn'])->toBe('2026-11-06')
+        // The price each is valued at — a bond's in percent of its face — and none at face value.
+        ->and($answered[$lines['share']]['marketPrice'])->toBe('25.5')
+        ->and($answered[$lines['listed']]['marketPrice'])->toBe('101.5')
+        ->and($answered[$lines['notYet']]['marketPrice'])->toBeNull()
         ->and($value('listed'))->toBe([101_500, 'MARKET_PRICE'])            // 10 × 100 lei × 101,5 %
         ->and($value('notYet'))->toBe([100_000, 'FACE_VALUE'])              // not trading yet: 10 × 100 lei
         ->and($value('tezaur'))->toBe([100_000, 'FACE_VALUE'])              // never listed: 1.000 × 1 leu
@@ -635,6 +725,15 @@ it('does not let a person open an investments account', function (): void {
     $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/accounts", [
         'kind' => 'INVESTMENTS',
         'display_name' => 'Mine',
+    ])->assertUnprocessable()->assertJsonValidationErrors('kind');
+});
+
+it('does not let a person open a crypto account: a coin is held from the market', function (): void {
+    [$user, $subject] = owner();
+
+    $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/accounts", [
+        'kind' => 'CRYPTO',
+        'display_name' => 'Exchange',
     ])->assertUnprocessable()->assertJsonValidationErrors('kind');
 });
 

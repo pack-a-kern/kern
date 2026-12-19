@@ -25,6 +25,7 @@ final readonly class InvestmentsConfig
      */
     public function __construct(
         public BvbSource $bvb,
+        public CoinGeckoSource $coingecko,
         public int $processingTimeoutSeconds,
         public string $ordersActType,
         public array $programmes,
@@ -63,6 +64,7 @@ final readonly class InvestmentsConfig
                 spacingSeconds: max(1, min(3600, self::whole($config->get('investments.bvb.spacing_seconds'), 1, 3600, 'INVESTMENTS_BVB_SPACING_SECONDS'))),
                 timezone: self::timezone($config->get('investments.bvb.timezone'), 'INVESTMENTS_BVB_TIMEZONE'),
             ),
+            coingecko: self::coingecko($config, $sources->find(CoinGeckoSource::CODE)),
             processingTimeoutSeconds: self::whole($config->get('investments.processing_timeout_seconds'), 1, 600, 'INVESTMENTS_PROCESSING_TIMEOUT_SECONDS'),
             ordersActType: self::text($config->get('investments.orders.act_type'), '/\A[A-Z]{2,32}\z/', 'INVESTMENTS_ORDERS_ACT_TYPE'),
             programmes: array_combine(
@@ -84,7 +86,43 @@ final readonly class InvestmentsConfig
                 profileRefreshHours: self::whole($config->get('investments.api.profile_refresh_hours'), 1, 720, 'INVESTMENTS_PROFILE_REFRESH_HOURS'),
                 reads: self::budget($config, 'reads_per_user', 'READS'),
                 refreshes: self::budget($config, 'refreshes_per_user', 'REFRESHES'),
+                lookups: self::budget($config, 'lookups_per_user', 'LOOKUPS'),
+                lookupsOverall: self::budget($config, 'lookups_overall', 'LOOKUPS_OVERALL'),
             ),
+        );
+    }
+
+    private static function coingecko(ConfigRepository $config, SourceDefinition $source): CoinGeckoSource
+    {
+        $value = static fn (string $key): mixed => $config->get("investments.coingecko.{$key}");
+        $key = $value('demo_key');
+        $coinUrl = self::link($value('coin_url'), 'INVESTMENTS_COINGECKO_COIN_URL');
+
+        if (substr_count($coinUrl, CoinGeckoSource::COIN) !== 1) {
+            throw new RuntimeException(sprintf('INVESTMENTS_COINGECKO_COIN_URL must say once, as %s, where the coin goes.', CoinGeckoSource::COIN));
+        }
+
+        if ($key !== null && $key !== '' && (! is_string($key) || preg_match('/\A[A-Za-z0-9_-]{8,128}\z/', $key) !== 1)) {
+            // Named, never shown: the value is a credential.
+            throw new RuntimeException('INVESTMENTS_COINGECKO_DEMO_KEY is not a CoinGecko key: letters, digits, - and _ only.');
+        }
+
+        return new CoinGeckoSource(
+            apiUrl: self::url($value('api_url'), 'INVESTMENTS_COINGECKO_API_URL', $source),
+            // Linked beside every price it gave, never fetched: so not on the hosts the source allows.
+            siteUrl: self::link($source->baseUrl, 'INVESTMENTS_COINGECKO_BASE_URL'),
+            coinUrl: $coinUrl,
+            demoKey: is_string($key) && $key !== '' ? $key : null,
+            listed: max(1, min(5000, self::whole($value('listed'), 1, 5000, 'INVESTMENTS_COINGECKO_LISTED'))),
+            pageSize: max(1, min(250, self::whole($value('page_size'), 1, 250, 'INVESTMENTS_COINGECKO_PAGE_SIZE'))),
+            spacingSeconds: max(0, min(120, self::whole($value('spacing_seconds'), 0, 120, 'INVESTMENTS_COINGECKO_SPACING_SECONDS'))),
+            currency: self::text($value('currency'), '/\A[A-Z]{3}\z/', 'INVESTMENTS_COINGECKO_CURRENCY'),
+            searchResults: max(1, min(25, self::whole($value('search_results'), 1, 25, 'INVESTMENTS_COINGECKO_SEARCH_RESULTS'))),
+            historyDays: max(1, min(365, self::whole($value('history_days'), 1, 365, 'INVESTMENTS_COINGECKO_HISTORY_DAYS'))),
+            hourlyHistoryDays: max(2, min(90, self::whole($value('hourly_history_days'), 2, 90, 'INVESTMENTS_COINGECKO_HOURLY_HISTORY_DAYS'))),
+            historyPerRun: max(0, min(250, self::whole($value('history_per_run'), 0, 250, 'INVESTMENTS_COINGECKO_HISTORY_PER_RUN'))),
+            addedMost: max(0, min(5000, self::whole($value('added_most'), 0, 5000, 'INVESTMENTS_COINGECKO_ADDED_MOST'))),
+            searchCacheSeconds: max(0, min(86400, self::whole($value('search_cache_seconds'), 0, 86400, 'INVESTMENTS_COINGECKO_SEARCH_CACHE_SECONDS'))),
         );
     }
 
@@ -141,6 +179,18 @@ final readonly class InvestmentsConfig
         }
 
         return new DateTimeZone($value);
+    }
+
+    /** An https address a person is sent to, never one fetched: a host, and no one's name or password in it. */
+    private static function link(mixed $value, string $variable): string
+    {
+        $parts = is_string($value) ? parse_url($value) : false;
+
+        if ($parts === false || ($parts['scheme'] ?? null) !== 'https' || ($parts['host'] ?? '') === '' || isset($parts['user']) || isset($parts['pass'])) {
+            throw new RuntimeException(sprintf('%s must be an https address.', $variable));
+        }
+
+        return (string) $value;
     }
 
     /** An https address on a host the source allows — the fetcher's own rule — or it fails, naming the variable. */

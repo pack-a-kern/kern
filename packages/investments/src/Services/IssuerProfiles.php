@@ -47,7 +47,7 @@ final readonly class IssuerProfiles
     ];
 
     /** A logo larger than this is treated as not-an-icon and ignored — a guard, well above any real logo. */
-    private const int LOGO_MAX_BYTES = 2_097_152;
+    public const int LOGO_MAX_BYTES = 2_097_152;
 
     public function refresh(string $key): IssuerProfile
     {

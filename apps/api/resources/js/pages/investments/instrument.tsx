@@ -15,6 +15,7 @@ import {
     Hash,
     Landmark,
     Layers,
+    Mountain,
     CalendarRange,
     ChartLine,
     Coins,
@@ -26,6 +27,7 @@ import {
     TrendingDown,
     Tag,
     TrendingUp,
+    Trophy,
     Users,
     X,
     type LucideIcon,
@@ -56,14 +58,16 @@ import {
     StatGrid,
     TableSkeleton,
 } from '../../components/panel';
+import { CoinGeckoCredit } from '../../components/investments/CoinGeckoCredit';
+import { InstrumentMark } from '../../components/investments/InstrumentMark';
 import { Skeleton } from '../../components/ui/skeleton';
 import { useRememberedState } from '../../hooks/useRememberedState';
 import { useTranslation } from '../../i18n';
 import { hoverLine } from '../../lib/chartHoverLine';
 import { describeApiFailure } from '../../lib/apiErrors';
-import { formatDate, formatDateTime, formatMinor, formatNumber } from '../../lib/format';
+import { formatDate, formatDateTime, formatMinor, formatNumber, formatUnitPrice } from '../../lib/format';
 import { ApiError } from '../../lib/http';
-import { INSTRUMENT_KIND_LOOK } from '../../lib/instrumentKinds';
+import { INSTRUMENT_KIND_LOOK, isPricedPerUnit } from '../../lib/instrumentKinds';
 import { themeColor } from '../../lib/themeColor';
 import { spanFromNow } from '../../lib/spanFromNow';
 import { useHasPermission } from '../../lib/sharedProps';
@@ -77,9 +81,13 @@ import type {
     PricePoint,
 } from '../../types/investments';
 
-/** The ranges the price chart offers, in months — within `INVESTMENTS_API_MAX_SPAN_DAYS`. */
-const WINDOWS = ['1', '3', '12', '60'] as const;
+/**
+ * The ranges the price chart offers — within `INVESTMENTS_API_MAX_SPAN_DAYS`: in days, by the hour, for a coin
+ * priced every hour; in months, by the day's close, for anything.
+ */
+const WINDOWS = ['1d', '7d', '1', '3', '12', '60'] as const;
 type Window = (typeof WINDOWS)[number];
+const HOURLY_DAYS: Partial<Record<Window, number>> = { '1d': 1, '7d': 7 };
 
 /**
  * One instrument (ADR 0025 §11), in two cards. The first is the instrument itself: the way back to the
@@ -140,7 +148,8 @@ export default function InstrumentPage({ instrumentId }: { instrumentId: string 
                             </Link>
                         }
                         title={instrument.name}
-                        description={instrument.issuer}
+                        // A coin's issuer is its own name again: its ticker says more.
+                        description={instrument.kind === 'CRYPTO' ? (instrument.ticker ?? '') : instrument.issuer}
                         aside={
                             instrument.payoutsCount === 0 ? undefined : (
                                 <PanelButton
@@ -155,16 +164,27 @@ export default function InstrumentPage({ instrumentId }: { instrumentId: string 
                         }
                     >
                         <div className="space-y-4">
-                            <Badges instrument={instrument} figures={figures} />
+                            {/* Its logo, where one is kept, leads the line that says what it is. */}
+                            <div className="flex items-center gap-2.5">
+                                {instrument.logoUrl === null ? null : (
+                                    <InstrumentMark
+                                        logoUrl={instrument.logoUrl}
+                                        code={instrument.ticker ?? instrument.name}
+                                    />
+                                )}
+                                <Badges instrument={instrument} figures={figures} />
+                            </div>
                             <Figures instrument={instrument} figures={figures} />
                             <Facts
                                 items={[
                                     instrument.isin === null
                                         ? null
                                         : { icon: Fingerprint, label: words.isin, value: instrument.isin, mono: true },
-                                    instrument.symbol === null
-                                        ? null
-                                        : { icon: Tag, label: words.symbol, value: instrument.symbol, mono: true },
+                                    instrument.ticker !== null
+                                        ? { icon: Tag, label: words.ticker, value: instrument.ticker, mono: true }
+                                        : instrument.symbol === null
+                                          ? null
+                                          : { icon: Tag, label: words.symbol, value: instrument.symbol, mono: true },
                                     instrument.issueCode === null
                                         ? null
                                         : { icon: Hash, label: words.code, value: instrument.issueCode, mono: true },
@@ -272,6 +292,23 @@ export default function InstrumentPage({ instrumentId }: { instrumentId: string 
                                                   </a>
                                               ),
                                           },
+                                    // A coin's page on CoinGecko, whose prices these are — in a new tab, as BVB's.
+                                    instrument.coingecko === null
+                                        ? null
+                                        : {
+                                              icon: SquareArrowOutUpRight,
+                                              label: words.coingecko,
+                                              value: (
+                                                  <a
+                                                      href={instrument.coingecko.coinUrl}
+                                                      target="_blank"
+                                                      rel="noopener noreferrer"
+                                                      className="text-info"
+                                                  >
+                                                      {words.openOnCoingecko}
+                                                  </a>
+                                              ),
+                                          },
                                 ]}
                             />
                         </div>
@@ -348,6 +385,9 @@ function Figures({
     const change = instrument.latestChange;
     const price = instrument.latestPrice;
     const share = instrument.kind === 'SHARE';
+    const coin = instrument.kind === 'CRYPTO';
+    // A share's and a coin's price is money per unit; a bond's, a percentage of its face value.
+    const perUnit = isPricedPerUnit(instrument.kind);
     const next = instrument.nextPayout;
     const last = instrument.lastPayout;
     const amount = (payout: Payout): string =>
@@ -374,7 +414,7 @@ function Figures({
 
     return (
         <StatGrid className="stat-grid-thirds">
-            {price === null && share ? null : (
+            {price === null && perUnit ? null : (
                 <Stat
                     label={words.price}
                     icon={
@@ -391,7 +431,13 @@ function Figures({
                               ? 'success'
                               : 'destructive'
                     }
-                    value={price === null ? '—' : share ? `${price.price} ${instrument.currency}` : `${price.price}%`}
+                    value={
+                        price === null
+                            ? '—'
+                            : perUnit
+                              ? `${formatUnitPrice(price.price, locale)} ${instrument.currency}`
+                              : `${price.price}%`
+                    }
                     {...(price === null
                         ? { sub: words.notTraded }
                         : {
@@ -471,6 +517,8 @@ function Figures({
                         />
                     )}
                 </>
+            ) : coin ? (
+                <CoinTiles instrument={instrument} />
             ) : (
                 <>
                     {instrument.ratePercent === null ? null : (
@@ -513,7 +561,99 @@ function Figures({
                     {range}
                 </>
             )}
+            {/* A listed coin says its place under its market value; one with no figures, here. */}
+            {coin && instrument.marketRank !== null && instrument.coinFigures?.marketCap == null ? (
+                <Stat
+                    label={words.rank}
+                    icon={<Trophy className="size-3.5" aria-hidden="true" />}
+                    value={`#${String(instrument.marketRank)}`}
+                />
+            ) : null}
         </StatGrid>
+    );
+}
+
+/**
+ * A coin's figures from CoinGecko's daily listing: its market value and place, a day's volume and range,
+ * its all-time high and how far its price is from it, and how much of its supply is out. A tile with nothing
+ * to say is not drawn.
+ */
+function CoinTiles({ instrument }: { instrument: InstrumentDetail }): JSX.Element | null {
+    const { t, locale } = useTranslation();
+    const words = t((d) => d.pages.instrument);
+    const market = t((d) => d.pages.market);
+    const figures = instrument.coinFigures;
+
+    if (figures === null) {
+        return null;
+    }
+
+    const price = (value: string): string => `${formatUnitPrice(value, locale)} ${instrument.currency}`;
+    const fromHigh = figures.fromHighPercent;
+
+    return (
+        <>
+            {figures.marketCap === null ? null : (
+                <Stat
+                    label={words.marketCap}
+                    icon={<Trophy className="size-3.5" aria-hidden="true" />}
+                    value={money(figures.marketCap, instrument.currency, locale)}
+                    {...(instrument.marketRank === null
+                        ? {}
+                        : { sub: market.rank.replace('{rank}', String(instrument.marketRank)) })}
+                />
+            )}
+            {figures.volume24h === null ? null : (
+                <Stat
+                    label={words.volume24h}
+                    icon={<ArrowLeftRight className="size-3.5" aria-hidden="true" />}
+                    value={money(figures.volume24h, instrument.currency, locale)}
+                />
+            )}
+            {figures.low24h === null || figures.high24h === null ? null : (
+                <Stat
+                    label={words.range24h}
+                    icon={<ChartLine className="size-3.5" aria-hidden="true" />}
+                    value={`${formatUnitPrice(figures.low24h, locale)} – ${formatUnitPrice(figures.high24h, locale)}`}
+                    sub={instrument.currency}
+                />
+            )}
+            {figures.allTimeHigh === null ? null : (
+                <Stat
+                    label={words.allTimeHigh}
+                    icon={<Mountain className="size-3.5" aria-hidden="true" />}
+                    tone={fromHigh !== null && Number(fromHigh) < 0 ? 'destructive' : 'success'}
+                    value={price(figures.allTimeHigh)}
+                    {...(fromHigh === null
+                        ? {}
+                        : {
+                              sub: words.fromHigh
+                                  .replace(
+                                      '{percent}',
+                                      `${Number(fromHigh) > 0 ? '+' : ''}${formatNumber(Number(fromHigh), locale, 2)}`,
+                                  )
+                                  .replace(
+                                      '{date}',
+                                      figures.allTimeHighOn === null ? '' : formatDate(figures.allTimeHighOn, locale),
+                                  ),
+                          })}
+                />
+            )}
+            {figures.circulatingSupply === null ? null : (
+                <Stat
+                    label={words.supply}
+                    icon={<Layers className="size-3.5" aria-hidden="true" />}
+                    value={`${compact(figures.circulatingSupply, locale)} ${instrument.ticker ?? ''}`.trim()}
+                    sub={
+                        figures.maxSupply === null || figures.supplyPercent === null
+                            ? words.noMaxSupply
+                            : words.supplyOf
+                                  .replace('{percent}', formatNumber(Number(figures.supplyPercent), locale, 1))
+                                  .replace('{max}', compact(figures.maxSupply, locale))
+                    }
+                />
+            )}
+        </>
     );
 }
 
@@ -521,26 +661,31 @@ function Figures({
 function PriceHistory({ instrument }: { instrument: InstrumentDetail }): JSX.Element {
     const { t, locale } = useTranslation();
     const words = t((d) => d.pages.instrument);
-    const [months, setMonths] = useRememberedState<Window>('investments.instrument.window', '3', {
+    const [remembered, setRange] = useRememberedState<Window>('investments.instrument.window', '3', {
         isValid: (value) => WINDOWS.includes(value),
     });
+    // Only a coin is priced by the hour: anything else, remembered on an hourly range, shows three months.
+    const hourlyOffered = instrument.kind === 'CRYPTO';
+    const offered = hourlyOffered ? WINDOWS : WINDOWS.filter((value) => HOURLY_DAYS[value] === undefined);
+    const range = offered.includes(remembered) ? remembered : '3';
+    const days = HOURLY_DAYS[range];
     // Kept with the range it answers: while another range loads, the chart waits rather than show the last.
-    const [loaded, setLoaded] = useState<{ months: Window; points: PricePoint[] } | null>(null);
-    const points = loaded?.months === months ? loaded.points : null;
-    const share = instrument.kind === 'SHARE';
+    const [loaded, setLoaded] = useState<{ range: Window; points: PricePoint[] } | null>(null);
+    const points = loaded?.range === range ? loaded.points : null;
+    const perUnit = isPricedPerUnit(instrument.kind);
 
     useEffect(() => {
         let current = true;
 
-        getPrices(instrument.id, Number(months))
+        getPrices(instrument.id, days === undefined ? { months: Number(range) } : { days })
             .then((answer) => {
                 if (current) {
-                    setLoaded({ months, points: answer });
+                    setLoaded({ range, points: answer });
                 }
             })
             .catch(() => {
                 if (current) {
-                    setLoaded({ months, points: [] });
+                    setLoaded({ range, points: [] });
                     toast.error(words.failed);
                 }
             });
@@ -548,25 +693,31 @@ function PriceHistory({ instrument }: { instrument: InstrumentDetail }): JSX.Ele
         return () => {
             current = false;
         };
-    }, [instrument.id, months, words.failed]);
+    }, [instrument.id, range, days, words.failed]);
 
     const config = useMemo<ChartConfiguration>(() => {
         const rows = points ?? [];
-        // A share's price in its currency; a bond's in percent of its face value.
+        // A share's or a coin's price in its currency; a bond's in percent of its face value.
         const shown = (value: number): string =>
-            share ? `${value.toFixed(2)} ${instrument.currency}` : `${value.toFixed(2)}%`;
+            perUnit ? `${formatUnitPrice(value, locale)} ${instrument.currency}` : `${formatNumber(value, locale, 2)}%`;
+        // A day's close by its day; an hour's price by its hour — a day's span — or its day, in the reader's zone.
         const axisDates = rows.map((point) =>
-            new Date(`${point.tradingDate}T00:00:00Z`).toLocaleDateString(locale, {
-                day: 'numeric',
-                month: 'short',
-                timeZone: 'UTC',
-            }),
+            days === undefined
+                ? new Date(`${point.tradingDate}T00:00:00Z`).toLocaleDateString(locale, {
+                      day: 'numeric',
+                      month: 'short',
+                      timeZone: 'UTC',
+                  })
+                : new Date(point.pricedAt).toLocaleString(
+                      locale,
+                      days === 1 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' },
+                  ),
         );
 
         return {
             type: 'line',
             data: {
-                labels: rows.map((point) => point.tradingDate),
+                labels: rows.map((point) => (days === undefined ? point.tradingDate : point.pricedAt)),
                 datasets: [
                     {
                         data: rows.map((point) => Number(point.price)),
@@ -590,7 +741,8 @@ function PriceHistory({ instrument }: { instrument: InstrumentDetail }): JSX.Ele
                     legend: { display: false },
                     tooltip: {
                         callbacks: {
-                            title: (items) => formatDate(items[0]?.label ?? '', locale),
+                            title: (items) =>
+                                (days === undefined ? formatDate : formatDateTime)(items[0]?.label ?? '', locale),
                             label: (item) => shown(item.parsed.y ?? 0),
                         },
                     },
@@ -616,27 +768,29 @@ function PriceHistory({ instrument }: { instrument: InstrumentDetail }): JSX.Ele
                             color: themeColor('--muted-foreground'),
                             font: { size: 10 },
                             maxTicksLimit: 5,
-                            callback: (value) => Number(value).toFixed(2),
+                            callback: (value) =>
+                                perUnit ? formatUnitPrice(value, locale) : formatNumber(Number(value), locale, 2),
                         },
                     },
                 },
             },
         };
-    }, [points, locale, share, instrument.currency]);
+    }, [points, locale, perUnit, days, instrument.currency]);
 
     return (
         <Panel
             title={words.prices}
             icon={<ChartLine className="size-4" />}
+            {...(instrument.coingecko === null ? {} : { note: <CoinGeckoCredit url={instrument.coingecko.siteUrl} /> })}
             aside={
                 <PanelSelect
                     className="ctl-narrow"
                     aria-label={words.window}
-                    value={months}
+                    value={range}
                     onValueChange={(value) => {
-                        setMonths(WINDOWS.find((known) => known === value) ?? '3');
+                        setRange(offered.find((known) => known === value) ?? '3');
                     }}
-                    options={WINDOWS.map((value) => ({ value, label: words.windows[value] }))}
+                    options={offered.map((value) => ({ value, label: words.windows[value] }))}
                 />
             }
         >
@@ -1038,5 +1192,10 @@ function unitAmount(value: string, currency: string, locale: string): string {
 
 /** A large figure as a reader takes it in — "84,4 mld. RON" — from the plain decimal the server sends. */
 function money(value: string, currency: string, locale: string): string {
-    return `${new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(Number(value))} ${currency}`;
+    return `${compact(value, locale)} ${currency}`;
+}
+
+/** A large count as a reader takes it in — "19,9 mil." — from the plain decimal the server sends. */
+function compact(value: string, locale: string): string {
+    return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(Number(value));
 }

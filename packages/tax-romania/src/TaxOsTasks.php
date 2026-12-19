@@ -85,6 +85,10 @@ final class TaxOsTasks
             new OperationTask(key: 'investments.import_government_bonds', command: 'kern:investments:import-government-bonds', schedule: 'investments.schedule.import_government_bonds'),
             // BVB's shares, bonds, dividends and the day's prices.
             new OperationTask(key: 'investments.import_bvb', command: 'kern:investments:import-bvb', schedule: 'investments.schedule.import_bvb'),
+            // The coins CoinGecko lists by market value, daily; every known coin's price, hourly. Long: a keyless
+            // run spaces its calls to stay within CoinGecko's budget, past the default queue's sixty seconds.
+            new OperationTask(key: 'investments.import_coingecko_listing', command: 'kern:investments:import-coingecko-listing', schedule: 'investments.schedule.import_coingecko_listing', long: true),
+            new OperationTask(key: 'investments.import_coingecko_prices', command: 'kern:investments:import-coingecko-prices', schedule: 'investments.schedule.import_coingecko_prices', long: true),
             // The browsers' User-Agents the Browser card offers. Weekly, the day after the list is published.
             new OperationTask(key: 'sources.user_agents', command: 'kern:sources:user-agents', schedule: 'legislation.schedule.user_agents'),
         ];

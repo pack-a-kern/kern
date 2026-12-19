@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Kern\Investments\Queries;
 
 use DateTimeImmutable;
-use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Carbon;
 use Kern\Investments\Contracts\MarketData;
 use Kern\Investments\DataTransferObjects\InstrumentTerms;
@@ -14,11 +13,12 @@ use Kern\Investments\DataTransferObjects\PayoutTerms;
 use Kern\Investments\Models\FinancialInstrument;
 use Kern\Investments\Models\InstrumentPayout;
 use Kern\Investments\Models\InstrumentPrice;
+use Kern\Investments\Services\InstrumentLogo;
 
 /**
  * The market read from this package's own tables. Each question is one query, served by an index the
  * tables already have: the primary key; (`instrument_id`, `kind`, `payment_date`); (`instrument_id`,
- * `trading_date`); `terms_document_id`.
+ * `trading_date`, `trading_hour`); `terms_document_id`.
  */
 final readonly class EloquentMarketData implements MarketData
 {
@@ -26,7 +26,8 @@ final readonly class EloquentMarketData implements MarketData
     {
         $terms = [];
 
-        foreach (FinancialInstrument::query()->whereKey($ids)->get() as $instrument) {
+        // Its issuer's profile for its logo alone: the key it is found by, and where the logo is kept.
+        foreach (FinancialInstrument::query()->with('issuerProfile:id,issuer_key,logo_path')->whereKey($ids)->get() as $instrument) {
             $terms[$instrument->id] = new InstrumentTerms(
                 id: $instrument->id,
                 kind: $instrument->kind,
@@ -35,12 +36,14 @@ final readonly class EloquentMarketData implements MarketData
                 name: $instrument->name,
                 isin: $instrument->isin,
                 symbol: $instrument->symbol,
+                ticker: $instrument->ticker,
                 issueCode: $instrument->issue_code,
                 currency: $instrument->currency,
                 faceValue: $instrument->face_value,
                 ratePercent: $instrument->rate,
                 issueDate: self::date($instrument->issue_date),
                 maturityDate: self::date($instrument->maturity_date),
+                logoUrl: InstrumentLogo::url($instrument),
             );
         }
 
@@ -73,19 +76,15 @@ final readonly class EloquentMarketData implements MarketData
 
     public function latestPrices(array $instrumentIds): array
     {
-        $latest = InstrumentPrice::query()
-            ->select('instrument_id')
-            ->selectRaw('max(trading_date) as trading_date')
-            ->whereIn('instrument_id', $instrumentIds)
-            ->groupBy('instrument_id');
+        // Each instrument's newest price, found by its own step along the key: an aggregate over the
+        // prices would read every hour a coin was ever priced.
+        $newest = FinancialInstrument::query()
+            ->whereKey($instrumentIds)
+            ->select(['newest' => InstrumentPrice::query()->select('id')->newestOf('ext_financial_instruments.id')]);
 
         $prices = [];
 
-        foreach (InstrumentPrice::query()
-            ->joinSub($latest, 'latest', static fn (JoinClause $join): JoinClause => $join
-                ->on('ext_instrument_prices.instrument_id', '=', 'latest.instrument_id')
-                ->on('ext_instrument_prices.trading_date', '=', 'latest.trading_date'))
-            ->get(['ext_instrument_prices.*']) as $price) {
+        foreach (InstrumentPrice::query()->whereIn('id', $newest->toBase())->get() as $price) {
             $prices[$price->instrument_id] = new LatestPrice($price->instrument_id, $price->trading_date->toDateTimeImmutable(), $price->price);
         }
 

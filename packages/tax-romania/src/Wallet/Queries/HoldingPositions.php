@@ -10,6 +10,7 @@ use Kern\TaxRomania\Wallet\DataTransferObjects\HoldingLine;
 use Kern\TaxRomania\Wallet\DataTransferObjects\HoldingPosition;
 use Kern\TaxRomania\Wallet\Models\InvestmentLot;
 use Kern\TaxRomania\Wallet\Models\InvestmentLotPayout;
+use Kern\TaxRomania\Wallet\Services\Holdings\LotAmounts;
 use Kern\TaxRomania\Wallet\Services\Holdings\LotLocks;
 
 /**
@@ -103,7 +104,7 @@ final readonly class HoldingPositions
 
         foreach ($lines as $line) {
             assert(is_numeric($line->units));
-            $units = bcadd($units, $line->units, 6);
+            $units = bcadd($units, $line->units, InvestmentLot::PLACES);
             $cost += $line->costMinor;
             $values[] = $line->valueMinor;
             $proceeds[] = $line->proceedsMinor;
@@ -121,6 +122,7 @@ final readonly class HoldingPositions
             accountId: $first->accountId,
             instrumentId: $first->instrumentId,
             instrumentName: $first->instrumentName,
+            logoUrl: $first->logoUrl,
             instrumentKind: $first->instrumentKind,
             programme: $first->programme,
             isin: $first->isin,
@@ -129,15 +131,16 @@ final readonly class HoldingPositions
             maturityDate: $first->maturityDate,
             currency: $first->currency,
             heldAt: $first->heldAt,
-            units: $units,
+            units: LotAmounts::plain($units),
             costMinor: $cost,
             // The weighted average price paid per unit, fees in: the cost over the units, in major units.
-            averagePrice: bcdiv(bcdiv((string) $cost, '100', self::SCALE), $units, 4),
+            averagePrice: LotAmounts::perUnit($cost, $units),
             firstBoughtOn: $first->boughtOn,
             lastSoldOn: $soldOn === [] ? null : max($soldOn),
             valueMinor: $value,
             valuationBasis: $basis,
             valuedOn: $value === null ? null : $first->valuedOn,
+            marketPrice: $value === null ? null : $first->marketPrice,
             proceedsMinor: $proceedsTotal,
             resultMinor: $result,
             resultPercent: $result === null || $cost === 0 ? null : bcdiv(bcmul((string) $result, '100', self::SCALE), (string) $cost, 2),

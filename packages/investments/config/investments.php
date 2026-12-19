@@ -31,6 +31,24 @@ return [
         'timezone' => env('INVESTMENTS_BVB_TIMEZONE'),
     ],
 
+    // CoinGecko's API (`config/sources.php` allows its host): the coins it lists by market value, read once a
+    // day, and their prices, every hour. The Demo key is optional — the free one CoinGecko gives on sign-up.
+    'coingecko' => [
+        'api_url' => env('INVESTMENTS_COINGECKO_API_URL'),
+        'coin_url' => env('INVESTMENTS_COINGECKO_COIN_URL'),
+        'demo_key' => env('INVESTMENTS_COINGECKO_DEMO_KEY'),
+        'listed' => env('INVESTMENTS_COINGECKO_LISTED'),
+        'page_size' => env('INVESTMENTS_COINGECKO_PAGE_SIZE'),
+        'spacing_seconds' => env('INVESTMENTS_COINGECKO_SPACING_SECONDS'),
+        'currency' => env('INVESTMENTS_COINGECKO_CURRENCY'),
+        'search_results' => env('INVESTMENTS_COINGECKO_SEARCH_RESULTS'),
+        'history_days' => env('INVESTMENTS_COINGECKO_HISTORY_DAYS'),
+        'hourly_history_days' => env('INVESTMENTS_COINGECKO_HOURLY_HISTORY_DAYS'),
+        'history_per_run' => env('INVESTMENTS_COINGECKO_HISTORY_PER_RUN'),
+        'added_most' => env('INVESTMENTS_COINGECKO_ADDED_MOST'),
+        'search_cache_seconds' => env('INVESTMENTS_COINGECKO_SEARCH_CACHE_SECONDS'),
+    ],
+
     /*
      * How a programme's order is told among the laws read (ADR 0025 §5): its act type, and the pattern its
      * title matches — a delimited PCRE pattern, as `/…/u`. The search that finds the orders is the law
@@ -60,8 +78,9 @@ return [
     /*
      * The read endpoints (ADR 0025 §7): how many rows a page holds at most, how long a span of prices or
      * of payouts one answer covers at most, and each caller's budget — reads, and the profile read from
-     * BVB on request, which reaches out and so has a budget of its own. A company's profile asked for
-     * again while younger than its refresh age is the stored one.
+     * BVB on request, which reaches out and so has a budget of its own, as has a search of CoinGecko for a
+     * coin not listed, and adding one. A company's profile asked for again while younger than its refresh
+     * age is the stored one.
      */
     'api' => [
         'page_size' => env('INVESTMENTS_API_PAGE_SIZE'),
@@ -73,6 +92,14 @@ return [
         'refreshes_per_user' => [
             'max_attempts' => env('INVESTMENTS_API_REFRESHES_MAX_ATTEMPTS'),
             'decay_seconds' => env('INVESTMENTS_API_REFRESHES_DECAY_SECONDS'),
+        ],
+        'lookups_per_user' => [
+            'max_attempts' => env('INVESTMENTS_API_LOOKUPS_MAX_ATTEMPTS'),
+            'decay_seconds' => env('INVESTMENTS_API_LOOKUPS_DECAY_SECONDS'),
+        ],
+        'lookups_overall' => [
+            'max_attempts' => env('INVESTMENTS_API_LOOKUPS_OVERALL_MAX_ATTEMPTS'),
+            'decay_seconds' => env('INVESTMENTS_API_LOOKUPS_OVERALL_DECAY_SECONDS'),
         ],
         'profile_refresh_hours' => env('INVESTMENTS_PROFILE_REFRESH_HOURS'),
     ],
@@ -90,6 +117,9 @@ return [
         'import_government_bonds' => env('OPERATIONS_CRON_INVESTMENTS_IMPORT_GOVERNMENT_BONDS'),
         // Every weekday after the close.
         'import_bvb' => env('OPERATIONS_CRON_INVESTMENTS_IMPORT_BVB'),
+        // The coins CoinGecko lists, daily; their prices, hourly.
+        'import_coingecko_listing' => env('OPERATIONS_CRON_INVESTMENTS_IMPORT_COINGECKO_LISTING'),
+        'import_coingecko_prices' => env('OPERATIONS_CRON_INVESTMENTS_IMPORT_COINGECKO_PRICES'),
     ],
 
 ];

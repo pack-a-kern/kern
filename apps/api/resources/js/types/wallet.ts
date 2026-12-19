@@ -482,13 +482,18 @@ export const ACCOUNT_KINDS = ['GENERAL', 'CASH', 'TERM_DEPOSIT', 'INVESTMENTS', 
 export const STREAM_KINDS = ['GENERAL', 'BROKER', 'CRYPTO', 'OTHER'] as const;
 
 /**
- * The kinds a person can actually open.
+ * The kinds the Accounts screen lists, and filters by.
  *
- * `GENERAL` is not among them: it is created with the taxpayer and there is exactly one, so
- * offering it in a form would invite a second that means nothing. Nor is `INVESTMENTS`: a holding opens
- * the account its payments arrive in, and a person never makes one.
+ * `GENERAL` is not among them: it is created with the taxpayer and there is exactly one. Nor is
+ * `INVESTMENTS`: a holding opens the account its payments arrive in, and the screen leaves it off.
  */
-export const OPENABLE_KINDS = ACCOUNT_KINDS.filter((kind) => kind !== 'GENERAL' && kind !== 'INVESTMENTS');
+export const LISTED_KINDS = ACCOUNT_KINDS.filter((kind) => kind !== 'GENERAL' && kind !== 'INVESTMENTS');
+
+/**
+ * The kinds a person can open: those listed, but for `CRYPTO` — a coin is held, from the market, as a
+ * share is. A crypto account opened before stays, and is listed and edited as it was.
+ */
+export const OPENABLE_KINDS = LISTED_KINDS.filter((kind) => kind !== 'CRYPTO');
 
 /** Whether transactions may be recorded against a source of this kind. */
 export function isStreamKind(kind: string): boolean {

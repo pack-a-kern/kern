@@ -45,10 +45,17 @@ final class InvestmentLot extends Model implements EncryptsWithSubjectDek
     use ScopedToTenant;
 
     /**
-     * A number of units or a price per unit as it is stored: a positive plain decimal, no exponent, no
-     * thousands separator, no locale comma — checked before it is written, because the column is text.
+     * The places a number of units or a price per unit is kept to: a coin is held in hundred-millionths
+     * (a satoshi) and priced in fractions of a cent finer still.
      */
-    public const string DECIMAL = '/\A(?=.*[1-9])\d{1,12}(?:\.\d{1,6})?\z/';
+    public const int PLACES = 10;
+
+    /**
+     * A number of units or a price per unit as it is stored: a positive plain decimal, no exponent, no
+     * thousands separator, no locale comma, at most {@see self::PLACES} places — checked before it is
+     * written, because the column is text.
+     */
+    public const string DECIMAL = '/\A(?=.*[1-9])\d{1,12}(?:\.\d{1,10})?\z/';
 
     /** @var list<string> */
     protected $fillable = [

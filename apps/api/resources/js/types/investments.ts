@@ -1,7 +1,7 @@
 import { bool, nullableNum, nullableStr, num, obj, str } from '../lib/json';
 
-/** What a security is, as `kern/investments` files it. */
-export const INSTRUMENT_KINDS = ['GOVERNMENT_BOND', 'MUNICIPAL_BOND', 'CORPORATE_BOND', 'SHARE'] as const;
+/** What an instrument is, as `kern/investments` files it. */
+export const INSTRUMENT_KINDS = ['GOVERNMENT_BOND', 'MUNICIPAL_BOND', 'CORPORATE_BOND', 'SHARE', 'CRYPTO'] as const;
 export type InstrumentKind = (typeof INSTRUMENT_KINDS)[number];
 
 export const PROGRAMMES = ['FIDELIS', 'TEZAUR'] as const;
@@ -19,7 +19,12 @@ export interface Instrument {
     kind: InstrumentKind;
     programme: Programme | null;
     isin: string | null;
+    /** A share's BVB symbol; a coin's CoinGecko id. */
     symbol: string | null;
+    /** A coin's short name, `BTC`; null for every other kind. */
+    ticker: string | null;
+    /** A coin's place by market value, as CoinGecko last listed it; null when not listed, and for every other kind. */
+    marketRank: number | null;
     issueCode: string | null;
     name: string;
     issuer: string;
@@ -34,7 +39,7 @@ export interface Instrument {
     status: InstrumentStatus;
     subscribedValueMinor: number | null;
     subscriptions: number | null;
-    /** A share's price per share; a bond's in percent of its face value. */
+    /** A share's price per share, a coin's per coin; a bond's in percent of its face value. */
     latestPrice: { price: string; tradingDate: string | null } | null;
     /** How far off a maturity still to come is, as the server counts it; null for none, or one past. */
     maturesIn: Span | null;
@@ -77,16 +82,61 @@ export interface InstrumentDetail extends Instrument {
     termsDocumentId: string | null;
     /** The instrument's own page on BVB, to open in a new tab; null for one not listed there. */
     bvbUrl: string | null;
+    /** A coin's page on CoinGecko, and CoinGecko's site, credited beside its prices; null for every other kind. */
+    coingecko: { coinUrl: string; siteUrl: string } | null;
+    /** A coin's figures from CoinGecko's daily listing; null for every other kind, and a coin not yet listed. */
+    coinFigures: CoinFigures | null;
     /** How many payments its list holds, the next still to come and the last paid — the list itself is its own call. */
     payoutsCount: number;
     nextPayout: Payout | null;
     lastPayout: Payout | null;
 }
 
+/**
+ * A coin's figures, each a decimal or null where CoinGecko gave none — a coin with no cap on its supply has
+ * no maximum. The two percents are the server's: its latest price against its all-time high (negative below
+ * it), and its supply out of the most there will be.
+ */
+export interface CoinFigures {
+    marketCap: string | null;
+    volume24h: string | null;
+    low24h: string | null;
+    high24h: string | null;
+    circulatingSupply: string | null;
+    maxSupply: string | null;
+    supplyPercent: string | null;
+    allTimeHigh: string | null;
+    allTimeHighOn: string | null;
+    fromHighPercent: string | null;
+}
+
+function parseCoinFigures(value: unknown): CoinFigures | null {
+    if (value === null || value === undefined) {
+        return null;
+    }
+
+    const row = obj(value);
+
+    return {
+        marketCap: nullableStr(row, 'marketCap'),
+        volume24h: nullableStr(row, 'volume24h'),
+        low24h: nullableStr(row, 'low24h'),
+        high24h: nullableStr(row, 'high24h'),
+        circulatingSupply: nullableStr(row, 'circulatingSupply'),
+        maxSupply: nullableStr(row, 'maxSupply'),
+        supplyPercent: nullableStr(row, 'supplyPercent'),
+        allTimeHigh: nullableStr(row, 'allTimeHigh'),
+        allTimeHighOn: nullableStr(row, 'allTimeHighOn'),
+        fromHighPercent: nullableStr(row, 'fromHighPercent'),
+    };
+}
+
 export interface PricePoint {
     tradingDate: string;
     price: string;
     changePercent: string | null;
+    /** When the price was read — the hour that tells a coin's hourly prices apart. */
+    pricedAt: string;
 }
 
 /** One purchase of a holding, open or sold, with what it is worth and what it made — computed by the server. */
@@ -142,6 +192,8 @@ export function parseInstrument(payload: unknown): Instrument {
         programme: programme(row.programme),
         isin: nullableStr(row, 'isin'),
         symbol: nullableStr(row, 'symbol'),
+        ticker: nullableStr(row, 'ticker'),
+        marketRank: nullableNum(row, 'marketRank'),
         issueCode: nullableStr(row, 'issueCode'),
         name: str(row, 'name'),
         issuer: str(row, 'issuer'),
@@ -208,6 +260,11 @@ export function parseInstrumentDetail(payload: unknown): InstrumentDetail {
                   },
         termsDocumentId: nullableStr(row, 'termsDocumentId'),
         bvbUrl: nullableStr(row, 'bvbUrl'),
+        coingecko:
+            row.coingecko === null || row.coingecko === undefined
+                ? null
+                : { coinUrl: str(obj(row.coingecko), 'coinUrl'), siteUrl: str(obj(row.coingecko), 'siteUrl') },
+        coinFigures: parseCoinFigures(row.coinFigures),
         payoutsCount: num(row, 'payoutsCount'),
         nextPayout: payout('nextPayout'),
         lastPayout: payout('lastPayout'),
@@ -221,6 +278,7 @@ export function parsePricePoint(payload: unknown): PricePoint {
         tradingDate: str(row, 'tradingDate'),
         price: str(row, 'price'),
         changePercent: nullableStr(row, 'changePercent'),
+        pricedAt: str(row, 'pricedAt'),
     };
 }
 
@@ -264,6 +322,8 @@ export interface HoldingPosition {
     accountId: string;
     instrumentId: string;
     instrumentName: string;
+    /** Where the app serves its logo; null where none is kept. */
+    logoUrl: string | null;
     instrumentKind: InstrumentKind;
     programme: Programme | null;
     symbol: string | null;
@@ -281,6 +341,8 @@ export interface HoldingPosition {
     valueMinor: number | null;
     valuationBasis: 'MARKET_PRICE' | 'FACE_VALUE' | null;
     valuedOn: string | null;
+    /** The market price it is valued at — per unit, or a bond's percent of its face value; null when not at one. */
+    marketPrice: string | null;
     proceedsMinor: number | null;
     /** Unrealised while held, realised once sold. */
     resultMinor: number | null;
@@ -309,6 +371,7 @@ export function parseHoldingPage(payload: unknown): HoldingPage {
                 accountId: str(row, 'accountId'),
                 instrumentId: str(row, 'instrumentId'),
                 instrumentName: str(row, 'instrumentName'),
+                logoUrl: nullableStr(row, 'logoUrl'),
                 instrumentKind: oneOf(INSTRUMENT_KINDS, row.instrumentKind, 'kind of instrument'),
                 programme: programme(row.programme),
                 symbol: nullableStr(row, 'symbol'),
@@ -325,6 +388,7 @@ export function parseHoldingPage(payload: unknown): HoldingPage {
                 valueMinor: nullableNum(row, 'valueMinor'),
                 valuationBasis: basis === 'MARKET_PRICE' || basis === 'FACE_VALUE' ? basis : null,
                 valuedOn: nullableStr(row, 'valuedOn'),
+                marketPrice: nullableStr(row, 'marketPrice'),
                 proceedsMinor: nullableNum(row, 'proceedsMinor'),
                 resultMinor: nullableNum(row, 'resultMinor'),
                 resultPercent: nullableStr(row, 'resultPercent'),
@@ -342,6 +406,8 @@ export interface InstrumentPage {
     /** By kind, what the status, programme and search keep — whatever kind is chosen — and every kind together. */
     counts: Record<InstrumentKind, number>;
     countAll: number;
+    /** CoinGecko's site, credited wherever a coin's price is shown. */
+    coingeckoUrl: string;
 }
 
 export function parseInstrumentPage(payload: unknown): InstrumentPage {
@@ -355,6 +421,40 @@ export function parseInstrumentPage(payload: unknown): InstrumentPage {
             INSTRUMENT_KINDS.map((kind) => [kind, typeof counts[kind] === 'number' ? counts[kind] : 0]),
         ) as Record<InstrumentKind, number>,
         countAll: num(row, 'countAll'),
+        coingeckoUrl: str(row, 'coingeckoUrl'),
+    };
+}
+
+/** A coin CoinGecko found for a search, and the instrument it already is here, if it is one. */
+export interface FoundCoin {
+    coin: string;
+    ticker: string;
+    name: string;
+    rank: number | null;
+    instrumentId: string | null;
+}
+
+export interface CoinSearch {
+    coins: FoundCoin[];
+    coingeckoUrl: string;
+}
+
+export function parseCoinSearch(payload: unknown): CoinSearch {
+    const row = obj(payload);
+
+    return {
+        coins: (Array.isArray(row.data) ? row.data : []).map((entry: unknown) => {
+            const coin = obj(entry);
+
+            return {
+                coin: str(coin, 'coin'),
+                ticker: str(coin, 'ticker'),
+                name: str(coin, 'name'),
+                rank: nullableNum(coin, 'rank'),
+                instrumentId: nullableStr(coin, 'instrumentId'),
+            };
+        }),
+        coingeckoUrl: str(row, 'coingeckoUrl'),
     };
 }
 

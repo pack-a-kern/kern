@@ -19,6 +19,7 @@ use Kern\Investments\Enums\PayoutStatus;
 use Kern\Investments\Enums\Programme;
 use Kern\Investments\Models\FinancialInstrument;
 use Kern\Investments\Models\InstrumentPayout;
+use Kern\Investments\Models\InstrumentPrice;
 use Kern\Investments\Parsing\Bvb\AnnouncedDividend;
 use Kern\Investments\Parsing\Bvb\BvbBondType;
 use Kern\Investments\Parsing\Bvb\BvbListings;
@@ -179,7 +180,7 @@ final readonly class BvbImport
         }
 
         foreach (array_chunk($rows, $this->config->writeChunk) as $chunk) {
-            DB::table('ext_instrument_prices')->upsert($chunk, ['instrument_id', 'trading_date'], ['price', 'change_percent', 'priced_at', 'evidence_id', 'updated_at']);
+            DB::table('ext_instrument_prices')->upsert($chunk, InstrumentPrice::KEY, InstrumentPrice::REFRESHED);
         }
 
         return count($rows);

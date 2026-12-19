@@ -76,6 +76,7 @@ import { formatDate, formatMinor } from '../../lib/format';
 import { useActiveSubjectId } from '../../hooks/useActiveSubjectId';
 import { cn } from '../../lib/utils';
 import {
+    LISTED_KINDS,
     OPENABLE_KINDS,
     isStreamKind,
     BASE_CURRENCY,
@@ -223,7 +224,7 @@ export default function WalletAccounts(): JSX.Element {
     /** The account type shown, or '' for every type. */
     const [kindFilter, setKindFilter] = useRememberedState<string>('wallet.accounts.type', '', {
         perSubject: true,
-        isValid: (value) => value === '' || (OPENABLE_KINDS as readonly string[]).includes(value),
+        isValid: (value) => value === '' || (LISTED_KINDS as readonly string[]).includes(value),
     });
     const { page, pageSize, setPage, setPageSize } = useRememberedPaging('wallet.accounts', { perSubject: true });
     const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -644,7 +645,7 @@ export default function WalletAccounts(): JSX.Element {
                             }}
                             placeholder={t((d) => d.pages.walletAccounts.allTypes)}
                             emptyLabel={t((d) => d.pages.walletAccounts.allTypes)}
-                            options={OPENABLE_KINDS.map((kind) => ({
+                            options={LISTED_KINDS.map((kind) => ({
                                 value: kind,
                                 label: t((d) => d.pages.wallet.kinds[kind] ?? kind),
                             }))}
@@ -1094,7 +1095,7 @@ export default function WalletAccounts(): JSX.Element {
                                     onValueChange={(value) => {
                                         setForm((current) => ({ ...current, kind: value }));
                                     }}
-                                    options={OPENABLE_KINDS.map((kind) => ({
+                                    options={(editing === null ? OPENABLE_KINDS : LISTED_KINDS).map((kind) => ({
                                         value: kind,
                                         label: t((d) => d.pages.wallet.kinds[kind] ?? kind),
                                     }))}

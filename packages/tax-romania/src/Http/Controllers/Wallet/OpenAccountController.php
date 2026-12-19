@@ -48,7 +48,8 @@ final class OpenAccountController
             ],
             'bank_id' => [...$depositOnly, ...$deposit['bank_id']],
             // Not an investments account: a holding opens the one its payments arrive in (`HoldingAccounts`).
-            'kind' => ['required', Rule::enum(AccountKind::class)->except(AccountKind::INVESTMENTS)],
+            // Nor a crypto one: a coin is held, from the market, as a share is. One opened before stays.
+            'kind' => ['required', Rule::enum(AccountKind::class)->except([AccountKind::INVESTMENTS, AccountKind::CRYPTO])],
             // ISO 4217, and optional: this is the currency the transaction form pre-fills, not a
             // property of the source. A broker or a crypto exchange holds several at once and
             // should not be made to pick one. Uppercase enforced rather than normalised, so "eur"

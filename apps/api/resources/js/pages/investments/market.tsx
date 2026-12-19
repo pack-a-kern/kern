@@ -4,6 +4,9 @@ import { useEffect, useState, type JSX } from 'react';
 
 import { listInstruments } from '../../api/investmentsApi';
 import Pagination from '../../components/Pagination';
+import { CoinGeckoCredit } from '../../components/investments/CoinGeckoCredit';
+import { CoinLookup } from '../../components/investments/CoinLookup';
+import { InstrumentMark } from '../../components/investments/InstrumentMark';
 import {
     CellLabel,
     DataTable,
@@ -22,7 +25,7 @@ import {
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useRememberedPaging, useRememberedState } from '../../hooks/useRememberedState';
 import { useTranslation } from '../../i18n';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatUnitPrice } from '../../lib/format';
 import { INSTRUMENT_KIND_LOOK } from '../../lib/instrumentKinds';
 import { spanFromNow } from '../../lib/spanFromNow';
 import { cn } from '../../lib/utils';
@@ -41,11 +44,13 @@ import {
 const MIN_SEARCH = 2;
 
 /**
- * The market (ADR 0025 §11): government bonds, the shares and bonds listed on BVB, each with its latest
- * price — active by default. One card to narrow it: the words or code searched, the kinds as tabs that
- * count what each would show (on a phone, a select), the status and, for government bonds, the programme.
- * A numbered page at a time, remembered like every list's. Everything shown is computed by the server; a
- * bond's price is its percent of the face value.
+ * The market (ADR 0025 §11): government bonds, the shares and bonds listed on BVB, and the coins CoinGecko
+ * lists, each with its latest price — active by default. One card to narrow it: the words or code
+ * searched, the kinds as tabs that count what each would show (on a phone, a select), the status and, for
+ * government bonds, the programme. A numbered page at a time, remembered like every list's. Everything
+ * shown is computed by the server; a bond's price is its percent of the face value, a coin's in the
+ * currency CoinGecko prices it in, credited to CoinGecko — and, with crypto chosen, a coin not listed can
+ * be found there and added.
  */
 export default function Market(): JSX.Element {
     const { t } = useTranslation();
@@ -174,6 +179,9 @@ export default function Market(): JSX.Element {
                         />
                     )
                 }
+                {...(answer !== null && answer.data.some((instrument) => instrument.kind === 'CRYPTO')
+                    ? { note: <CoinGeckoCredit url={answer.coingeckoUrl} /> }
+                    : {})}
             >
                 <ToolbarRows>
                     <ToolbarRow>
@@ -267,6 +275,10 @@ export default function Market(): JSX.Element {
                         ))}
                     </DataTable>
                 )}
+                {/* A search among the coins, or one that found nothing at all, goes on to CoinGecko from here. */}
+                {answer !== null && query !== '' && (kind === 'CRYPTO' || (kind === '' && answer.total === 0)) ? (
+                    <CoinLookup key={query} query={query} />
+                ) : null}
             </Panel>
         </Page>
     );
@@ -288,61 +300,37 @@ function KindLabel({ label, count }: { label: string; count: number | null }): J
 }
 
 /** One instrument: its name and codes, its kind, rate, maturity and latest price. */
-/**
- * The issuer's mark beside its name: the logo cached from its BVB page when there is one, otherwise a
- * small initials tile. The logo loads lazily and falls back to the initials if the image fails, so a
- * row never shows a broken image.
- */
-function IssuerMark({ instrument }: { instrument: Instrument }): JSX.Element {
-    const [failed, setFailed] = useState(false);
-    const initials =
-        (instrument.symbol ?? instrument.issuer)
-            .replace(/[^A-Za-z0-9]/g, '')
-            .slice(0, 2)
-            .toUpperCase() || '—';
-
-    if (instrument.logoUrl !== null && !failed) {
-        return (
-            <span className="market-issuer-mark">
-                <img
-                    src={instrument.logoUrl}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    onError={() => {
-                        setFailed(true);
-                    }}
-                />
-            </span>
-        );
-    }
-
-    return (
-        <span className="market-issuer-mark market-issuer-mark-fallback" aria-hidden="true">
-            {initials}
-        </span>
-    );
-}
-
 function InstrumentRow({ instrument }: { instrument: Instrument }): JSX.Element {
     const { t, locale } = useTranslation();
     const words = t((d) => d.pages.market);
     const look = INSTRUMENT_KIND_LOOK[instrument.kind];
-    const codes = [instrument.symbol ?? instrument.issueCode, instrument.isin].filter((code) => code !== null);
+    const coin = instrument.kind === 'CRYPTO';
+    // A coin goes by its ticker, not CoinGecko's id; its issuer is its own name again, so its rank says more.
+    const codes = (coin ? [instrument.ticker] : [instrument.symbol ?? instrument.issueCode, instrument.isin]).filter(
+        (code) => code !== null,
+    );
+    const beside = coin
+        ? instrument.marketRank === null
+            ? null
+            : words.rank.replace('{rank}', String(instrument.marketRank))
+        : instrument.issuer;
 
     return (
         <tr>
             <td className="col-primary">
                 <div className="market-issuer">
-                    <IssuerMark instrument={instrument} />
+                    <InstrumentMark
+                        logoUrl={instrument.logoUrl}
+                        code={instrument.ticker ?? instrument.symbol ?? instrument.issuer}
+                    />
                     <div className="market-issuer-text">
                         <Link href={`/investments/${instrument.id}`} className="font-semibold">
                             {instrument.name}
                         </Link>
                         <div className="note">
                             {codes.length === 0 ? null : <span className="mono">{codes.join(' · ')}</span>}
-                            {codes.length === 0 ? '' : ' · '}
-                            {instrument.issuer}
+                            {codes.length === 0 || beside === null ? '' : ' · '}
+                            {beside}
                         </div>
                     </div>
                 </div>
@@ -393,8 +381,8 @@ function InstrumentRow({ instrument }: { instrument: Instrument }): JSX.Element 
                             {words.columns.price}
                         </CellLabel>
                         <span>
-                            {instrument.kind === 'SHARE'
-                                ? `${instrument.latestPrice.price} ${instrument.currency}`
+                            {instrument.kind === 'SHARE' || coin
+                                ? `${formatUnitPrice(instrument.latestPrice.price, locale)} ${instrument.currency}`
                                 : words.ofFace.replace('{price}', instrument.latestPrice.price)}
                         </span>
                         {instrument.latestPrice.tradingDate === null ? null : (

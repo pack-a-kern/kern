@@ -1,4 +1,4 @@
-import { Building2, ChartCandlestick, Factory, Landmark, type LucideIcon } from 'lucide-react';
+import { Bitcoin, Building2, ChartCandlestick, Factory, Landmark, type LucideIcon } from 'lucide-react';
 
 import type { InstrumentKind } from '../types/investments';
 
@@ -11,4 +11,13 @@ export const INSTRUMENT_KIND_LOOK: Record<InstrumentKind, { icon: LucideIcon; to
     MUNICIPAL_BOND: { icon: Building2, tone: 'tone-teal' },
     CORPORATE_BOND: { icon: Factory, tone: 'tone-orange' },
     SHARE: { icon: ChartCandlestick, tone: 'tone-violet' },
+    CRYPTO: { icon: Bitcoin, tone: 'tone-magenta' },
 };
+
+/**
+ * Whether its price is money per unit — a share's, a coin's — rather than a bond's percent of its face value;
+ * the server's `InstrumentKind::isPricedPerUnit`.
+ */
+export function isPricedPerUnit(kind: InstrumentKind): boolean {
+    return kind === 'SHARE' || kind === 'CRYPTO';
+}

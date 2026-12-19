@@ -19,7 +19,7 @@ function read(array $changed = []): InvestmentsConfig
             'identify_as' => 'browser',
             'browser' => ['user_agent' => 'Mozilla/5.0 (Test)'],
             // The package's own entry, as its provider adds it, and kern/legislation's MF.
-            'entries' => [...array_replace_recursive(require __DIR__ . '/../../config/sources.php', ['BVB' => ['base_url' => 'https://www.bvb.ro']]), 'MF' => ['trust_tier' => 'C', 'allowed_hosts' => ['mfinante.gov.ro'], 'enabled' => true, 'priority' => 1]],
+            'entries' => [...array_replace_recursive(require __DIR__ . '/../../config/sources.php', ['BVB' => ['base_url' => 'https://www.bvb.ro'], 'COINGECKO' => ['base_url' => 'https://www.coingecko.com']]), 'MF' => ['trust_tier' => 'C', 'allowed_hosts' => ['mfinante.gov.ro'], 'enabled' => true, 'priority' => 1]],
         ],
     ]);
 
@@ -88,4 +88,44 @@ it('fails naming the variable when an order or list setting is missing or wrong'
     'a page off its host' => ['subscriptions.page_url', 'https://example.com/lists', 'INVESTMENTS_SUBSCRIPTIONS_PAGE_URL'],
     'no file pattern' => ['subscriptions.file_patterns.FIDELIS', null, 'INVESTMENTS_SUBSCRIPTIONS_FIDELIS_FILE'],
     'a chunk of nothing' => ['write_chunk', '0', 'INVESTMENTS_WRITE_CHUNK'],
+]);
+
+it('reads CoinGecko’s API and builds an address, a person’s words encoded', function (): void {
+    $coingecko = read()->coingecko;
+
+    expect($coingecko->url('search', ['query' => 'a&b=c #1']))->toBe('https://api.coingecko.com/api/v3/search?query=a%26b%3Dc%20%231')
+        ->and($coingecko->coinUrl('wrapped-bitcoin'))->toBe('https://www.coingecko.com/en/coins/wrapped-bitcoin')
+        ->and($coingecko->coinUrl('a/b?c'))->toBe('https://www.coingecko.com/en/coins/a%2Fb%3Fc')
+        ->and($coingecko->siteUrl)->toBe('https://www.coingecko.com')
+        ->and($coingecko->currency)->toBe('USD')
+        ->and([$coingecko->historyDays, $coingecko->hourlyHistoryDays, $coingecko->historyPerRun])->toBe([365, 7, 2]);
+});
+
+it('sends the Demo key as a header only when there is one', function (): void {
+    expect(read()->coingecko->headers())->not->toHaveKey('x-cg-demo-api-key')
+        ->and(read(['coingecko.demo_key' => ''])->coingecko->headers())->not->toHaveKey('x-cg-demo-api-key')
+        ->and(read(['coingecko.demo_key' => 'CG-abcdefgh12345'])->coingecko->headers())->toMatchArray(['x-cg-demo-api-key' => 'CG-abcdefgh12345']);
+});
+
+it('refuses a Demo key that is not one, without saying the value', function (): void {
+    expect(fn () => read(['coingecko.demo_key' => 'CG-secret value']))
+        ->toThrow(fn (RuntimeException $failure) => expect($failure->getMessage())->toContain('INVESTMENTS_COINGECKO_DEMO_KEY')->not->toContain('secret'));
+});
+
+it('fails naming the variable when a CoinGecko setting is missing or wrong', function (string $key, mixed $value, string $variable): void {
+    expect(fn () => read([$key => $value]))->toThrow(RuntimeException::class, $variable);
+})->with([
+    'an API off its host' => ['coingecko.api_url', 'https://api.coingecko.com.example.com/api/v3', 'INVESTMENTS_COINGECKO_API_URL'],
+    'an API over http' => ['coingecko.api_url', 'http://api.coingecko.com/api/v3', 'INVESTMENTS_COINGECKO_API_URL'],
+    'a coin page with no place for the coin' => ['coingecko.coin_url', 'https://www.coingecko.com/en/coins', 'INVESTMENTS_COINGECKO_COIN_URL'],
+    'a coin page over http' => ['coingecko.coin_url', 'http://www.coingecko.com/en/coins/{coin}', 'INVESTMENTS_COINGECKO_COIN_URL'],
+    'a coin page with a password in it' => ['coingecko.coin_url', 'https://a:b@www.coingecko.com/{coin}', 'INVESTMENTS_COINGECKO_COIN_URL'],
+    'pages larger than CoinGecko gives' => ['coingecko.page_size', '251', 'INVESTMENTS_COINGECKO_PAGE_SIZE'],
+    'no coins listed' => ['coingecko.listed', '0', 'INVESTMENTS_COINGECKO_LISTED'],
+    'a currency in words' => ['coingecko.currency', 'dollars', 'INVESTMENTS_COINGECKO_CURRENCY'],
+    'a past longer than a year' => ['coingecko.history_days', '366', 'INVESTMENTS_COINGECKO_HISTORY_DAYS'],
+    'an hourly past CoinGecko gives by the day' => ['coingecko.hourly_history_days', '91', 'INVESTMENTS_COINGECKO_HOURLY_HISTORY_DAYS'],
+    'an hourly past CoinGecko gives by five minutes' => ['coingecko.hourly_history_days', '1', 'INVESTMENTS_COINGECKO_HOURLY_HISTORY_DAYS'],
+    'no number of coins whose past is read' => ['coingecko.history_per_run', null, 'INVESTMENTS_COINGECKO_HISTORY_PER_RUN'],
+    'no lookup budget' => ['api.lookups_per_user.max_attempts', null, 'INVESTMENTS_API_LOOKUPS_MAX_ATTEMPTS'],
 ]);

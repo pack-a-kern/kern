@@ -177,6 +177,31 @@ export function formatNumber(value: number, locale: string, maximumFractionDigit
 }
 
 /**
+ * One unit's price, in the reader's conventions, as precise as its size calls for: whole from a thousand
+ * up — "45.553" — two decimals from one — "12,45" — and four significant digits below it, so a coin worth
+ * a fraction of a cent still reads as something — "0,00001234". Display only: a form takes the server's
+ * decimal as it is.
+ */
+export function formatUnitPrice(value: string | number, locale: string): string {
+    const number = Number(value);
+    const size = Math.abs(number);
+
+    return new Intl.NumberFormat(
+        locale,
+        size >= 1000
+            ? { maximumFractionDigits: 0 }
+            : size >= 1 || number === 0
+              ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+              : { maximumSignificantDigits: 4 },
+    ).format(number);
+}
+
+/** How many units are held, in the reader's conventions, to the ten decimals a holding keeps — "0,1234567891". */
+export function formatUnits(value: string, locale: string): string {
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 10 }).format(Number(value));
+}
+
+/**
  * A figure shortened for somewhere a reader glances rather than reads — "933,9 K", "2,7 M".
  *
  * ## Where this is allowed

@@ -13,6 +13,7 @@ import {
     Search,
     Tag,
     Trash2,
+    TrendingDown,
     TrendingUp,
     Wallet,
     WalletCards,
@@ -32,6 +33,7 @@ import {
 import { listAccounts } from '../../api/walletApi';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import Pagination from '../../components/Pagination';
+import { InstrumentMark } from '../../components/investments/InstrumentMark';
 import {
     ActionGroup,
     CellLabel,
@@ -56,9 +58,9 @@ import { useActiveSubjectId } from '../../hooks/useActiveSubjectId';
 import { useRememberedPaging, useRememberedState } from '../../hooks/useRememberedState';
 import { useTranslation } from '../../i18n';
 import { describeApiFailure } from '../../lib/apiErrors';
-import { formatDate, formatMinor } from '../../lib/format';
+import { formatDate, formatMinor, formatUnitPrice, formatUnits } from '../../lib/format';
 import { ApiError } from '../../lib/http';
-import { INSTRUMENT_KIND_LOOK } from '../../lib/instrumentKinds';
+import { INSTRUMENT_KIND_LOOK, isPricedPerUnit } from '../../lib/instrumentKinds';
 import { cn } from '../../lib/utils';
 import {
     HELD_AT,
@@ -82,7 +84,7 @@ function minorOf(typed: string): number | null {
 }
 
 /** A number of units or a price as the server takes it: digits, a point, no thousands separator. */
-const isDecimal = (typed: string): boolean => /^\d{1,12}(\.\d{1,6})?$/.test(typed.trim().replace(',', '.'));
+const isDecimal = (typed: string): boolean => /^\d{1,12}(\.\d{1,10})?$/.test(typed.trim().replace(',', '.'));
 const decimal = (typed: string): string => typed.trim().replace(',', '.');
 
 /**
@@ -305,7 +307,7 @@ export default function Holdings(): JSX.Element {
                     description={words.deleteHint}
                     detail={
                         <p className="note">
-                            {`${deleting.symbol ?? deleting.issueCode ?? deleting.instrumentName} · ${words.heldAt[deleting.heldAt]} · ${units(deleting.units)} × ${deleting.pricePerUnit} ${deleting.currency} · ${formatDate(deleting.boughtOn, locale)}`}
+                            {`${deleting.symbol ?? deleting.issueCode ?? deleting.instrumentName} · ${words.heldAt[deleting.heldAt]} · ${formatUnits(deleting.units, locale)} × ${formatUnitPrice(deleting.pricePerUnit, locale)} ${deleting.currency} · ${formatDate(deleting.boughtOn, locale)}`}
                         </p>
                     }
                     confirmLabel={t((d) => d.common.delete)}
@@ -388,9 +390,14 @@ function PositionRow({
         <tr>
             <td className="col-primary">
                 <div className="flex min-w-0 items-center gap-2.5">
-                    <span className={cn('tone grid size-8 shrink-0 place-items-center rounded-lg', look.tone)}>
-                        <look.icon className="size-4" aria-hidden="true" />
-                    </span>
+                    {/* Its logo where one is kept; its kind's mark otherwise. */}
+                    {position.logoUrl === null ? (
+                        <span className={cn('tone grid size-8 shrink-0 place-items-center rounded-lg', look.tone)}>
+                            <look.icon className="size-4" aria-hidden="true" />
+                        </span>
+                    ) : (
+                        <InstrumentMark logoUrl={position.logoUrl} code={code ?? position.instrumentName} />
+                    )}
                     <div className="min-w-0">
                         {/* The symbol is what a holder knows it by; the name under it, cut where it must, on a
                             desktop only — a phone's row has no room for both. */}
@@ -417,9 +424,12 @@ function PositionRow({
             <td className="col-figure">
                 <CellLabel icon={<Layers className="size-3.5" aria-hidden="true" />}>{words.columns.units}</CellLabel>
                 <div className="min-w-0 text-right">
-                    {units(position.units)}
+                    {formatUnits(position.units, locale)}
                     <div className="note">
-                        {words.atAverage.replace('{price}', `${position.averagePrice} ${position.currency}`)}
+                        {words.atAverage.replace(
+                            '{price}',
+                            `${formatUnitPrice(position.averagePrice, locale)} ${position.currency}`,
+                        )}
                     </div>
                 </div>
             </td>
@@ -442,7 +452,16 @@ function PositionRow({
                               ? words.atFace
                               : position.valuedOn === null
                                 ? ''
-                                : words.pricedOn.replace('{date}', formatDate(position.valuedOn, locale))}
+                                : position.marketPrice === null
+                                  ? words.pricedOn.replace('{date}', formatDate(position.valuedOn, locale))
+                                  : words.pricedAt
+                                        .replace(
+                                            '{price}',
+                                            isPricedPerUnit(position.instrumentKind)
+                                                ? `${formatUnitPrice(position.marketPrice, locale)} ${position.currency}`
+                                                : `${position.marketPrice}%`,
+                                        )
+                                        .replace('{date}', formatDate(position.valuedOn, locale))}
                     </div>
                 </div>
             </td>
@@ -451,18 +470,33 @@ function PositionRow({
                     {words.columns.result}
                 </CellLabel>
                 <div className="min-w-0 text-right">
-                    <span
-                        className={cn(
-                            'font-semibold',
-                            result !== null && result > 0 && 'text-success',
-                            result !== null && result < 0 && 'text-destructive',
+                    {/* The amount, and how much that is of what it cost on a pill coloured by its direction. */}
+                    <div className="flex items-center justify-end gap-1.5">
+                        <span
+                            className={cn(
+                                'font-semibold',
+                                result !== null && result > 0 && 'text-success',
+                                result !== null && result < 0 && 'text-destructive',
+                            )}
+                        >
+                            {result === null ? '—' : `${result > 0 ? '+' : ''}${money(result)}`}
+                        </span>
+                        {position.resultPercent === null || result === null ? null : (
+                            <Pill
+                                className={cn(
+                                    result > 0 && 'bg-success/10 text-success',
+                                    result < 0 && 'bg-destructive/10 text-destructive',
+                                )}
+                            >
+                                {result > 0 ? (
+                                    <TrendingUp aria-hidden="true" />
+                                ) : result < 0 ? (
+                                    <TrendingDown aria-hidden="true" />
+                                ) : null}
+                                {`${result > 0 ? '+' : ''}${position.resultPercent}%`}
+                            </Pill>
                         )}
-                    >
-                        {result === null ? '—' : `${result > 0 ? '+' : ''}${money(result)}`}
-                        {position.resultPercent === null
-                            ? null
-                            : ` (${result !== null && result > 0 ? '+' : ''}${position.resultPercent}%)`}
-                    </span>
+                    </div>
                     {position.receivedMinor === 0 ? null : (
                         <div className="note">{words.received.replace('{amount}', money(position.receivedMinor))}</div>
                     )}
@@ -496,7 +530,7 @@ function PositionRow({
     );
 }
 
-/** A number of units as a person writes it: no trailing zeros, no trailing point. */
+/** A number of units as a form field takes it back: the server's decimal, no trailing zeros, no trailing point. */
 function units(value: string): string {
     return value.includes('.') ? value.replace(/\.?0+$/, '') : value;
 }
@@ -580,13 +614,13 @@ function PurchasesDialog({
                                 <CellLabel icon={<Layers className="size-3.5" aria-hidden="true" />}>
                                     {words.columns.units}
                                 </CellLabel>
-                                {units(lot.units)}
+                                {formatUnits(lot.units, locale)}
                             </td>
                             <td className="col-figure">
                                 <CellLabel icon={<Tag className="size-3.5" aria-hidden="true" />}>
                                     {words.columns.price}
                                 </CellLabel>
-                                {`${lot.pricePerUnit} ${lot.currency}`}
+                                {`${formatUnitPrice(lot.pricePerUnit, locale)} ${lot.currency}`}
                             </td>
                             <td className="col-figure">
                                 <CellLabel icon={<Coins className="size-3.5" aria-hidden="true" />}>
@@ -843,7 +877,7 @@ function AddHoldingDialog(props: {
                             setHeldAt(
                                 chosen.programme === 'TEZAUR'
                                     ? 'TREASURY'
-                                    : chosen.kind === 'SHARE'
+                                    : chosen.kind === 'SHARE' || chosen.kind === 'CRYPTO'
                                       ? 'BROKER'
                                       : heldAt,
                             );
@@ -856,7 +890,7 @@ function AddHoldingDialog(props: {
                             ...shown,
                         ].map((candidate) => ({
                             value: candidate.id,
-                            label: `${candidate.symbol ?? candidate.issueCode ?? ''} ${candidate.name}`.trim(),
+                            label: `${candidate.ticker ?? candidate.symbol ?? candidate.issueCode ?? ''} ${candidate.name}`.trim(),
                             description: kinds[candidate.kind],
                         }))}
                     />

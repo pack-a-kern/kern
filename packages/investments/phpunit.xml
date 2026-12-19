@@ -10,8 +10,9 @@
         </testsuite>
     </testsuites>
     <php>
-        <!-- Read by config/sources.php as the package adds BVB to the registry. -->
+        <!-- Read by config/sources.php as the package adds BVB and CoinGecko to the registry. -->
         <env name="INVESTMENTS_BVB_BASE_URL" value="https://www.bvb.ro" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_BASE_URL" value="https://www.coingecko.com" force="true"/>
     </php>
     <source>
         <include>

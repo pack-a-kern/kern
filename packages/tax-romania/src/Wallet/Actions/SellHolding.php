@@ -41,7 +41,8 @@ use Kern\TaxRomania\Wallet\Services\WalletAudit;
  * each lot's part of the gain at the long rate when held at least the holding period, counted first in,
  * first out, at the short rate otherwise — the rates and the period the approved fiscal parameters, never
  * a number here; without them a gain is refused rather than guessed. Public debt is withheld nothing
- * (art. 93 (1) a)). A loss is no tax and is not carried (art. 97 (8^5)).
+ * (art. 93 (1) a)), nor is a coin. A loss is no tax and is not carried (art. 97 (8^5)). A coin's sale is
+ * filed whole as a crypto gain, what the coins cost left out (`HoldingIncome::isTaxedOnProceeds`).
  *
  * The money arrives as one movement on the day of the sale: the cost coming back (`TRANSFER`) and the
  * gain, net of what was withheld, filed under its income (`HoldingIncome`).
@@ -91,11 +92,11 @@ final readonly class SellHolding
                 ->get()
                 ->all();
 
-            $held = array_reduce($open, static fn (string $sum, InvestmentLot $lot): string => bcadd($sum, $lot->units, 6), '0');
+            $held = array_reduce($open, static fn (string $sum, InvestmentLot $lot): string => bcadd($sum, $lot->units, InvestmentLot::PLACES), '0');
             // What every unit held cost, fees included, before any is sold: the weighted average price.
             $heldCost = array_sum(array_map(static fn (InvestmentLot $lot): int => LotAmounts::minor($lot->units, $lot->price_per_unit) + $lot->fees_minor, $open));
 
-            if ($instrument === null || bccomp($held, $input->units, 6) < 0) {
+            if ($instrument === null || bccomp($held, $input->units, InvestmentLot::PLACES) < 0) {
                 throw HoldingRefusedException::because(HoldingRefusal::NOT_ENOUGH_UNITS);
             }
 
@@ -114,7 +115,7 @@ final readonly class SellHolding
             $closed = [];
 
             foreach ($open as $lot) {
-                if (bccomp($left, '0', 6) <= 0) {
+                if (bccomp($left, '0', InvestmentLot::PLACES) <= 0) {
                     break;
                 }
 
@@ -123,10 +124,10 @@ final readonly class SellHolding
                     throw HoldingRefusedException::because(HoldingRefusal::SOLD_BEFORE_A_CREDITED_PAYMENT);
                 }
 
-                $take = bccomp($lot->units, $left, 6) <= 0 ? $lot->units : self::plain($left);
-                $left = bcsub($left, $take, 6);
+                $take = bccomp($lot->units, $left, InvestmentLot::PLACES) <= 0 ? $lot->units : LotAmounts::plain($left);
+                $left = bcsub($left, $take, InvestmentLot::PLACES);
                 // The last lot takes what is left of the fees, so their parts add up to them exactly.
-                $fees = bccomp($left, '0', 6) === 0 ? $feesLeft : LotAmounts::share($input->feesMinor, $take, $input->units);
+                $fees = bccomp($left, '0', InvestmentLot::PLACES) === 0 ? $feesLeft : LotAmounts::share($input->feesMinor, $take, $input->units);
                 $feesLeft -= $fees;
                 $closed[] = $this->close($lot, $take, $input, $fees);
             }
@@ -134,7 +135,7 @@ final readonly class SellHolding
             $proceeds = $gross - $input->feesMinor;
             $cost = LotAmounts::share($heldCost, $input->units, $held);
             $gain = $proceeds - $cost;
-            $withheld = $gain > 0 && ! HoldingIncome::isPublicDebt($instrument->kind) ? $this->withhold($closed, $gain, $input) : 0;
+            $withheld = $gain > 0 && HoldingIncome::isWithheldAtSource($instrument->kind) ? $this->withhold($closed, $gain, $input) : 0;
 
             if ($proceeds - $withheld !== 0) {
                 $this->movements->writeSplit(
@@ -143,10 +144,13 @@ final readonly class SellHolding
                     bookedAt: $input->soldOn,
                     currencyCode: $instrument->currency,
                     description: $instrument->name,
-                    // A loss is the proceeds alone coming back; a gain, the cost back and the gain beside it.
-                    splits: $gain > 0
-                        ? [DepositMovements::TRANSFER => $cost, HoldingIncome::ofGain($instrument->kind) => $gain - $withheld]
-                        : [DepositMovements::TRANSFER => $proceeds],
+                    // A coin's whole proceeds are its income; a security's gain is the cost back and the gain
+                    // beside it, and its loss the proceeds alone coming back.
+                    splits: match (true) {
+                        HoldingIncome::isTaxedOnProceeds($instrument->kind) => [HoldingIncome::ofGain($instrument->kind) => $proceeds],
+                        $gain > 0 => [DepositMovements::TRANSFER => $cost, HoldingIncome::ofGain($instrument->kind) => $gain - $withheld],
+                        default => [DepositMovements::TRANSFER => $proceeds],
+                    },
                 );
             }
 
@@ -218,7 +222,7 @@ final readonly class SellHolding
     {
         $sale = ['sold_on' => $input->soldOn, 'sold_price_per_unit' => $input->pricePerUnit, 'sale_fees_minor' => $fees];
 
-        if (bccomp($units, $lot->units, 6) === 0) {
+        if (bccomp($units, $lot->units, InvestmentLot::PLACES) === 0) {
             $lot->fill($sale)->save();
 
             return $lot;
@@ -241,7 +245,7 @@ final readonly class SellHolding
             ...$sale,
         ]);
 
-        $lot->fill(['units' => self::plain(bcsub($whole, $units, 6)), 'fees_minor' => $lot->fees_minor - $purchaseFees])->save();
+        $lot->fill(['units' => LotAmounts::plain(bcsub($whole, $units, InvestmentLot::PLACES)), 'fees_minor' => $lot->fees_minor - $purchaseFees])->save();
 
         foreach (InvestmentLotPayout::query()->where('lot_id', $lot->id)->get() as $credited) {
             $part = static fn (?int $minor): ?int => $minor === null ? null : LotAmounts::share($minor, $units, $whole);
@@ -267,19 +271,5 @@ final readonly class SellHolding
         }
 
         return $closed;
-    }
-
-    /**
-     * A number of units without the trailing zeros `bcsub()` pads it with.
-     *
-     * @param  numeric-string  $units
-     * @return numeric-string
-     */
-    private static function plain(string $units): string
-    {
-        $trimmed = str_contains($units, '.') ? rtrim(rtrim($units, '0'), '.') : $units;
-        assert(is_numeric($trimmed));
-
-        return $trimmed;
     }
 }

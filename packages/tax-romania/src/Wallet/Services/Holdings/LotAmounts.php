@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kern\TaxRomania\Wallet\Services\Holdings;
 
+use Kern\TaxRomania\Wallet\Models\InvestmentLot;
 use OverflowException;
 use RuntimeException;
 
@@ -15,7 +16,7 @@ use RuntimeException;
  */
 final class LotAmounts
 {
-    /** Minor units in one major unit: both currencies the market's instruments are issued in, RON and EUR, have two decimals. */
+    /** Minor units in one major unit: every currency the market's instruments are priced in — RON, EUR, USD — has two decimals. */
     private const string MINOR_PER_MAJOR = '100';
 
     private const int SCALE = 15;
@@ -39,6 +40,37 @@ final class LotAmounts
     public static function share(int $minor, string $part, string $whole): int
     {
         return self::rounded(bcdiv(bcmul((string) $minor, $part, self::SCALE), $whole, self::SCALE));
+    }
+
+    /**
+     * What `$minor` comes to per unit of `$units`, in major units: to four places — a share's or a bond's
+     * price — or, below one, to as many as it needs, up to {@see InvestmentLot::PLACES}: a coin worth a
+     * thousandth of a cent is not worth nothing. Cut, not rounded, as the average price always was.
+     *
+     * @param  numeric-string  $units
+     *
+     * @return numeric-string
+     */
+    public static function perUnit(int $minor, string $units): string
+    {
+        $exact = bcdiv(bcdiv((string) $minor, self::MINOR_PER_MAJOR, self::SCALE), $units, self::SCALE);
+
+        return bccomp($exact, '1', self::SCALE) >= 0 ? bcadd($exact, '0', 4) : self::plain(bcadd($exact, '0', InvestmentLot::PLACES));
+    }
+
+    /**
+     * A decimal without the trailing zeros bcmath pads it with.
+     *
+     * @param  numeric-string  $decimal
+     *
+     * @return numeric-string
+     */
+    public static function plain(string $decimal): string
+    {
+        $trimmed = str_contains($decimal, '.') ? rtrim(rtrim($decimal, '0'), '.') : $decimal;
+        assert(is_numeric($trimmed));
+
+        return $trimmed;
     }
 
     /**

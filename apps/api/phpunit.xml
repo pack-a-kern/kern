@@ -66,6 +66,8 @@
         <env name="SOURCES_CRAWLER_CONTACT" value="" force="true"/>
         <env name="OPERATIONS_CRON_INVESTMENTS_IMPORT_GOVERNMENT_BONDS" value="0 4 * * 0" force="true"/>
         <env name="OPERATIONS_CRON_INVESTMENTS_IMPORT_BVB" value="30 18 * * 1-5" force="true"/>
+        <env name="OPERATIONS_CRON_INVESTMENTS_IMPORT_COINGECKO_LISTING" value="10 0 * * *" force="true"/>
+        <env name="OPERATIONS_CRON_INVESTMENTS_IMPORT_COINGECKO_PRICES" value="5 * * * *" force="true"/>
         <env name="OPERATIONS_CRON_LEGISLATION_WATCH" value="5 * * * *" force="true"/>
         <env name="LEGISLATION_WATCHES_LOCK_SECONDS" value="900" force="true"/>
         <env name="LEGISLATION_WATCHES_OVERLAP_DAYS" value="31" force="true"/>
@@ -95,6 +97,20 @@
         <env name="INVESTMENTS_BVB_PAGE_REFRESH_DAYS" value="7" force="true"/>
         <env name="INVESTMENTS_BVB_SPACING_SECONDS" value="10" force="true"/>
         <env name="INVESTMENTS_BVB_TIMEZONE" value="Europe/Bucharest" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_BASE_URL" value="https://www.coingecko.com" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_API_URL" value="https://api.coingecko.com/api/v3" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_COIN_URL" value="https://www.coingecko.com/en/coins/{coin}" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_DEMO_KEY" value="" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_LISTED" value="3" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_PAGE_SIZE" value="2" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_SPACING_SECONDS" value="0" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_CURRENCY" value="USD" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_SEARCH_RESULTS" value="2" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_HISTORY_DAYS" value="365" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_HOURLY_HISTORY_DAYS" value="7" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_HISTORY_PER_RUN" value="2" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_ADDED_MOST" value="2" force="true"/>
+        <env name="INVESTMENTS_COINGECKO_SEARCH_CACHE_SECONDS" value="600" force="true"/>
         <env name="INVESTMENTS_ORDERS_ACT_TYPE" value="ORDIN" force="true"/>
         <env name="INVESTMENTS_FIDELIS_SEARCH" value="Programul FIDELIS" force="true"/>
         <env name="INVESTMENTS_FIDELIS_FIRST_YEAR" value="2020" force="true"/>
@@ -123,6 +139,10 @@
         <env name="INVESTMENTS_API_READS_DECAY_SECONDS" value="60" force="true"/>
         <env name="INVESTMENTS_API_REFRESHES_MAX_ATTEMPTS" value="10" force="true"/>
         <env name="INVESTMENTS_API_REFRESHES_DECAY_SECONDS" value="3600" force="true"/>
+        <env name="INVESTMENTS_API_LOOKUPS_MAX_ATTEMPTS" value="20" force="true"/>
+        <env name="INVESTMENTS_API_LOOKUPS_DECAY_SECONDS" value="3600" force="true"/>
+        <env name="INVESTMENTS_API_LOOKUPS_OVERALL_MAX_ATTEMPTS" value="200" force="true"/>
+        <env name="INVESTMENTS_API_LOOKUPS_OVERALL_DECAY_SECONDS" value="3600" force="true"/>
         <env name="INVESTMENTS_PROFILE_REFRESH_HOURS" value="24" force="true"/>
         <env name="INVESTMENTS_PROCESSING_TIMEOUT_SECONDS" value="60" force="true"/>
         <env name="WALLET_HOLDINGS_MAX_AMOUNT_MINOR" value="100000000000000" force="true"/>

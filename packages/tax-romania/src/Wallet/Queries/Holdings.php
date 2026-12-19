@@ -8,7 +8,6 @@ use Carbon\CarbonImmutable;
 use Kern\Investments\Contracts\MarketData;
 use Kern\Investments\DataTransferObjects\InstrumentTerms;
 use Kern\Investments\DataTransferObjects\LatestPrice;
-use Kern\Investments\Enums\InstrumentKind;
 use Kern\Investments\Enums\Programme;
 use Kern\TaxRomania\Wallet\DataTransferObjects\HoldingLine;
 use Kern\TaxRomania\Wallet\Enums\HoldingRefusal;
@@ -61,10 +60,12 @@ final readonly class Holdings
                 accountId: $lot->financial_account_id,
                 instrumentId: $instrument->id,
                 instrumentName: $instrument->name,
+                logoUrl: $instrument->logoUrl,
                 instrumentKind: $instrument->kind,
                 programme: $instrument->programme,
                 isin: $instrument->isin,
-                symbol: $instrument->symbol,
+                // What a holder knows it by: a coin's ticker, not CoinGecko's id for it.
+                symbol: $instrument->ticker ?? $instrument->symbol,
                 issueCode: $instrument->issueCode,
                 faceValue: $instrument->faceValue,
                 ratePercent: $instrument->ratePercent,
@@ -85,6 +86,7 @@ final readonly class Holdings
                 valueMinor: $value,
                 valuationBasis: $basis,
                 valuedOn: $valuedOn,
+                marketPrice: $basis === ValuationBasis::MARKET_PRICE ? ($prices[$lot->instrument_id] ?? null)?->price : null,
                 lockedBy: $locks[$lot->id] ?? null,
             );
         }, $lots);
@@ -99,7 +101,7 @@ final readonly class Holdings
         assert($quoted === null || is_numeric($quoted));
         $tradedOn = $price?->tradingDate->format('Y-m-d');
 
-        if ($instrument->kind === InstrumentKind::SHARE) {
+        if ($instrument->kind->isPricedPerUnit()) {
             return $quoted === null ? [null, null, null] : [LotAmounts::minor($lot->units, $quoted), ValuationBasis::MARKET_PRICE, $tradedOn];
         }
 

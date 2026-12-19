@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Kern\Investments\Config\InvestmentsConfig;
 use Kern\Investments\Console\ImportBvbCommand;
+use Kern\Investments\Console\ImportCoinGeckoListingCommand;
+use Kern\Investments\Console\ImportCoinGeckoPricesCommand;
 use Kern\Investments\Console\ImportGovernmentBondsCommand;
 use Kern\Investments\Contracts\MarketData;
 use Kern\Investments\Listeners\ForgetTheIssuesOfADeletedOrder;
@@ -77,7 +79,7 @@ final class InvestmentsServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ImportGovernmentBondsCommand::class, ImportBvbCommand::class]);
+            $this->commands([ImportGovernmentBondsCommand::class, ImportBvbCommand::class, ImportCoinGeckoListingCommand::class, ImportCoinGeckoPricesCommand::class]);
         }
 
         // A bond's terms are read from the order that issued it: deleting that law, nobody holding one,
@@ -96,12 +98,17 @@ final class InvestmentsServiceProvider extends ServiceProvider
         Event::listen(LawConsolidationsRead::class, [ReadIssuesFromANewOrder::class, 'handle']);
 
         // Each person's budgets, from the validated configuration: read at the request, so a value missing
-        // fails there by name rather than as a limit of nought.
-        foreach (['investments-reads-per-user' => 'reads', 'investments-refreshes-per-user' => 'refreshes'] as $name => $budget) {
-            RateLimiter::for($name, fn (Request $request): Limit => new Limit(
-                ConfiguredRateLimit::perUser()($request),
-                ...$this->app->make(InvestmentsConfig::class)->api->{$budget},
-            ));
+        // fails there by name rather than as a limit of nought. A lookup spends CoinGecko's budget, which is
+        // this server's, shared with the hourly import: everyone's lookups together are bounded as well.
+        foreach (['investments-reads-per-user' => 'reads', 'investments-refreshes-per-user' => 'refreshes', 'investments-lookups-per-user' => 'lookups'] as $name => $budget) {
+            RateLimiter::for($name, function (Request $request) use ($budget): array {
+                $api = $this->app->make(InvestmentsConfig::class)->api;
+
+                return [
+                    new Limit(ConfiguredRateLimit::perUser()($request), ...$api->{$budget}),
+                    ...($budget === 'lookups' ? [new Limit('investments-lookups-overall', ...$api->lookupsOverall)] : []),
+                ];
+            });
         }
 
         PackageRoutes::load(__DIR__ . '/../routes/api.php');

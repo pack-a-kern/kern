@@ -22,12 +22,11 @@ use Kern\TaxRomania\TaxEngine\ValueObjects\Money;
  *
  * ## What a fact must already contain
  *
- * The *gain*, not the proceeds. A disposal's gain is proceeds minus the acquisition cost of what was
- * disposed of, and which cost that is depends on an inventory method applied across every earlier
- * purchase — which is bookkeeping over a portfolio, not arithmetic over one year's facts, and cannot be
- * done inside a rule that may not query anything. So whatever produces the fact computes the gain and
- * this taxes it. A fact whose gross is proceeds would produce a figure far too large, which is why
- * `subtypeCode` exists to distinguish them and why the producer's test is the one that matters here.
+ * What the producer files as the taxable amount; this taxes it as given. The wallet files a coin's sale
+ * at its **whole proceeds**, what the coins cost left out — the installation's choice, since the cost of
+ * coins bought elsewhere cannot be matched to the money a sale brings in (`HoldingIncome::isTaxedOnProceeds`,
+ * docs/handoff/063-crypto-market.md). It is never below what a gain alone would owe. A fact is never
+ * negative, so a year never owes less than nothing.
  *
  * ## What this deliberately does not do
  *
@@ -72,9 +71,8 @@ final class CryptoGainIncomeTaxRule implements TaxRuleContract
         }
 
         /*
-         * A loss-making year is not a negative tax. Gains and losses offset within the year — which the
-         * producer has already done by the time these facts exist — and a total at or below zero owes
-         * nothing rather than generating a credit.
+         * Never a negative tax: a total at or below zero — a fact corrected by hand, say — owes nothing
+         * rather than generating a credit.
          */
         $base = $gains->isPositive() ? $gains : Money::zero(CurrencyCode::BASE);
         $tax = $base->multipliedByDecimal($rate, RoundingMode::HALF_UP);

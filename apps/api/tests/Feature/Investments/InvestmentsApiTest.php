@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Investments\InvestmentsApiTest;
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -208,7 +209,31 @@ it('answers the prices of the last so many months, and refuses a span longer tha
         ->and(column($this->actingAs($this->user)->getJson("{$url}?months=12")->assertOk()->json('data'), 'price'))->toBe(['9.0000', '11.5000']);
     $this->actingAs($this->user)->getJson("{$url}?months=120")->assertUnprocessable();
     $this->actingAs($this->user)->getJson("{$url}?months=0")->assertUnprocessable();
+    // A number past the span is refused before any date is worked out from it: none wraps the clock round.
+    $this->actingAs($this->user)->getJson("{$url}?days=9223372036854775807")->assertUnprocessable();
+    $this->actingAs($this->user)->getJson("{$url}?days=1831")->assertUnprocessable();
     $this->actingAs($this->user)->getJson($url)->assertUnprocessable();
+});
+
+it('answers each day’s close for months, every hour for days, and the latest hour as the latest price', function (): void {
+    ['alpha' => $alpha] = market();
+    $evidence = evidence();
+    $hour = static fn (string $day, int $hour, string $price): InstrumentPrice => InstrumentPrice::query()->create([
+        'instrument_id' => $alpha->id, 'trading_date' => $day, 'trading_hour' => $hour, 'price' => $price,
+        'priced_at' => Carbon::parse("{$day} {$hour}:00:00", 'UTC'), 'evidence_id' => $evidence,
+    ]);
+    $hour('2026-11-07', 23, '9.0000');
+    $hour('2026-11-08', 22, '10.0000');
+    $hour('2026-11-08', 23, '10.5000');
+    $hour('2026-11-09', 9, '11.0000');
+    $hour('2026-11-09', 11, '11.5000');
+    $url = "/api/v1/investments/instruments/{$alpha->id}/prices";
+
+    expect(column($this->actingAs($this->user)->getJson("{$url}?months=1")->assertOk()->json('data'), 'price'))->toBe(['9.0000', '10.5000', '11.5000'])
+        ->and(column($this->actingAs($this->user)->getJson("{$url}?days=1")->assertOk()->json('data'), 'price'))->toBe(['10.0000', '10.5000', '11.0000', '11.5000'])
+        ->and($this->actingAs($this->user)->getJson("/api/v1/investments/instruments/{$alpha->id}")->assertOk()->json('latestPrice.price'))->toBe('11.5000')
+        ->and($this->actingAs($this->user)->getJson('/api/v1/investments/instruments?q=ALFA')->assertOk()->json('data.0.latestPrice.price'))->toBe('11.5000');
+    $this->actingAs($this->user)->getJson("{$url}?days=1&months=1")->assertUnprocessable();
 });
 
 it('lists upcoming payouts soonest first and recent ones latest first', function (): void {
