@@ -215,7 +215,9 @@ it('keeps a search’s answer a while, so the same words asked again make no cal
 
 it('adds no coin once the market keeps as many coins not listed as it may', function (): void {
     coingecko();
-    // Two not listed — the suite's most — and one listed, which does not count.
+    config(['investments.coingecko.added_most' => 2]);
+    app()->forgetInstance(InvestmentsConfig::class);
+    // Two not listed — the most allowed — and one listed, which does not count.
     coin('alpha-coin', 'ALC', null);
     coin('gamma-coin', 'GMC', null);
     coin('delta-coin', 'DLC', 4);

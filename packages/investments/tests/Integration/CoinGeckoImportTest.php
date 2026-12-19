@@ -71,6 +71,9 @@ function coingecko(array $listed): void
 
 const PNG = "\x89PNG\r\n\x1a\n-a-logo";
 
+/** A made-up Demo key: plain words, so no scanner takes it for a real one. */
+const DEMO_KEY = 'not-a-real-key';
+
 /**
  * A coin's past as `/coins/{id}/market_chart` gives it: one price a day over a year, one an hour over a
  * week. The week's last hour is the one the hourly run prices — 11:00 on 18 December.
@@ -151,7 +154,7 @@ it('prices every coin on the market again, each hour keeping its own price', fun
 });
 
 it('keeps each coin’s logo once, fetched without the Demo key, and never an SVG', function (): void {
-    config()->set('investments.coingecko.demo_key', 'CG-testkey12345');
+    config()->set('investments.coingecko.demo_key', DEMO_KEY);
     app()->forgetInstance(InvestmentsConfig::class);
     coingecko([coin('bitcoin', 'btc', 1, 97000.0), coin('ethereum', 'eth', 2, 3500.0), coin('tether', 'usdt', 3, 1.0)]);
 
@@ -170,14 +173,14 @@ it('keeps each coin’s logo once, fetched without the Demo key, and never an SV
 });
 
 it('sends the Demo key as a header, never in the address it keeps', function (): void {
-    config()->set('investments.coingecko.demo_key', 'CG-testkey12345');
+    config()->set('investments.coingecko.demo_key', DEMO_KEY);
     app()->forgetInstance(InvestmentsConfig::class);
     coingecko([coin('bitcoin', 'btc', 1, 97000.0)]);
 
     app(CoinGeckoImport::class)->listing();
 
-    Http::assertSent(static fn (Request $request): bool => $request->hasHeader('x-cg-demo-api-key', 'CG-testkey12345')
-        && ! str_contains($request->url(), 'CG-testkey12345'));
+    Http::assertSent(static fn (Request $request): bool => $request->hasHeader('x-cg-demo-api-key', DEMO_KEY)
+        && ! str_contains($request->url(), DEMO_KEY));
     expect(SourceDocument::query()->where('canonical_url', 'like', '%CG-testkey%')->exists())->toBeFalse();
 });
 

@@ -104,7 +104,7 @@ it('reads CoinGecko’s API and builds an address, a person’s words encoded', 
 it('sends the Demo key as a header only when there is one', function (): void {
     expect(read()->coingecko->headers())->not->toHaveKey('x-cg-demo-api-key')
         ->and(read(['coingecko.demo_key' => ''])->coingecko->headers())->not->toHaveKey('x-cg-demo-api-key')
-        ->and(read(['coingecko.demo_key' => 'CG-abcdefgh12345'])->coingecko->headers())->toMatchArray(['x-cg-demo-api-key' => 'CG-abcdefgh12345']);
+        ->and(read(['coingecko.demo_key' => 'not-a-real-key'])->coingecko->headers())->toMatchArray(['x-cg-demo-api-key' => 'not-a-real-key']);
 });
 
 it('refuses a Demo key that is not one, without saying the value', function (): void {
