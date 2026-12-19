@@ -9,10 +9,14 @@ use App\Companies\CompaniesTasks;
 use App\Companies\HideCompaniesAuditLines;
 use App\Companies\RecordApiAccessChange;
 use App\Companies\RemovePurgedModuleTraces;
+use App\Observability\RequestQueries;
 use App\Workspaces\InstalledWorkspaces;
 use App\Workspaces\LoadedWorkspaces;
 use App\Workspaces\Workspace;
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
@@ -29,6 +33,7 @@ final class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->keepTestsOffSharedServices();
+        $this->app->scoped(RequestQueries::class);
         $this->app->bind(RestrictedAuditLines::class, HideCompaniesAuditLines::class);
         $this->app->singleton(InstalledWorkspaces::class, fn (): InstalledWorkspaces => $this->app->make(LoadedWorkspaces::class)->installed);
         $this->followTheWorkspaces();
@@ -58,6 +63,7 @@ final class AppServiceProvider extends ServiceProvider
     {
         $this->closeHorizonsDashboard();
         $this->keepScriptsAsBuilt();
+        $this->watchForSlowRequestsAndLazyLoads();
 
         $workspaces = $this->app->make(LoadedWorkspaces::class);
 
@@ -71,6 +77,25 @@ final class AppServiceProvider extends ServiceProvider
             $tasks->register(...CompaniesTasks::all());
             // kern/companies' lookups, mounted in routes/api.php: one budget per account (config/company_lookups.php).
             ConfiguredRateLimit::register('company-lookups-per-user', 'company_lookups.rate_limits.per_user', ConfiguredRateLimit::perUser());
+        }
+    }
+
+    /**
+     * Two guards against the queries a page should not make.
+     *
+     * - A relation read lazily, one query per row, throws outside production: an N+1 is found by the test
+     *   or the developer that makes it, not by a slow page later. Production only loses the warning.
+     * - With `LOG_SLOW_REQUEST_MS` set, each query's time is added to the request's own, so a slow request
+     *   is logged with the database's share of it ({@see \App\Http\Middleware\LogSlowRequests}).
+     */
+    private function watchForSlowRequestsAndLazyLoads(): void
+    {
+        Model::preventLazyLoading(! $this->app->isProduction());
+
+        if (config()->integer('logging.slow_requests.threshold_ms') > 0) {
+            DB::listen(function (QueryExecuted $query): void {
+                $this->app->make(RequestQueries::class)->add($query->time ?? 0.0);
+            });
         }
     }
 

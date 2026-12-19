@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Kern\TaxRomania\Wallet\Services;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Kern\Platform\Tenancy\TenantScope;
 use Kern\TaxRomania\Wallet\Enums\MoneyDirection;
 use Kern\TaxRomania\Wallet\Enums\TransactionClassificationStatus;
@@ -45,6 +48,9 @@ use Kern\TaxRomania\Wallet\Models\TransactionSplit;
  */
 final readonly class CounterpartyTransactions
 {
+    /** How many of a payee's rows one round of {@see applyAnswer()} writes at once. */
+    private const int APPLY_CHUNK = 500;
+
     /** How many of the most recent answered transactions {@see answeredLines()} reads, for all its payees together. */
     private const ANSWERED_LINES_READ = 5000;
 
@@ -66,41 +72,51 @@ final readonly class CounterpartyTransactions
 
         $touched = 0;
 
-        foreach ($this->rowsFor($subjectId, $counterparty)->cursor() as $transaction) {
-            $answered = $transaction->splits()->exists();
+        // A chunk at a time, each written in a handful of statements whatever its size: a payee's
+        // hundreds of rows took five queries each, one by one.
+        $this->rowsFor($subjectId, $counterparty)->select(['id', 'amount_minor'])->chunkById(self::APPLY_CHUNK, function (Collection $rows) use ($subjectId, $category, $tagIds, $replace, &$touched): void {
+            $amounts = [];
 
-            if ($category !== null && $answered && ! $replace) {
-                continue;
+            foreach ($rows as $row) {
+                $amounts[$row->id] = $row->amount_minor;
             }
 
-            if ($category !== null) {
-                if ($answered) {
-                    // The whole answer goes, not just the first split: a transaction divided between
-                    // two categories is one answer, and leaving half of it beside the new one would
-                    // make the amounts stop adding up to the transaction.
-                    $transaction->splits()->delete();
-                }
+            /** @var list<string> $splitOf */
+            $splitOf = self::splits($subjectId)->whereIn('transaction_id', array_keys($amounts))->distinct()->pluck('transaction_id')->all();
+            $answered = array_flip($splitOf);
+            // A row already answered keeps its answer unless the person asked to replace it; tags alone
+            // go on every row.
+            $taking = $category !== null && ! $replace ? array_diff_key($amounts, $answered) : $amounts;
 
-                TransactionSplit::create([
+            if ($category !== null && $taking !== []) {
+                $ids = array_map(strval(...), array_keys($taking));
+
+                // The whole answer goes, not just the first split: a transaction divided between two
+                // categories is one answer, and leaving half of it beside the new one would make the
+                // amounts stop adding up to the transaction.
+                self::splits($subjectId)->whereIn('transaction_id', array_values(array_intersect($ids, array_keys($answered))))->delete();
+                self::splits($subjectId)->insert(array_map(static fn (string $id): array => [
+                    'id' => (string) Str::uuid7(),
                     'tax_subject_id' => $subjectId,
-                    'transaction_id' => $transaction->id,
-                    'amount_minor' => $transaction->amount_minor,
+                    'transaction_id' => $id,
+                    'amount_minor' => $taking[$id],
                     'category_code' => $category,
                     'country_code' => null,
-                ]);
-
-                $transaction->classification_status = TransactionClassificationStatus::CLASSIFIED;
-                $transaction->save();
+                ], $ids));
+                FinancialTransaction::query()->withoutGlobalScope(TenantScope::class)->where('tax_subject_id', $subjectId)->whereKey($ids)
+                    ->update(['classification_status' => TransactionClassificationStatus::CLASSIFIED->value, ]);
             }
 
             if ($tagIds !== []) {
-                $transaction->tags()->syncWithoutDetaching(
-                    array_fill_keys($tagIds, ['tax_subject_id' => $subjectId]),
-                );
+                $tagged = $category === null ? $amounts : $taking;
+                DB::table('transaction_tags')->insertOrIgnore(array_merge(...array_map(
+                    static fn (string $id): array => array_map(static fn (string $tagId): array => ['transaction_id' => $id, 'tag_id' => $tagId, 'tax_subject_id' => $subjectId], $tagIds),
+                    array_map(strval(...), array_keys($tagged)),
+                )));
             }
 
-            $touched++;
-        }
+            $touched += count($category === null ? $amounts : $taking);
+        });
 
         return $touched;
     }
@@ -271,6 +287,13 @@ final readonly class CounterpartyTransactions
      *
      * @return Builder<FinancialTransaction>
      */
+    /** @return Builder<TransactionSplit> a taxpayer's splits, named explicitly: this runs for a job as well as a request */
+    private static function splits(string $subjectId): Builder
+    {
+        return TransactionSplit::query()->withoutGlobalScope(TenantScope::class)->where('tax_subject_id', $subjectId);
+    }
+
+    /** @return Builder<FinancialTransaction> */
     private function rowsFor(string $subjectId, Counterparty $counterparty): Builder
     {
         return FinancialTransaction::query()

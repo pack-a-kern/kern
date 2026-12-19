@@ -92,7 +92,7 @@ final class ShowTransactionsController
             'currency_code', 'amount_min_minor', 'amount_max_minor',
         ]));
 
-        $result = $wallet->transactions($filters, $page, $perPage);
+        $result = $wallet->ledger($filters, $page, $perPage);
 
         /*
          * The statement line each row was made from, attached here rather than inside `WalletQuery`.
@@ -128,13 +128,13 @@ final class ShowTransactionsController
             'categories' => $categories->toArray(),
             // What the filters above the ledger should offer: the banks, the sources and the currencies
             // reachable under the other filters in force, rather than the whole register and every
-            // account the taxpayer has. See `WalletQuery::reachable()`.
-            'bank_ids_in_use' => $wallet->bankIdsInUse($filters),
-            'account_ids_in_use' => $wallet->accountIdsInUse($filters),
-            'currencies_in_use' => $wallet->currenciesInUse($filters),
+            // account the taxpayer has. See `WalletQuery::ledger()`.
+            'bank_ids_in_use' => $result['reachable']['bank_id'],
+            'account_ids_in_use' => $result['reachable']['account_id'],
+            'currencies_in_use' => $result['reachable']['currency_code'],
             // How the amounts under the other filters are spread, for the amount filter's histogram,
             // its slider and its ready ranges. Empty when there are no rows.
-            'amount_histogram' => $wallet->amountHistogram($filters),
+            'amount_histogram' => $result['histogram'],
         ]);
     }
 }

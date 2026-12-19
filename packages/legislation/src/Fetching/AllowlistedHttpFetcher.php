@@ -43,8 +43,17 @@ final readonly class AllowlistedHttpFetcher implements PageFetcher
     ) {
     }
 
-    public function fetch(string $sourceCode, string $url): FetchedDocument
+    /**
+     * @param  array<string, string>  $headers  a caller's own — an API's `Accept`, its key — sent on every hop
+     *                                          to the host first asked, and on none past it: a redirect to
+     *                                          another allowed host, an image server, never receives a key;
+     *                                          the source's identity and the host are never replaced by one,
+     *                                          however a caller spells them
+     */
+    public function fetch(string $sourceCode, string $url, array $headers = []): FetchedDocument
     {
+        $headers = array_filter($headers, static fn (string $name): bool => ! in_array(strtolower($name), ['user-agent', 'host'], true), ARRAY_FILTER_USE_KEY);
+
         $definition = $this->registry->find($sourceCode);
 
         if (! $definition->enabled) {
@@ -53,14 +62,16 @@ final readonly class AllowlistedHttpFetcher implements PageFetcher
 
         $currentUrl = $url;
         $hopsRemaining = $this->maxRedirects;
+        $firstHost = self::hostOf($url);
 
         while (true) {
             $this->assertAllowedUrl($definition, $currentUrl);
 
             $response = $this->http
                 ->withHeaders([
-                    'User-Agent' => $definition->userAgent,
                     'Accept' => 'application/xml, text/xml;q=0.9, */*;q=0.5',
+                    ...(self::hostOf($currentUrl) === $firstHost ? $headers : []),
+                    'User-Agent' => $definition->userAgent,
                 ])
                 ->timeout($definition->timeoutSeconds ?? $this->timeoutSeconds)
                 ->withOptions([
@@ -199,5 +210,10 @@ final readonly class AllowlistedHttpFetcher implements PageFetcher
         if ($actualBytes > $this->maxResponseBytes) {
             throw FetchSizeExceededException::forUrl($url, $this->maxResponseBytes);
         }
+    }
+
+    private static function hostOf(string $url): string
+    {
+        return strtolower((string) parse_url($url, PHP_URL_HOST));
     }
 }

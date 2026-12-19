@@ -6,6 +6,7 @@ use App\Http\Middleware\BindTaxSubjectContext;
 use App\Http\Middleware\ConcealWithoutPermission;
 use App\Http\Middleware\ContentSecurityPolicy;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\LogSlowRequests;
 use App\Http\Middleware\RequireBootstrapped;
 use App\Http\Middleware\ShowTheActiveWorkspace;
 use App\Http\Middleware\StayInActiveWorkspace;
@@ -97,6 +98,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // group runs, and its error page is HTML like any other. Global middleware also runs before
         // the group's, so the nonce exists when Inertia's @vite writes its tags.
         $middleware->append(ContentSecurityPolicy::class);
+        // First of all, so the time it logs is the whole request's.
+        $middleware->prepend(LogSlowRequests::class);
         /*
          * The order the framework sorts these into, wherever each is declared: signed in, then a
          * confirmed address, then the taxpayer, then the throttle, then the URL's models.

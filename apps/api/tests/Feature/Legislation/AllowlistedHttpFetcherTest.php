@@ -80,6 +80,25 @@ it('follows a redirect to an allowed host', function (): void {
         ->and($fetched->finalUrl)->toBe('https://src-fixture.test/final.xml');
 });
 
+it('sends a caller’s headers to the host first asked only, never past a redirect to another', function (): void {
+    config(['sources.entries.TESTSRC.allowed_hosts' => ['src-fixture.test', 'img.src-fixture.test']]);
+    Http::fake([
+        'https://src-fixture.test/redirect' => Http::response('', 302, ['Location' => 'https://src-fixture.test/moved']),
+        'https://src-fixture.test/moved' => Http::response('', 302, ['Location' => 'https://img.src-fixture.test/final.xml']),
+        'https://img.src-fixture.test/final.xml' => Http::response('<a/>', 200),
+    ]);
+
+    app(AllowlistedHttpFetcher::class)->fetch('TESTSRC', 'https://src-fixture.test/redirect', ['X-Api-Key' => 'a-key']);
+
+    $keyed = Http::recorded()->mapWithKeys(static fn (array $call): array => [$call[0]->url() => $call[0]->hasHeader('X-Api-Key')])->all();
+
+    expect($keyed)->toBe([
+        'https://src-fixture.test/redirect' => true,
+        'https://src-fixture.test/moved' => true,
+        'https://img.src-fixture.test/final.xml' => false,
+    ]);
+});
+
 it('refuses to follow a redirect to a host off the allowlist', function (): void {
     Http::fake([
         'https://src-fixture.test/redirect' => Http::response('', 302, ['Location' => 'https://evil.example/steal.xml']),

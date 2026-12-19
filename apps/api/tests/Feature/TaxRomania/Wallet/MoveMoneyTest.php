@@ -293,6 +293,24 @@ it('marks the payouts it took as moved, to where, until the move is deleted', fu
         ->and(balances($this, $user, $subjectId)[$brokerId])->toBe(110_00);
 });
 
+it('reads the moves its payouts say once a page, however many of the page’s queries leave them out', function (): void {
+    [$user, $subjectId, $generalId, $brokerId] = withDividends(60_00, 40_00);
+    $ids = halves(move($this, $user, $subjectId, $brokerId, $generalId, 100_00, overrides: ['transaction_ids' => payouts($brokerId)]));
+    $asked = [];
+    DB::listen(static function ($query) use (&$asked): void {
+        $asked[] = $query->sql;
+    });
+
+    $page = $this->actingAs($user)->getJson("/api/v1/subjects/{$subjectId}/wallet/transactions")->assertOk();
+    /** @var list<array{id: string}> $listed */
+    $listed = $page->json('transactions');
+
+    expect(count(array_filter($asked, static fn (string $sql): bool => str_contains($sql, 'group by "moved_by_transaction_id"'))))->toBe(1)
+        ->and(array_column($listed, 'id'))->not->toContain($ids['out_id'])
+        ->and($page->json('account_ids_in_use'))->toEqualCanonicalizing([$generalId, $brokerId])
+        ->and($page->json('currencies_in_use'))->toBe(['RON']);
+});
+
 it('keeps the move listed when it moved a sum other than what the payouts it took come to', function (): void {
     [$user, $subjectId, $generalId, $brokerId] = withDividends(1_00, 500_00);
     [$small] = payouts($brokerId);

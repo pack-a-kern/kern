@@ -33,6 +33,14 @@ return [
     |
     */
 
+    /*
+     * A request slower than this many milliseconds is logged with the database's share of its time
+     * (`App\Http\Middleware\LogSlowRequests`). 0, the default, logs none.
+     */
+    'slow_requests' => [
+        'threshold_ms' => (int) env('LOG_SLOW_REQUEST_MS', 0),
+    ],
+
     'deprecations' => [
         'channel' => env('LOG_DEPRECATIONS_CHANNEL', 'null'),
         'trace' => env('LOG_DEPRECATIONS_TRACE', false),

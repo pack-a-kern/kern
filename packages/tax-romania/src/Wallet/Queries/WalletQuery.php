@@ -76,6 +76,9 @@ final readonly class WalletQuery
 
     private const string LOAN_REPAYMENT = 'LOAN_REPAYMENT';
 
+    /** The columns the ledger's filters offer only the values of that are there — {@see reachable()}. */
+    private const array OFFERED = ['bank_id', 'account_id', 'currency_code'];
+
     /** Kinds in the order the accounts screen lists them. */
     private const array KIND_ORDER = ['TERM_DEPOSIT', 'CASH', 'BROKER', 'CRYPTO', 'OTHER', 'GENERAL'];
 
@@ -299,53 +302,6 @@ final readonly class WalletQuery
      * @return list<TransactionSummary>
      */
     /**
-     * The banks the rows in front of this person are actually at — what the bank filter offers.
-     *
-     * The register holds forty-six Romanian banks; a person's money sits at two or three. A filter
-     * offering the register is forty-odd choices that each return nothing.
-     *
-     * @param  TransactionFilters  $filters
-     * @return list<string>
-     */
-    public function bankIdsInUse(array $filters = []): array
-    {
-        return $this->reachable('bank_id', $filters);
-    }
-
-    /**
-     * The sources those rows are on — what the account filter offers.
-     *
-     * Same problem as the banks, found the same way and easier to hit: this filter offered every
-     * account, and two kinds of account can hold nothing it would list. A `CASH` holding is a
-     * declared value rather than a stream of payments, so the list excludes the whole account and
-     * choosing it always answered "no transactions". A `TERM_DEPOSIT` answers the same until its
-     * first interest posting, and then stops — which is the case a rule about kinds would miss and
-     * this one gets for free.
-     *
-     * @param  TransactionFilters  $filters
-     * @return list<string>
-     */
-    public function accountIdsInUse(array $filters = []): array
-    {
-        return $this->reachable('account_id', $filters);
-    }
-
-    /**
-     * The currencies those rows are in — what the currency filter offers.
-     *
-     * Not the list of every currency there is: most people hold lei and one or two others, and a
-     * choice with no rows under it answers "no transactions". Narrowed like the banks and the
-     * sources beside it.
-     *
-     * @param  TransactionFilters  $filters
-     * @return list<string>
-     */
-    public function currenciesInUse(array $filters = []): array
-    {
-        return $this->reachable('currency_code', $filters);
-    }
-
-    /**
      * How the amounts in front of this person are spread — what the amount filter draws and slides on.
      *
      * Counted in buckets on {@see AmountScale}, so each bar spans figures a person would type and the
@@ -358,13 +314,14 @@ final readonly class WalletQuery
      * than what is listed.
      *
      * @param  TransactionFilters  $filters
+     * @param  list<string>  $hidden  {@see movesSaidByTheirPayouts()}, read once for the whole page
      * @return list<array{from: int, to: int, count: int}> ascending, in minor units; empty for no rows
      */
-    public function amountHistogram(array $filters = []): array
+    private function amountHistogram(array $filters, array $hidden): array
     {
         unset($filters['amount_min_minor'], $filters['amount_max_minor']);
 
-        $query = $this->listedTransactions();
+        $query = $this->listedTransactions($hidden);
         $this->applyTransactionFilters($query, $filters);
 
         /*
@@ -406,7 +363,17 @@ final readonly class WalletQuery
     }
 
     /**
-     * The values of one column still reachable from where the filters have put this person.
+     * The banks, the sources and the currencies still reachable from where the filters have put this
+     * person — what the bank, account and currency filters offer.
+     *
+     * ## Only what is there
+     *
+     * The register holds forty-six Romanian banks; a person's money sits at two or three. A filter
+     * offering the register is forty-odd choices that each return nothing. The account filter had the
+     * same problem and hit it more easily: a `CASH` holding is a declared value rather than a stream of
+     * payments, so the list excludes the whole account and choosing it always answered "no
+     * transactions"; a `TERM_DEPOSIT` answers the same until its first interest posting. Most people
+     * hold lei and one or two other currencies, and a choice with no rows under it is the same mistake.
      *
      * ## Narrowed by the other filters, never by its own
      *
@@ -418,24 +385,48 @@ final readonly class WalletQuery
      * that bank, so changing banks means clearing the filter and choosing again instead of just
      * choosing.
      *
+     * ## One pass where one will do
+     *
+     * A column whose own filter is not in force is narrowed by exactly the filters as they stand — the
+     * same for each such column — so they are all read together, as the distinct combinations of the
+     * three, and split here: a few dozen rows at most, where a query each read the ledger three times.
+     * Only a column whose own filter is set needs a query of its own.
+     *
      * The tenant scope on the model does the scoping, as everywhere else in this class.
      *
-     * @param  'account_id'|'bank_id'|'currency_code'  $column
      * @param  array<string, mixed>  $filters
-     * @return list<string>
+     * @param  list<string>  $hidden  {@see movesSaidByTheirPayouts()}, read once for the whole page
+     * @return array<'account_id'|'bank_id'|'currency_code', list<string>>
      */
-    private function reachable(string $column, array $filters): array
+    private function reachable(array $filters, array $hidden): array
     {
-        unset($filters[$column]);
+        $chosen = static fn (string $column): bool => is_string($filters[$column] ?? null) && $filters[$column] !== '';
+        $together = array_values(array_filter(self::OFFERED, static fn (string $column): bool => ! $chosen($column)));
+        $found = array_fill_keys(self::OFFERED, []);
 
-        $query = $this->listedTransactions()->whereNotNull($column);
+        $read = function (array $filters, array $columns) use ($hidden, &$found): void {
+            $query = $this->listedTransactions($hidden);
+            $this->applyTransactionFilters($query, $filters);
 
-        $this->applyTransactionFilters($query, $filters);
+            // `toBase()` applies the tenant scope before handing over the plain builder.
+            foreach ($query->toBase()->distinct()->get($columns) as $row) {
+                foreach ($columns as $column) {
+                    if (is_string($row->{$column} ?? null)) {
+                        $found[$column][$row->{$column}] = true;
+                    }
+                }
+            }
+        };
 
-        /** @var list<string> $values */
-        $values = $query->distinct()->pluck($column)->all();
+        if ($together !== []) {
+            $read($filters, $together);
+        }
 
-        return $values;
+        foreach (array_diff(self::OFFERED, $together) as $column) {
+            $read(array_diff_key($filters, [$column => true]), [$column]);
+        }
+
+        return array_map(static fn (array $values): array => array_map(strval(...), array_keys($values)), $found);
     }
 
     /**
@@ -454,12 +445,19 @@ final readonly class WalletQuery
      * made; they exist so the balances add up, and listing them makes a person hunt for the rows
      * that are actually theirs.
      *
+     * ## And what its filters offer
+     *
+     * With the page, what the filters above it offer ({@see reachable()}) and how the amounts are spread
+     * ({@see amountHistogram()}) — all from one reading of the moves the list leaves to their payouts,
+     * which each of them would otherwise make again.
+     *
      * @param  TransactionFilters  $filters
-     * @return array{transactions: list<TransactionSummary>, total: int}
+     * @return array{transactions: list<TransactionSummary>, total: int, reachable: array<'account_id'|'bank_id'|'currency_code', list<string>>, histogram: list<array{from: int, to: int, count: int}>}
      */
-    public function transactions(array $filters, int $page, int $perPage): array
+    public function ledger(array $filters, int $page, int $perPage): array
     {
-        $query = $this->listedTransactions();
+        $hidden = $this->movesSaidByTheirPayouts();
+        $query = $this->listedTransactions($hidden);
 
         $this->applyTransactionFilters($query, $filters);
 
@@ -475,7 +473,12 @@ final readonly class WalletQuery
             ->get()
             ->all();
 
-        return ['transactions' => $this->summarise($transactions), 'total' => $total];
+        return [
+            'transactions' => $this->summarise($transactions),
+            'total' => $total,
+            'reachable' => $this->reachable($filters, $hidden),
+            'histogram' => $this->amountHistogram($filters, $hidden),
+        ];
     }
 
     /**
@@ -494,9 +497,10 @@ final readonly class WalletQuery
      * than theirs stays listed — hidden, the account would read less money gone than went. The incoming
      * half always stays: it is the money arriving in the other account, that account's own row.
      *
+     * @param  list<string>  $hidden  {@see movesSaidByTheirPayouts()}, read once by the caller for all its queries
      * @return \Illuminate\Database\Eloquent\Builder<FinancialTransaction>
      */
-    private function listedTransactions(): Builder
+    private function listedTransactions(array $hidden): Builder
     {
         return FinancialTransaction::query()
             ->whereNotIn('account_id', FinancialAccount::query()->where('kind', AccountKind::CASH->value)->select('id'))
@@ -508,10 +512,7 @@ final readonly class WalletQuery
                             ->where('category_code', DepositMovements::TRANSFER);
                     });
             })
-            ->when(
-                ($hidden = $this->movesSaidByTheirPayouts()) !== [],
-                static fn ($query) => $query->whereNotIn('financial_transactions.id', $hidden),
-            );
+            ->when($hidden !== [], static fn ($query) => $query->whereNotIn('financial_transactions.id', $hidden));
     }
 
     /**
