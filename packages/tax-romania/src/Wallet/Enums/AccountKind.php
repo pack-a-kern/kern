@@ -17,7 +17,7 @@ namespace Kern\TaxRomania\Wallet\Enums;
  *
  * So the kinds split by how money arrives, which is the distinction that changes behaviour:
  *
- *  - **Streams** ({@see self::GENERAL}, {@see self::BROKER}, {@see self::CRYPTO}, {@see self::OTHER})
+ *  - **Streams** ({@see self::GENERAL}, {@see self::OTHER})
  *    receive many transactions over time — typed by hand or parsed out of a statement.
  *  - **Holdings** ({@see self::CASH}, {@see self::TERM_DEPOSIT}, {@see self::INVESTMENTS}) are a single
  *    declared value, or movements the system generates from declared terms. Nothing is ever typed into them: "I hold 5.000 RON in
@@ -29,6 +29,10 @@ namespace Kern\TaxRomania\Wallet\Enums;
  * receipts, rentals and anything typed by hand; someone who genuinely wants two banks kept apart
  * can open a second {@see self::OTHER} source, which is a choice rather than a setup step everyone
  * pays.
+ *
+ * `BROKER` and `CRYPTO` are gone too: a share, a bond or a coin is held from the market, in the
+ * {@see self::INVESTMENTS} account of the place it is kept at — a broker, a bank, a crypto exchange — so a
+ * source of either kind was a second, emptier way to say the same thing. Those opened before are `OTHER`.
  */
 enum AccountKind: string
 {
@@ -54,15 +58,6 @@ enum AccountKind: string
      */
     case INVESTMENTS = 'INVESTMENTS';
 
-    /** eToro, Interactive Brokers — a statement gets imported here. */
-    case BROKER = 'BROKER';
-
-    /**
-     * Binance and the like. Multi-asset by nature, which is why currency lives on the amount. No longer
-     * opened — a coin is held from the market, as a share is — but one opened before keeps working.
-     */
-    case CRYPTO = 'CRYPTO';
-
     /** Anything a person wants tracked separately from `GENERAL`. */
     case OTHER = 'OTHER';
 
@@ -75,7 +70,7 @@ enum AccountKind: string
     public function isStream(): bool
     {
         return match ($this) {
-            self::GENERAL, self::BROKER, self::CRYPTO, self::OTHER => true,
+            self::GENERAL, self::OTHER => true,
             self::CASH, self::TERM_DEPOSIT, self::INVESTMENTS => false,
         };
     }

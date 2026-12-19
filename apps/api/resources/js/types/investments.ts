@@ -11,7 +11,7 @@ export const INSTRUMENT_STATUSES = ['ON_OFFER', 'ACTIVE', 'MATURED', 'DELISTED']
 export type InstrumentStatus = (typeof INSTRUMENT_STATUSES)[number];
 
 /** Where a holding is kept: the Treasury (Tezaur), a bank, a broker. */
-export const HELD_AT = ['TREASURY', 'BANK', 'BROKER'] as const;
+export const HELD_AT = ['TREASURY', 'BANK', 'BROKER', 'EXCHANGE'] as const;
 export type HeldAt = (typeof HELD_AT)[number];
 
 export interface Instrument {

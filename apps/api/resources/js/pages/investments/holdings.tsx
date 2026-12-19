@@ -877,9 +877,11 @@ function AddHoldingDialog(props: {
                             setHeldAt(
                                 chosen.programme === 'TEZAUR'
                                     ? 'TREASURY'
-                                    : chosen.kind === 'SHARE' || chosen.kind === 'CRYPTO'
-                                      ? 'BROKER'
-                                      : heldAt,
+                                    : chosen.kind === 'CRYPTO'
+                                      ? 'EXCHANGE'
+                                      : chosen.kind === 'SHARE'
+                                        ? 'BROKER'
+                                        : heldAt,
                             );
                         }}
                         options={[

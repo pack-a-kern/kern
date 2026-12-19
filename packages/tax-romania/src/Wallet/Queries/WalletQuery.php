@@ -19,6 +19,7 @@ use Kern\TaxRomania\Wallet\Enums\TransactionClassificationStatus;
 use Kern\TaxRomania\Wallet\Models\DepositInterestEvent;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
+use Kern\TaxRomania\Wallet\Models\InvestmentLot;
 use Kern\TaxRomania\Wallet\Models\TransactionSplit;
 use Kern\TaxRomania\Wallet\Services\AmountScale;
 use Kern\TaxRomania\Wallet\Services\CounterpartyDirectory;
@@ -80,7 +81,7 @@ final readonly class WalletQuery
     private const array OFFERED = ['bank_id', 'account_id', 'currency_code'];
 
     /** Kinds in the order the accounts screen lists them. */
-    private const array KIND_ORDER = ['TERM_DEPOSIT', 'CASH', 'BROKER', 'CRYPTO', 'OTHER', 'GENERAL'];
+    private const array KIND_ORDER = ['TERM_DEPOSIT', 'CASH', 'OTHER', 'GENERAL'];
 
     public function __construct(
         private DisplayCurrencyConverter $converter,
@@ -443,7 +444,8 @@ final readonly class WalletQuery
      *
      * A cash holding's declared value and a deposit's own funding transfer are not payments anyone
      * made; they exist so the balances add up, and listing them makes a person hunt for the rows
-     * that are actually theirs.
+     * that are actually theirs. A holding's are not left out: the money that paid for a purchase, and
+     * what a sale or a bond's principal brought into the investments account — from where it is moved on.
      *
      * ## And what its filters offer
      *
@@ -510,7 +512,11 @@ final readonly class WalletQuery
                         $splits->from('transaction_splits')
                             ->whereColumn('transaction_splits.transaction_id', 'financial_transactions.id')
                             ->where('category_code', DepositMovements::TRANSFER);
-                    });
+                    })
+                    // A holding's money is a person's own doing: what paid for a purchase, and what a sale or a
+                    // bond's principal brought into the investments account — listed, and the latter moved on.
+                    ->whereNotIn('account_id', FinancialAccount::query()->where('kind', AccountKind::INVESTMENTS->value)->select('id'))
+                    ->whereNotIn('financial_transactions.id', InvestmentLot::query()->whereNotNull('funding_transaction_id')->select('funding_transaction_id'));
             })
             ->when($hidden !== [], static fn ($query) => $query->whereNotIn('financial_transactions.id', $hidden));
     }
@@ -1008,7 +1014,7 @@ final readonly class WalletQuery
                 AccountKind::CASH => self::CASH,
                 // What an investments account holds in money — coupons, dividends, repayments, sales — not
                 // its bonds and shares, whose value is the holdings' and is never a balance.
-                AccountKind::INVESTMENTS, AccountKind::BROKER, AccountKind::CRYPTO, AccountKind::OTHER => self::OTHER,
+                AccountKind::INVESTMENTS, AccountKind::OTHER => self::OTHER,
             };
 
             foreach ($byCurrency as $currency => $amount) {

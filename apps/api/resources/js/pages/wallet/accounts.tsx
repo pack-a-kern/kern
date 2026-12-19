@@ -77,7 +77,6 @@ import { useActiveSubjectId } from '../../hooks/useActiveSubjectId';
 import { cn } from '../../lib/utils';
 import {
     LISTED_KINDS,
-    OPENABLE_KINDS,
     isStreamKind,
     BASE_CURRENCY,
     INTEREST_METHODS,
@@ -181,7 +180,7 @@ function emptyForm(): AccountForm {
     return {
         display_name: '',
         // Defaults chosen so the commonest account is one field away: a RON current account.
-        kind: OPENABLE_KINDS[0] ?? 'OTHER',
+        kind: LISTED_KINDS[0] ?? 'OTHER',
         currency_code: BASE_CURRENCY,
         starts_at: '',
         holding_amount: '',
@@ -236,7 +235,7 @@ export default function WalletAccounts(): JSX.Element {
     /** The source being edited, or null when the dialog is opening a new one. */
     const [editing, setEditing] = useState<AccountSummary | null>(null);
     const [saving, setSaving] = useState(false);
-    // Typed explicitly: `OPENABLE_KINDS[0]` is a const-asserted tuple, so inference would pin
+    // Typed explicitly: `LISTED_KINDS[0]` is a const-asserted tuple, so inference would pin
     // `kind` to the literal 'BANK_CURRENT' and reject every other value the select offers.
     const [form, setForm] = useState<AccountForm>(emptyForm());
     // Adding deposits from a CSV rather than one: the same dialog, the same fields answered once for
@@ -1095,7 +1094,7 @@ export default function WalletAccounts(): JSX.Element {
                                     onValueChange={(value) => {
                                         setForm((current) => ({ ...current, kind: value }));
                                     }}
-                                    options={(editing === null ? OPENABLE_KINDS : LISTED_KINDS).map((kind) => ({
+                                    options={LISTED_KINDS.map((kind) => ({
                                         value: kind,
                                         label: t((d) => d.pages.wallet.kinds[kind] ?? kind),
                                     }))}

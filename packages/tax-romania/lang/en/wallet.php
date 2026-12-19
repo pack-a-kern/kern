@@ -7,7 +7,7 @@ return [
     'counterparty_not_found' => 'One of the counterparties could not be found.',
     // The name of the money account a holding's payments arrive in, one per place held and currency.
     'holding_account' => ':place · :currency',
-    'held_at' => ['TREASURY' => 'Treasury', 'BANK' => 'Bank', 'BROKER' => 'Broker'],
+    'held_at' => ['TREASURY' => 'Treasury', 'BANK' => 'Bank', 'BROKER' => 'Broker', 'EXCHANGE' => 'Crypto exchange'],
     'source_missing' => 'The selected source does not exist.',
     // Moving money out of an investments account into another of the taxpayer's own.
     'move_from_investments' => 'Money is moved out of an investments account.',

@@ -470,7 +470,7 @@ export interface WalletOverview {
  * but filtered out of the "new source" select — see `STREAM_KINDS` for the split that decides where
  * a transaction may be recorded.
  */
-export const ACCOUNT_KINDS = ['GENERAL', 'CASH', 'TERM_DEPOSIT', 'INVESTMENTS', 'BROKER', 'CRYPTO', 'OTHER'] as const;
+export const ACCOUNT_KINDS = ['GENERAL', 'CASH', 'TERM_DEPOSIT', 'INVESTMENTS', 'OTHER'] as const;
 
 /**
  * Sources that receive transactions: typed by hand or parsed out of a statement.
@@ -479,21 +479,15 @@ export const ACCOUNT_KINDS = ['GENERAL', 'CASH', 'TERM_DEPOSIT', 'INVESTMENTS', 
  * computed from declared terms, so posting an arbitrary transaction into them detaches the ledger
  * from the thing it describes. The form offers only these; the server enforces the same rule where a form cannot.
  */
-export const STREAM_KINDS = ['GENERAL', 'BROKER', 'CRYPTO', 'OTHER'] as const;
+export const STREAM_KINDS = ['GENERAL', 'OTHER'] as const;
 
 /**
- * The kinds the Accounts screen lists, and filters by.
+ * The kinds the Accounts screen lists, filters by and opens.
  *
  * `GENERAL` is not among them: it is created with the taxpayer and there is exactly one. Nor is
  * `INVESTMENTS`: a holding opens the account its payments arrive in, and the screen leaves it off.
  */
 export const LISTED_KINDS = ACCOUNT_KINDS.filter((kind) => kind !== 'GENERAL' && kind !== 'INVESTMENTS');
-
-/**
- * The kinds a person can open: those listed, but for `CRYPTO` — a coin is held, from the market, as a
- * share is. A crypto account opened before stays, and is listed and edited as it was.
- */
-export const OPENABLE_KINDS = LISTED_KINDS.filter((kind) => kind !== 'CRYPTO');
 
 /** Whether transactions may be recorded against a source of this kind. */
 export function isStreamKind(kind: string): boolean {

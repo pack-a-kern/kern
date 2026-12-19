@@ -1040,7 +1040,7 @@ export interface Dictionary {
             atFace: string;
             /** `{amount}` */
             withheld: string;
-            heldAt: Record<'TREASURY' | 'BANK' | 'BROKER', string>;
+            heldAt: Record<'TREASURY' | 'BANK' | 'BROKER' | 'EXCHANGE', string>;
             form: {
                 instrument: string;
                 instrumentSearch: string;

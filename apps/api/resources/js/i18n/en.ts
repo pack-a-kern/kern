@@ -918,8 +918,6 @@ export const en = {
                 CASH: 'Cash',
                 TERM_DEPOSIT: 'Term deposit',
                 INVESTMENTS: 'Bonds and shares',
-                BROKER: 'Brokerage',
-                CRYPTO: 'Crypto',
                 OTHER: 'Other',
             },
             frequencies: {
@@ -1236,7 +1234,7 @@ export const en = {
             pricedAt: 'at {price} · {date}',
             atFace: 'at face value',
             withheld: '{amount} withheld',
-            heldAt: { TREASURY: 'Treasury', BANK: 'Bank', BROKER: 'Broker' },
+            heldAt: { TREASURY: 'Treasury', BANK: 'Bank', BROKER: 'Broker', EXCHANGE: 'Crypto exchange' },
             form: {
                 instrument: 'Instrument',
                 instrumentSearch: 'Search a symbol, an ISIN or a name',
@@ -1682,7 +1680,7 @@ export const en = {
             allTypes: 'All types',
             noMatches: 'No accounts of this type.',
             emptyTitle: 'No accounts yet',
-            emptyHint: 'Add a deposit, cash, or a brokerage or crypto account. Everything else lands in General.',
+            emptyHint: 'Add a deposit, cash, or another account. Everything else lands in General.',
             deleteSelectedHint:
                 'Each account is deleted on its own. One that still has transactions cannot be deleted.',
             addHint: "The name is encrypted under the taxpayer's own key before being stored.",

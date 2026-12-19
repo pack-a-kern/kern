@@ -906,8 +906,6 @@ export const ro = {
                 CASH: 'Numerar',
                 TERM_DEPOSIT: 'Depozit la termen',
                 INVESTMENTS: 'Obligațiuni și acțiuni',
-                BROKER: 'Cont de investiții',
-                CRYPTO: 'Crypto',
                 OTHER: 'Altele',
             },
             frequencies: {
@@ -1218,7 +1216,7 @@ export const ro = {
             pricedAt: 'la {price} · {date}',
             atFace: 'la valoarea nominală',
             withheld: '{amount} reținut',
-            heldAt: { TREASURY: 'Trezorerie', BANK: 'Bancă', BROKER: 'Broker' },
+            heldAt: { TREASURY: 'Trezorerie', BANK: 'Bancă', BROKER: 'Broker', EXCHANGE: 'Exchange cripto' },
             form: {
                 instrument: 'Instrument',
                 instrumentSearch: 'Caută un simbol, un ISIN sau un nume',
@@ -1673,7 +1671,7 @@ export const ro = {
             allTypes: 'Toate tipurile',
             noMatches: 'Niciun cont de acest tip.',
             emptyTitle: 'Niciun cont încă',
-            emptyHint: 'Adaugă un depozit, numerar, un cont de investiții sau crypto. Restul ajunge în General.',
+            emptyHint: 'Adaugă un depozit, numerar sau alt cont. Restul ajunge în General.',
             deleteSelectedHint: 'Fiecare cont se șterge separat. Unul care are încă tranzacții nu poate fi șters.',
             addHint: 'Numele e criptat cu cheia contribuabilului înainte de salvare.',
             added: 'Contul a fost adăugat.',

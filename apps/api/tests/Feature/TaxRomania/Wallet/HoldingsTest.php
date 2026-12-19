@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Kern\Investments\Enums\InstrumentKind;
 use Kern\Investments\Enums\InstrumentStatus;
@@ -32,6 +33,7 @@ use Kern\TaxRomania\Subjects\Models\SubjectMembership;
 use Kern\TaxRomania\Subjects\Models\TaxSubject;
 use Kern\TaxRomania\TaxEngine\Models\TaxAssessment;
 use Kern\TaxRomania\Wallet\Enums\AccountKind;
+use Kern\TaxRomania\Wallet\Enums\HeldAt;
 use Kern\TaxRomania\Wallet\Enums\RecordSource;
 use Kern\TaxRomania\Wallet\Models\FinancialAccount;
 use Kern\TaxRomania\Wallet\Models\FinancialTransaction;
@@ -710,6 +712,38 @@ it('sells from the row of a holding, in the account its lot is in', function ():
         ->and(FinancialTransaction::query()->withoutGlobalScope(TenantScope::class)->where('account_id', $row['accountId'])->count())->toBe(2);
 });
 
+it('lists what paid for a purchase and what its sale brought in, and moves the sale’s money on', function (): void {
+    [$user, $subject] = owner();
+    [, $general] = fundedLot($this, $user, $subject);
+    $held = heldAccount($subject);
+    $list = fn (): mixed => $this->actingAs($user)->getJson("/api/v1/subjects/{$subject->id}/wallet/transactions")->assertOk()->json('transactions');
+
+    // Sold at a loss: what came back is the cost's own money, a transfer, and still a row of its own.
+    $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/holdings/sales", [
+        'account_id' => $held, 'instrument_id' => FinancialInstrument::query()->sole()->id, 'units' => '6', 'price_per_unit' => '90', 'sold_on' => '2026-06-01', 'fees_minor' => 0,
+    ])->assertCreated();
+
+    /** @var list<array{id: string, account_id: string, account_kind: string, amount_minor: int}> $rows */
+    $rows = $list();
+    $byAccount = array_column($rows, null, 'account_id');
+
+    expect($rows)->toHaveCount(2)
+        ->and($byAccount[$general]['amount_minor'])->toBe(-60_000)
+        ->and($byAccount[$held]['account_kind'])->toBe('INVESTMENTS')
+        ->and($byAccount[$held]['amount_minor'])->toBe(54_000);
+
+    $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/transactions/moves", [
+        'from_account_id' => $held, 'to_account_id' => $general, 'amount_minor' => 54_000, 'booked_at' => '2026-06-02',
+        'transaction_ids' => [$byAccount[$held]['id']],
+    ])->assertCreated();
+
+    /** @var list<array{id: string, moved_by: ?array<string, string>}> $after */
+    $after = $list();
+    $movedBy = array_column($after, 'moved_by', 'id');
+
+    expect($movedBy[$byAccount[$held]['id']])->not->toBeNull();
+});
+
 /** @return Collection<int, FinancialAccount> */
 function heldAccounts(TaxSubject $subject): Collection
 {
@@ -728,13 +762,43 @@ it('does not let a person open an investments account', function (): void {
     ])->assertUnprocessable()->assertJsonValidationErrors('kind');
 });
 
-it('does not let a person open a crypto account: a coin is held from the market', function (): void {
+it('opens no brokerage or crypto account: a share or a coin is held from the market', function (string $kind): void {
     [$user, $subject] = owner();
 
     $this->actingAs($user)->postJson("/api/v1/subjects/{$subject->id}/wallet/accounts", [
-        'kind' => 'CRYPTO',
-        'display_name' => 'Exchange',
+        'kind' => $kind,
+        'display_name' => 'Elsewhere',
     ])->assertUnprocessable()->assertJsonValidationErrors('kind');
+})->with(['BROKER', 'CRYPTO']);
+
+it('makes a brokerage or crypto account opened before an Other one, its transactions with it', function (): void {
+    [, $subject] = owner();
+    // Written as the table holds them: the kinds are no longer the model's to cast.
+    $opened = static function (string $kind) use ($subject): string {
+        $id = (string) Str::uuid7();
+        DB::table('financial_accounts')->insert([
+            'id' => $id, 'tax_subject_id' => $subject->id, 'kind' => $kind, 'currency_code' => 'RON',
+            'source' => RecordSource::MANUAL->value, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return $id;
+    };
+    $broker = $opened('BROKER');
+    $crypto = $opened('CRYPTO');
+
+    (require base_path('vendor/kern/tax-romania/database/migrations/2026_09_08_901900_broker_and_crypto_accounts_become_other.php'))->up();
+
+    expect(DB::table('financial_accounts')->whereIn('id', [$broker, $crypto])->pluck('kind')->all())->toBe(['OTHER', 'OTHER']);
+});
+
+it('keeps a coin at a crypto exchange, in that place’s own account', function (): void {
+    [$user, $subject] = owner();
+    $lot = lotId(buy($this, $user, $subject, coin(), ['units' => '0.5', 'price_per_unit' => '90000', 'held_at' => 'EXCHANGE']));
+
+    expect(InvestmentLot::query()->withoutGlobalScope(TenantScope::class)->findOrFail($lot)->held_at)->toBe(HeldAt::EXCHANGE)
+        ->and(holdings($this, $user, $subject)[$lot]['accountId'])->toBe(
+            FinancialAccount::query()->withoutGlobalScope(TenantScope::class)->where('held_at', 'EXCHANGE')->sole()->id,
+        );
 });
 
 it('refuses to edit or delete the automatic account, and keeps every holding in it', function (): void {
